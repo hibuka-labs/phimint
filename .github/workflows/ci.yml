@@ -37,6 +37,15 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
 
+      # Regression ratchet (design notes/competitor-improve/A-arch-quality.md
+      # §3.1): test-count baseline, canary proof-of-life, family layer edges.
+      # Gates are bash — linux job only, local macOS runs them directly. The
+      # windows job skips them on purpose: platform checks are a separate
+      # gate (windows-check) and gates must not become a false-red source
+      # there.
+      - name: Gates ratchet
+        run: bash gates/run.sh
+
   # ── Windows compile check ──
   #
   # release.sh publishes to crates.io BEFORE the 5-platform release workflow
