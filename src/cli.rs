@@ -122,6 +122,12 @@ pub struct Cli {
     #[arg(long)]
     pub no_update_check: bool,
 
+    /// Verbose transcript: draw every tool call and result row. The display
+    /// exception lists (tools/display_class.rs) are ignored for this run —
+    /// the full pre-hiding view, nothing folded away by presentation rules.
+    #[arg(short = 'v', long)]
+    pub verbose: bool,
+
     /// Subcommands (`phimint update`) that run without starting the TUI.
     #[command(subcommand)]
     pub command: Option<Commands>,
@@ -320,5 +326,19 @@ mod tests {
             Cli::try_parse_from(["phimint", "--session", "s", "--resume"]).is_err(),
             "the session/resume conflict survived the move"
         );
+    }
+
+    /// protects: `--verbose`/`-v` selects the full transcript (no display
+    /// exceptions) and defaults off. fails_when: the flag stops parsing or
+    /// turns on by default. no_claim: what the shell draws from the table
+    /// (display_class pins that).
+    #[test]
+    fn the_verbose_flag_parses_and_defaults_off() {
+        let cli = Cli::try_parse_from(["phimint"]).unwrap();
+        assert!(!cli.verbose);
+        let cli = Cli::try_parse_from(["phimint", "--verbose"]).unwrap();
+        assert!(cli.verbose);
+        let cli = Cli::try_parse_from(["phimint", "-v"]).unwrap();
+        assert!(cli.verbose);
     }
 }

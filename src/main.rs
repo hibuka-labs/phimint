@@ -588,6 +588,15 @@ async fn run() -> Result<()> {
         // Product wording for the shell chrome; the default is phimint's
         // voice (CopyTable slot, design §5).
         copy: phi_agent_tui::CopyTable::default(),
+        // Display exception lists (design §2): these tools' call rows skip
+        // the default view; everything else shows. `--verbose` drops the
+        // lists for the run. Config surface is one place:
+        // tools/display_class.rs.
+        tool_display: if cli.verbose {
+            tools::display_class::VERBOSE
+        } else {
+            tools::display_class::TOOL_DISPLAY
+        },
         // The product's slash commands (dispatch + `/` picker rows).
         commands,
         // Session titles: shell trigger (the 10th user turn, the pending

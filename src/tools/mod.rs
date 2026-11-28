@@ -30,6 +30,7 @@ pub mod browser;
 pub mod canvas;
 pub mod current_model;
 pub mod diagnostics;
+pub mod display_class;
 pub mod repomap;
 pub mod ripgrep;
 pub mod verify;
