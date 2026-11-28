@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>phimint — open-source AI coding agent</title>
-<meta name="description" content="phimint is an open-source AI coding agent: it understands the request, writes the code, compiles and tests — with any model you like. MIT licensed.">
+<meta name="description" content="phimint is an open-source AI coding agent: it understands the request, writes the code, compiles and tests — with any model you like. MIT OR Apache-2.0 licensed.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&amp;family=Noto+Sans+SC:wght@400;500;700;900&amp;display=swap" rel="stylesheet">
@@ -566,7 +566,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="phimint">
 <meta property="og:title" content="phimint — open-source AI coding agent">
-<meta property="og:description" content="phimint is an open-source AI coding agent: it understands the request, writes the code, compiles and tests — with any model you like. MIT licensed.">
+<meta property="og:description" content="phimint is an open-source AI coding agent: it understands the request, writes the code, compiles and tests — with any model you like. MIT OR Apache-2.0 licensed.">
 <meta property="og:url" content="https://hibuka-labs.github.io/phimint/">
 <meta property="og:image" content="https://hibuka-labs.github.io/phimint/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -576,19 +576,19 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://hibuka-labs.github.io/phimint/assets/og-image.png">
 <meta name="twitter:title" content="phimint — open-source AI coding agent">
-<meta name="twitter:description" content="phimint is an open-source AI coding agent: it understands the request, writes the code, compiles and tests — with any model you like. MIT licensed.">
+<meta name="twitter:description" content="phimint is an open-source AI coding agent: it understands the request, writes the code, compiles and tests — with any model you like. MIT OR Apache-2.0 licensed.">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "phimint",
-  "description": "phimint is an open-source AI coding agent: it understands the request, writes the code, compiles and tests — with any model you like. MIT licensed.",
+  "description": "phimint is an open-source AI coding agent: it understands the request, writes the code, compiles and tests — with any model you like. MIT OR Apache-2.0 licensed.",
   "url": "https://hibuka-labs.github.io/phimint/",
   "applicationCategory": "DeveloperApplication",
   "applicationSubCategory": "AI coding agent",
   "operatingSystem": "macOS, Linux, Windows",
   "isAccessibleForFree": true,
-  "license": "https://opensource.org/licenses/MIT",
+  "license": "MIT OR Apache-2.0",
   "codeRepository": "https://github.com/hibuka-labs/phimint",
   "downloadUrl": "https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
@@ -638,7 +638,7 @@
 <!-- ============ HERO ============ -->
 <section class="hero">
   <div class="wrap">
-    <div class="tag reveal"><span class="dot"></span> v0.13.0 released · MIT licensed · macOS / Linux / Windows</div>
+    <div class="tag reveal"><span class="dot"></span> v0.15.0 released · MIT OR Apache-2.0 licensed · macOS / Linux / Windows</div>
     <h1 class="wordmark reveal">phimint</h1>
     <p class="tagline reveal">Open-source AI coding agent</p>
     <p class="sub reveal" data-pretext>A terminal AI coding agent written in Rust — no Node.js or Python, one binary to download, and 1 core with 1 GB of RAM runs a full coding task.</p>
@@ -687,9 +687,9 @@
   <div class="wrap trust-row">
     <div class="trust-item reveal"><b>5 install channels</b><span>curl · brew · scoop · npm · cargo</span></div>
     <div class="trust-item reveal"><b>3 platforms</b><span>macOS · Linux · Windows</span></div>
-    <div class="trust-item reveal"><b>MIT License</b><span>open source, you stay in control</span></div>
+    <div class="trust-item reveal"><b>MIT OR Apache-2.0</b><span>open source, you stay in control</span></div>
     <div class="trust-item reveal"><b>Rust</b><span>edition 2024 · single binary</span></div>
-    <div class="trust-item reveal"><b>v0.13.0</b><span>2026-11 · shipping steadily</span></div>
+    <div class="trust-item reveal"><b>v0.15.0</b><span>2026-11 · shipping steadily</span></div>
   </div>
 </div>
 
@@ -708,7 +708,7 @@
       <div class="feat-item reveal"><span class="fl">UI &amp; product design support</span><p>For layout and option trade-offs, candidates are laid out side by side on a browser canvas — your click comes back as a real user turn, the agent never decides for you. Conceptual questions go through a terminal picker (2–4 options).</p></div>
       <div class="feat-item reveal"><span class="fl">Plugin model: everything is a plugin</span><p>MCP servers, user scripts and wasm packs all plug in behind the same contract (WIT + Component Model), so adding capability never means touching the core. <code>/tools</code> lists every tool's source and permission tier, with one-key disable.</p></div>
       <div class="feat-item reveal"><span class="fl">No skimping on hard work, no waste on trivia</span><p>Advanced for hard problems, main for the day-to-day, lite for trivia — each tier can point at its own provider, so cheap work never burns the expensive model. You set the cost.</p></div>
-      <div class="feat-item reveal"><span class="fl">Clear permission boundaries</span><p>Three modes — full auto, confirm each write, read-only — switchable any time, and sub-agents inherit them. Risk-graded shell commands; secrets on disk only as <code>${ENV:VAR}</code> references; the desktop agent can look and point, but asks every time before changing anything.</p></div>
+      <div class="feat-item reveal"><span class="fl">Clear permission boundaries</span><p>Three modes — full auto, confirm each write, read-only — auto and confirm switch at a keypress (read-only is a startup mode), and sub-agents inherit them. Risk-graded shell commands; secrets on disk only as <code>${ENV:VAR}</code> references; the desktop agent can look and point, but asks every time before changing anything.</p></div>
     </div>
   </div>
 </section>
@@ -724,7 +724,7 @@
       <div class="why-card reveal"><div class="icon">server|CI|container</div><h4>At home in harsh places</h4><p>A single static binary compiled from Rust — drop it into a server, a CI runner, a container and it runs, without hogging the system.</p></div>
       <div class="why-card reveal"><div class="icon">no gc</div><h4>No jank, no crashes</h4><p>Typing, scrolling, token-by-token streaming all stay smooth — no GC pauses to surprise you. Memory and concurrency bugs are cleared at compile time by Rust, so it doesn't drop the work halfway.</p></div>
       <div class="why-card reveal"><div class="icon">no bloat</div><h4>Hours in, still lean</h4><p>Hours-long sessions against big repos keep memory flat. It doesn't get heavier the longer it runs.</p></div>
-      <div class="why-card reveal"><div class="icon">api_key</div><h4>Your models, your code</h4><p>Bring your own API key — switching providers is a one-line config change. Your code and keys stay on your machine, MIT licensed and yours to control.</p></div>
+      <div class="why-card reveal"><div class="icon">api_key</div><h4>Your models, your code</h4><p>Bring your own API key — switching providers is a one-line config change. Your code and keys stay on your machine, MIT OR Apache-2.0 licensed and yours to control.</p></div>
     </div>
   </div>
 </section>
@@ -738,7 +738,7 @@
     <div class="faq-list">
       <details class="reveal">
         <summary>What is phimint, and how is it different from the AI coding tool I use today?<span class="plus">+</span></summary>
-        <div class="answer" data-pretext>One file, and the AI coding loop runs end to end.<br>A terminal AI coding agent written in Rust — no Node or Python to install; a bare 1-core 1-GB server and one <code>curl</code> line get you going.<br>The key calls are yours: layout and options laid out side by side on a browser canvas, where a click is what counts; three model tiers, each pointed at your own provider on demand, secrets on disk only as references, and your code and data staying local. Open source, MIT licensed.</div>
+        <div class="answer" data-pretext>One file, and the AI coding loop runs end to end.<br>A terminal AI coding agent written in Rust — no Node or Python to install; a bare 1-core 1-GB server and one <code>curl</code> line get you going.<br>The key calls are yours: layout and options laid out side by side on a browser canvas, where a click is what counts; three model tiers, each pointed at your own provider on demand, secrets on disk only as references, and your code and data staying local. Open source, MIT OR Apache-2.0 licensed.</div>
       </details>
       <details class="reveal">
         <summary>Can I keep using my existing .claude/skills?<span class="plus">+</span></summary>
@@ -750,15 +750,15 @@
       </details>
       <details class="reveal">
         <summary>Is it free?<span class="plus">+</span></summary>
-        <div class="answer" data-pretext>phimint itself is free and open source (MIT). You only pay your model provider for API usage (or run a local model at zero cost). No hidden subscriptions.</div>
+        <div class="answer" data-pretext>phimint itself is free and open source (MIT OR Apache-2.0). You only pay your model provider for API usage (or run a local model at zero cost). No hidden subscriptions.</div>
       </details>
       <details class="reveal">
         <summary>Which platforms are supported?<span class="plus">+</span></summary>
-        <div class="answer" data-pretext>macOS, Linux, and Windows. Install via script, Homebrew, npm, or <code>cargo install phimint</code>.</div>
+        <div class="answer" data-pretext>macOS, Linux, and Windows. Install via the one-line script (curl on macOS/Linux, <code>irm</code> on Windows), Homebrew, Scoop, npm, or <code>cargo install phimint</code>.</div>
       </details>
       <details class="reveal">
         <summary>How do I uninstall it?<span class="plus">+</span></summary>
-        <div class="answer" data-pretext>One command removes it all: <code>phimint uninstall</code> takes the binary back out through whichever channel installed it, then deletes <code>~/.phimint/</code> — config (including the API key), sessions, history and notes. <code>--keep-data</code> leaves that directory alone, <code>--yes</code> skips the prompt; on Windows it also drops the PATH entry the installer added. If the binary is already gone, deleting <code>~/.phimint/</code> by hand is the whole cleanup.</div>
+        <div class="answer" data-pretext>One command removes it all: <code>phimint uninstall</code> takes the binary back out through whichever channel installed it, then deletes <code>~/.phimint/</code> — config (including the API key), sessions, history and notes. <code>--keep-data</code> leaves that directory alone, <code>--yes</code> skips the prompt. It also drops the PATH entry the installer added — the user-PATH entry on Windows, the marked block in your shell profile on Unix. If the binary is already gone, deleting <code>~/.phimint/</code> by hand removes the data; the PATH entry is the one bit left to clean.</div>
       </details>
       <details class="reveal">
         <summary>Is my code or data uploaded?<span class="plus">+</span></summary>
@@ -833,7 +833,7 @@
     <div class="foot-grid">
       <div class="foot-brand">
         <div class="logo">phimint<span class="cursor" style="-webkit-text-fill-color: var(--mint); color: var(--mint);">_</span></div>
-        <p>Open-source AI coding agent. MIT licensed.</p>
+        <p>Open-source AI coding agent. MIT OR Apache-2.0 licensed.</p>
       </div>
       <div class="foot-col">
         <h5>Contents</h5>
@@ -859,7 +859,7 @@
       </div>
     </div>
     <div class="foot-bottom">
-      <div>© 2026 phimint · MIT License · phimint.com</div>
+      <div>© 2026 phimint · MIT OR Apache-2.0 · phimint.com</div>
       <div class="foot-prefs">
         <div class="lang theme-switch">
           <a href="#" data-theme-opt="auto" class="on">Auto</a><span>|</span><a href="#" data-theme-opt="light">Light</a><span>|</span><a href="#" data-theme-opt="dark">Dark</a>
