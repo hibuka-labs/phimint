@@ -134,10 +134,11 @@ the strong lane for the work that deserves it. An unconfigured tier follows
 `main`, so a one-model setup keeps working. `/lite <name>` and
 `/advanced <name>` retarget a tier; `/models` lists what is configured.
 
-`/model` switches the conversation's model for this session only, as a top-level
-`model` selection pointer that overrides `main` without rewriting the tier
-definitions. Bare `/model` opens a picker (with a *Clear selection* row); a
-cleared selection falls back to the configured `main`.
+`/model` switches the conversation's model and remembers it: the pick lands as
+a top-level `model` selection pointer that overrides `main` without rewriting
+the tier definitions, and it survives a restart until cleared. Bare `/model`
+opens a picker (with a *Clear selection* row); a cleared selection falls back
+to the configured `main`.
 
 Or pass everything on the command line (see `config.json.example` for the full schema):
 
