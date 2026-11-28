@@ -431,13 +431,57 @@ where
     }
 }
 
+/// Top-level config keys this version reads. Keep in sync with
+/// [`ModelConfig`]'s fields — this list is what turns a dropped key into a
+/// named one (see [`unknown_top_keys`]).
+const KNOWN_TOP_KEYS: &[&str] = &[
+    "base_url",
+    "api_key",
+    "protocol",
+    "main",
+    "lite",
+    "advanced",
+    "model",
+    "scene_tiers",
+    "update",
+    "ui",
+    "code_exec",
+];
+
+/// Unknown top-level keys in a config document (empty when every key is
+/// known or the document does not parse — a parse error is its own report).
+/// serde drops unknown fields without a word, and a dropped key is
+/// indistinguishable from an absent one: a tier written as `advance` then
+/// reads as "not configured" and the `/model` shelf silently loses a model.
+pub(crate) fn unknown_top_keys(content: &str) -> Vec<String> {
+    let Ok(value) = json5::from_str::<serde_json::Value>(content) else {
+        return Vec::new();
+    };
+    let Some(object) = value.as_object() else {
+        return Vec::new();
+    };
+    object
+        .keys()
+        .filter(|key| !KNOWN_TOP_KEYS.contains(&key.as_str()))
+        .cloned()
+        .collect()
+}
+
 impl ModelConfig {
     /// Load configuration from a JSON file (supports JSON5 with comments).
+    /// Unknown top-level keys survive the load as a warning, not silence —
+    /// the typo's name (and the known keys) go to the provider log.
     pub fn from_file(path: &PathBuf) -> Result<Self, ConfigError> {
         let content = std::fs::read_to_string(path)
             .map_err(|e| ConfigError::IoError(format!("Failed to read config file: {}", e)))?;
         let config: ModelConfig = json5::from_str(&content)
             .map_err(|e| ConfigError::ParseError(format!("Failed to parse config: {}", e)))?;
+        for key in unknown_top_keys(&content) {
+            tracing::warn!(
+                "config: unknown key `{key}` is ignored (known top-level keys: {})",
+                KNOWN_TOP_KEYS.join(", ")
+            );
+        }
         Ok(config)
     }
 

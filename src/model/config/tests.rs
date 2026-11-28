@@ -558,3 +558,35 @@ fn api_key_literals_and_partial_references_pass_through() {
     let (_, _, key2, _) = inherited.tier_config("main").unwrap();
     assert_eq!(key2, "sk-${ENV:X}", "a partial reference is a literal");
 }
+
+/// Value: protects=config-load honesty — a hand-typed top-level key is named,
+/// never swallowed (live incident: `advance` for `advanced` dropped the tier
+/// in silence and the /model shelf read "only one model"). fails_when=a typo'd
+/// key reports empty unknown_top_keys, or a known key is flagged unknown.
+/// no_claim=the channel that shows the warning (the caller owns that).
+#[test]
+fn a_typoed_top_level_key_is_named_not_swallowed() {
+    // The incident's own file shape: a typo'd `advanced` beside valid keys.
+    let content = r#"{
+        // JSON5 comments ride along without disturbing the scan
+        "base_url": "http://localhost:3200",
+        "protocol": "anthropic",
+        "lite": "MiniMax-M3.1-Flash",
+        "main": "MiniMax-M3.1-Flash",
+        "advance": "mimo-v2.6-pro",
+        "api_key": "test-key",
+        "model": "MiniMax-M3.1-Flash",
+    }"#;
+    assert_eq!(unknown_top_keys(content), vec!["advance".to_string()]);
+
+    // Every ModelConfig member is known — nothing is flagged, and a
+    // non-object or unparseable document reports nothing (parse errors
+    // travel their own road).
+    let all_known = r#"{
+        "base_url": "https://x", "api_key": "sk", "protocol": "openai",
+        "main": "m", "lite": "l", "advanced": "a", "model": "m",
+        "scene_tiers": {"code": "main"}, "update": {}, "ui": {}, "code_exec": {}
+    }"#;
+    assert_eq!(unknown_top_keys(all_known), Vec::<String>::new());
+    assert_eq!(unknown_top_keys("not an object"), Vec::<String>::new());
+}

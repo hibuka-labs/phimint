@@ -19,6 +19,9 @@ use crate::model::config::{ConfigError, ModelConfig};
 /// defaults must match `config.json.example` (pinned by test).
 pub const CONFIG_TEMPLATE: &str = r#"{
   // phimint config (JSON5 - comments and trailing commas are fine)
+  // Tiers: main (chat), lite (sub-agents & summaries), advanced (hard
+  // problems) - the keys are spelled exactly so; lite/advanced are optional
+  // and follow main until set.
   // Required: api_key. Other providers: copy the line you need and change
   // base_url / protocol / main together:
   //   OpenAI     https://api.openai.com/v1                          gpt-5.4-mini
@@ -34,8 +37,11 @@ pub const CONFIG_TEMPLATE: &str = r#"{
 }
 "#;
 
-/// Placeholders our own docs show — never counts as a real key.
-const PLACEHOLDER_KEYS: [&str; 2] = ["sk-xxx", "sk-your-key"];
+/// Placeholders our own docs show — never counts as a real key. All three
+/// spellings travel in the docs (`sk-xxx` in the READMEs, `sk-your-key` in
+/// the first-run message, `sk-...` in the installer tails), so all three
+/// must land in the first-run branch.
+const PLACEHOLDER_KEYS: [&str; 3] = ["sk-xxx", "sk-your-key", "sk-..."];
 
 /// Whether `key` is a usable API key: non-blank and not one of our doc
 /// placeholders (a README-copied `sk-xxx` must land in the first-run branch,
@@ -331,10 +337,11 @@ mod tests {
     use crate::model::config::{ConfigError, ModelConfig};
 
     /// protects: only a real key counts as configured — a blank, whitespace
-    /// or README placeholder must fall through to the first-run message.
-    /// fails_when: `sk-xxx` (the README's example literal) boots phimint as
-    /// if configured and dies on a 401 instead. no_claim: what a provider
-    /// accepts as a key format.
+    /// or a doc placeholder must fall through to the first-run message.
+    /// fails_when: `sk-xxx` (the README's example literal) or `sk-...` (the
+    /// installer tails' example literal) boots phimint as if configured and
+    /// dies on a 401 instead. no_claim: what a provider accepts as a key
+    /// format.
     #[test]
     fn a_blank_or_placeholder_key_is_not_a_usable_key() {
         assert!(!key_is_usable(""), "empty string is not a key");
@@ -346,6 +353,10 @@ mod tests {
         assert!(
             !key_is_usable("sk-your-key"),
             "the message's example is not a key"
+        );
+        assert!(
+            !key_is_usable("sk-..."),
+            "the installer's example is not a key"
         );
         assert!(key_is_usable("sk-real-key-001"));
     }

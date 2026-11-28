@@ -9,7 +9,7 @@
   // this file is safe to commit to a dotfiles repo.
   //   "api_key": "${ENV:OPENAI_API_KEY}",
   "api_key": "sk-xxx",
-  "protocol": "openai",  // optional, auto-inferred from model name
+  "protocol": "openai",  // optional; anthropic.com URLs infer anthropic, else openai
 
   // Model tiers
   "main": "gpt-5.4-mini",
