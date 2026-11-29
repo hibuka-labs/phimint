@@ -202,6 +202,39 @@ async fn test_model_command_set_main() {
     assert_eq!(store.tier_model("main"), "gpt-4-turbo");
 }
 
+/// protects: a preset answer runs the same switch road — it installs the
+/// row's MODEL name (not its display name) on the row's endpoint, and the
+/// confirm line carries the row-derived setup note (the experimental marking
+/// where one applies, the `${ENV:VAR}` key, the placeholders left to fill).
+/// fails_when: the note is lost on the typed road, the display name lands as
+/// the model, or the endpoint is silently the main one. no_claim: the
+/// endpoint answering (experimental / not live-tested).
+#[tokio::test]
+async fn a_preset_pick_installs_its_model_and_carries_the_setup_note() {
+    let (model_store, router) = setup();
+    let response =
+        handle_model_command("/model preset:deepseek", &model_store, &router, None, None).await;
+    let out = response.expect("response");
+    assert!(
+        out.starts_with("Main model set to: deepseek-chat (was gpt-4)"),
+        "{out}"
+    );
+    assert!(out.contains("preset: DeepSeek"), "{out}");
+    assert!(out.contains("${ENV:DEEPSEEK_API_KEY}"), "{out}");
+    let store = model_store.lock().await;
+    assert_eq!(store.tier_model("main"), "deepseek-chat");
+    assert_eq!(
+        store.tier_tuple("main").1,
+        "https://api.deepseek.com/v1",
+        "the preset endpoint, not the main one"
+    );
+    assert_eq!(
+        store.tier_tuple("main").2,
+        "${ENV:DEEPSEEK_API_KEY}",
+        "the key travels as the reference"
+    );
+}
+
 #[tokio::test]
 async fn test_lite_command_show() {
     let (model_store, router) = setup();

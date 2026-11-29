@@ -196,13 +196,18 @@ async fn run() -> Result<()> {
     let (main_model, main_url, _pinned_key, main_proto) = model_config.tier_config("main").unwrap();
     let main_key =
         bootstrap::key_in_force(&model_config, cli.api_key.as_deref(), env_key.as_deref());
+    // The key the request travels with: a `${ENV:VAR}` reference resolves
+    // HERE — at the provider build — while the config and the tuples keep
+    // the reference (the dotfiles promise: no save path ever writes the
+    // secret).
+    let main_key_resolved = config::expand_secret(&main_key);
     let llm_config = phi_agent::llm_trait::config::LlmConfig {
         protocol: if main_proto.is_empty() {
             None
         } else {
             main_proto.parse::<phi_agent::llm_trait::Protocol>().ok()
         },
-        api_key: main_key.clone(),
+        api_key: main_key_resolved.clone(),
         model: main_model.clone(),
         base_url: main_url.clone(),
         options: {
@@ -222,7 +227,7 @@ async fn run() -> Result<()> {
         bootstrap::key_source_in_force(cli.api_key.as_deref(), env_key.as_deref(), &main_key);
     let auth_context = auth_watch::boot_context(
         &notice_path,
-        Some(main_key.as_str()),
+        Some(main_key_resolved.as_str()),
         key_source,
         &model_config
             .base_url

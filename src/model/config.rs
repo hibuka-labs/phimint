@@ -60,7 +60,11 @@ use serde::Deserialize;
 
 /// The resolved endpoint tuple for one model: `(model, base_url, api_key,
 /// protocol)`. One spelling across the family — the resolver, the store's
-/// tier table and persistence all talk in this shape.
+/// tier table and persistence all talk in this shape. The `api_key` is the
+/// CONFIGURED value: a whole-value `${ENV:VAR}` reference travels verbatim
+/// (the config file's dotfiles-safe spelling) and is resolved only when a
+/// provider is built — persistence must write the reference, never the
+/// secret.
 pub type EndpointTuple = (String, String, String, String);
 
 /// Tier configuration - can be a simple model name or full config.
@@ -91,6 +95,12 @@ impl TierConfig {
     }
 
     /// Resolve to (model, base_url, api_key, protocol) using defaults.
+    ///
+    /// The api_key is the CONFIGURED value, which may be a whole-value
+    /// `${ENV:VAR}` reference — resolution happens at provider build (see
+    /// [`expand_secret`] and `store::provider_for`), never here, so every
+    /// consumer that saves or displays the tuple sees the reference and the
+    /// secret never reaches disk.
     pub fn resolve(
         &self,
         default_url: &str,
@@ -101,7 +111,7 @@ impl TierConfig {
             TierConfig::Simple(model) => (
                 model.clone(),
                 default_url.to_string(),
-                expand_secret(default_key),
+                default_key.to_string(),
                 default_protocol.to_string(),
             ),
             TierConfig::Full {
@@ -111,7 +121,7 @@ impl TierConfig {
                 protocol,
             } => {
                 let url = base_url.clone().unwrap_or_else(|| default_url.to_string());
-                let key = expand_secret(api_key.as_deref().unwrap_or(default_key));
+                let key = api_key.as_deref().unwrap_or(default_key).to_string();
                 let proto = protocol
                     .clone()
                     .unwrap_or_else(|| default_protocol.to_string());
@@ -648,7 +658,7 @@ impl ModelConfig {
         } else {
             no_anchor(&own_proto, top_proto)
         };
-        (model, url, expand_secret(&key), proto)
+        (model, url, key, proto)
     }
 
     /// The tier's declaration as configured, no fallback: what the file SAYS
@@ -762,9 +772,11 @@ pub(crate) fn env_ref(raw: &str) -> Option<&str> {
 /// Resolve a config secret at use: a whole-value `${ENV:VAR}` reference
 /// reads the environment, anything else is already the value. The config
 /// file never holds the secret itself — only the reference — so it can
-/// live in a dotfiles repo. An unset variable keeps the reference verbatim;
-/// `validate` names it at boot.
-pub(crate) fn expand_secret(raw: &str) -> String {
+/// live in a dotfiles repo. The "use" is the provider build (`store::create_provider`,
+/// the boot provider): tuples and persistence keep the reference verbatim.
+/// An unset variable keeps the reference verbatim; `validate` names it at
+/// boot.
+pub fn expand_secret(raw: &str) -> String {
     match env_ref(raw) {
         Some(name) => std::env::var(name).unwrap_or_else(|_| raw.to_string()),
         None => raw.to_string(),

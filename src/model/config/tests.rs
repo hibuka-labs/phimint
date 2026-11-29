@@ -510,10 +510,13 @@ fn code_exec_mode_rejects_an_unknown_road() {
 }
 
 /// Value: protects=the dotfiles promise — a config that references
-/// `${ENV:VAR}` must never hold the secret itself. fails_when=resolution
-/// happens at parse (the save path would write the secret back to disk).
+/// `${ENV:VAR}` must never hold the secret itself, and no path that saves or
+/// displays the endpoint may see it either. fails_when=resolution happens
+/// before the provider build (a `/model` save or a report would write the
+/// secret back to disk). The resolution site is `store::create_provider` /
+/// the boot provider — this test pins that the tuple is still the reference.
 #[test]
-fn api_key_env_reference_resolves_at_use_and_stays_raw_in_the_struct() {
+fn api_key_env_reference_stays_raw_until_provider_build() {
     unsafe { std::env::set_var("PHIMINT_TEST_CFG_KEY", "sk-from-env") };
     let cfg: ModelConfig =
         json5::from_str(r#"{"api_key": "${ENV:PHIMINT_TEST_CFG_KEY}", "main": "m"}"#).unwrap();
@@ -523,7 +526,15 @@ fn api_key_env_reference_resolves_at_use_and_stays_raw_in_the_struct() {
         "the struct keeps the reference form — /model saves must not write the secret"
     );
     let (_, _, key, _) = cfg.tier_config("main").unwrap();
-    assert_eq!(key, "sk-from-env", "resolution happens at use");
+    assert_eq!(
+        key, "${ENV:PHIMINT_TEST_CFG_KEY}",
+        "the tuple carries the reference too — resolution happens at provider build"
+    );
+    assert_eq!(
+        crate::model::config::expand_secret(&key),
+        "sk-from-env",
+        "and the provider build is where it resolves"
+    );
     unsafe { std::env::remove_var("PHIMINT_TEST_CFG_KEY") };
 }
 

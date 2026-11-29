@@ -274,11 +274,16 @@ impl ModelStore {
         api_key: &str,
         protocol: &str,
     ) -> Result<Arc<dyn LlmProvider>, LlmError> {
+        // The tuple's api_key may be a `${ENV:VAR}` reference (the config
+        // file's dotfiles-safe spelling) — this is THE use where it resolves;
+        // the tier table and persistence keep the reference so a `/model`
+        // save never writes the secret to disk.
+        let api_key = crate::model::config::expand_secret(api_key);
         // Use the unified provider factory
         let provider = phi_agent::create_provider(&phi_agent::llm_trait::LlmConfig {
             model: model.to_string(),
             base_url: base_url.to_string(),
-            api_key: api_key.to_string(),
+            api_key: api_key.clone(),
             protocol: if protocol.is_empty() {
                 None
             } else {
@@ -288,9 +293,9 @@ impl ModelStore {
         })?;
         // Watched like the boot provider: a `/model` pick or a tier that
         // gets rejected has to end in the same notice — naming the key this
-        // provider actually travels under, not the boot one.
+        // provider actually travels under (resolved), not the boot one.
         Ok(crate::model::auth_watch::watch(
-            provider, model, base_url, api_key,
+            provider, model, base_url, &api_key,
         ))
     }
 }
@@ -552,5 +557,58 @@ mod tests {
             notice.contains("boot key is sk-t\u{2026}000"),
             "the boot key is named as the boot key: {notice}"
         );
+    }
+
+    /// protects: a `${ENV:VAR}` reference in a tier tuple resolves at the
+    /// PROVIDER BUILD — the request travels with the resolved key (the watch
+    /// notice masks it) — while the tier table keeps the reference, so
+    /// persistence never sees the secret. fails_when: the literal reference
+    /// goes on the wire, or resolution happens before the build (the save
+    /// path would write the secret). no_claim: the endpoint accepting the
+    /// key (the stub rejects everything).
+    #[tokio::test]
+    async fn an_env_reference_key_resolves_at_the_provider_build() {
+        let _guard = crate::model::auth_watch::watch_test_lock().lock().await;
+        crate::model::auth_watch::reset();
+        unsafe { std::env::set_var("PHIMINT_TEST_STORE_KEY", "sk-pick-abcdef123456") };
+        crate::model::auth_watch::set_context(crate::model::auth_watch::AuthContext {
+            config_path: std::path::PathBuf::from("/tmp/phimint-config.json"),
+            masked_key: "sk-b\u{2026}000".to_string(),
+            config_base_url: "https://api.openai.com/v1".to_string(),
+            key_source: None,
+        });
+
+        let base_url = rejecting_endpoint().await;
+        let mut store = ModelStore::new(mock_config(), Arc::new(MockProvider));
+        let provider = store
+            .apply_picked(
+                "qwen-plus".to_string(),
+                base_url,
+                "${ENV:PHIMINT_TEST_STORE_KEY}".to_string(),
+                "openai".to_string(),
+            )
+            .expect("provider creation succeeds");
+        assert_eq!(
+            store.tier_tuple("main").2,
+            "${ENV:PHIMINT_TEST_STORE_KEY}",
+            "the tier table keeps the reference"
+        );
+
+        let request = phi_agent::llm_trait::ChatRequest::new(Vec::new());
+        let err = match provider.chat(request).await {
+            Ok(_) => panic!("the stub rejects every request"),
+            Err(err) => err,
+        };
+        assert_eq!(err.status(), Some(401), "the rejection reaches the caller");
+        let notice = crate::model::auth_watch::take_notice().expect("the rejection is announced");
+        assert!(
+            notice.contains("sk-p\u{2026}456"),
+            "the request carried the RESOLVED key: {notice}"
+        );
+        assert!(
+            !notice.contains("PHIMINT_TEST_STORE_KEY"),
+            "the literal reference never traveled: {notice}"
+        );
+        unsafe { std::env::remove_var("PHIMINT_TEST_STORE_KEY") };
     }
 }

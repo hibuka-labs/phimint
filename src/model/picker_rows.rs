@@ -35,7 +35,11 @@ const CLEAR_SELECTION_LABEL: &str = "Clear selection (back to configured default
 /// selection installs.
 #[derive(Debug)]
 pub struct Candidate {
-    /// The answer key (model name) and the row's identity for dedup.
+    /// The answer key and the row's identity: the model name for a shelf
+    /// row, `preset:{id}` for an endpoint-preset row (never a model name, so
+    /// the two namespaces cannot collide).
+    pub answer_key: String,
+    /// The model name this row installs.
     pub model: String,
     /// The endpoint tuple this row installs (Full config wins on same name).
     pub base_url: String,
@@ -49,7 +53,12 @@ pub struct Candidate {
     pub current: bool,
     /// Whether this row's tuple came from a Full config (dedup bookkeeping —
     /// a Full endpoint wins over a Simple one on the same name).
-    from_full: bool,
+    pub(crate) from_full: bool,
+    /// Display overrides for rows that are not shelf declarations
+    /// (endpoint presets): when set, they replace the composed
+    /// `model [tags]` label and the `current` note.
+    pub label: Option<String>,
+    pub note: Option<String>,
 }
 
 /// Enumerate the picker's candidates: one row per configured model name —
@@ -62,8 +71,9 @@ pub struct Candidate {
 /// literal `/model some-name`) it gets a row of its own on the main endpoint.
 ///
 /// gstack-shortcut(dec-b9ec9639): picker shelf ≤4 rows (3 tier defs deduped
-/// by name + a displaced current row) plus the synthetic clear-selection row;
-/// upgrade when a fourth standing candidate model is needed in the list.
+/// by name + a displaced current row) plus the endpoint-preset rows
+/// (suppressed once adopted) plus the synthetic clear-selection row; upgrade
+/// when a fourth standing candidate model is needed in the list.
 pub fn build_candidates(store: &ModelStore) -> Vec<Candidate> {
     let config = store.config();
     let defaults = (
@@ -96,6 +106,7 @@ pub fn build_candidates(store: &ModelStore) -> Vec<Candidate> {
                 }
             }
             None => rows.push(Candidate {
+                answer_key: model.clone(),
                 model,
                 base_url,
                 api_key,
@@ -103,6 +114,8 @@ pub fn build_candidates(store: &ModelStore) -> Vec<Candidate> {
                 tiers: Vec::new(),
                 current: false,
                 from_full,
+                label: None,
+                note: None,
             }),
         }
     }
@@ -123,6 +136,7 @@ pub fn build_candidates(store: &ModelStore) -> Vec<Candidate> {
         None => rows.insert(
             0,
             Candidate {
+                answer_key: current_main.clone(),
                 model: current_main.clone(),
                 base_url: current_tuple.1,
                 api_key: current_tuple.2,
@@ -130,6 +144,8 @@ pub fn build_candidates(store: &ModelStore) -> Vec<Candidate> {
                 tiers: Vec::new(),
                 current: false,
                 from_full: true,
+                label: None,
+                note: None,
             },
         ),
     }
@@ -153,6 +169,30 @@ pub fn build_candidates(store: &ModelStore) -> Vec<Candidate> {
         let row = rows.remove(pos);
         rows.insert(0, row);
     }
+
+    // Endpoint presets: the onboarding rows, appended behind the shelf (see
+    // [`crate::model::presets`]). A preset whose tuple is already on the
+    // shelf is suppressed — once its endpoint is adopted, the configured row
+    // IS the row, and the shelf does not sell it back to the user.
+    for preset in crate::model::presets::preset_candidates() {
+        let installed = (
+            preset.model.as_str(),
+            preset.base_url.as_str(),
+            preset.api_key.as_str(),
+            preset.protocol.as_str(),
+        );
+        let on_shelf = rows.iter().any(|row| {
+            (
+                row.model.as_str(),
+                row.base_url.as_str(),
+                row.api_key.as_str(),
+                row.protocol.as_str(),
+            ) == installed
+        });
+        if !on_shelf {
+            rows.push(preset);
+        }
+    }
     rows
 }
 
@@ -164,13 +204,18 @@ pub fn pick_rows(store: &ModelStore, candidates: &[Candidate]) -> Vec<PickRow> {
     let mut rows: Vec<PickRow> = candidates
         .iter()
         .map(|row| PickRow {
-            id: row.model.clone(),
-            label: if row.tiers.is_empty() {
-                row.model.clone()
-            } else {
-                format!("{} [{}]", row.model, row.tiers.join(", "))
-            },
-            note: row.current.then(|| "current".to_string()),
+            id: row.answer_key.clone(),
+            label: row.label.clone().unwrap_or_else(|| {
+                if row.tiers.is_empty() {
+                    row.model.clone()
+                } else {
+                    format!("{} [{}]", row.model, row.tiers.join(", "))
+                }
+            }),
+            note: row
+                .note
+                .clone()
+                .or_else(|| row.current.then(|| "current".to_string())),
             current: row.current,
         })
         .collect();
@@ -196,14 +241,15 @@ fn selection_active(store: &ModelStore) -> bool {
 }
 
 /// Resolve a confirmed pick (or a typed name) to the tuple to install: a
-/// candidate's own endpoint, or — the literal fallback for a name the config
-/// does not list — the current main endpoint with the typed name.
-/// [`CLEAR_SELECTION_ID`] never reaches here: the command handler
+/// candidate's own endpoint (a shelf model's, or an endpoint preset's — the
+/// answer key `preset:{id}` names a catalog row), or — the literal fallback
+/// for a name the config does not list — the current main endpoint with the
+/// typed name. [`CLEAR_SELECTION_ID`] never reaches here: the command handler
 /// intercepts it (picker answer and typed input alike) and runs the clear
 /// flow instead.
 pub fn resolve_selection(store: &ModelStore, id: &str) -> EndpointTuple {
     for row in build_candidates(store) {
-        if row.model == id {
+        if row.answer_key == id {
             return (row.model, row.base_url, row.api_key, row.protocol);
         }
     }
@@ -217,7 +263,10 @@ pub fn resolve_selection(store: &ModelStore, id: &str) -> EndpointTuple {
 /// still applies (the fallback is by design); the caller warns on the
 /// confirm line so a typo cannot silently become every later boot's model.
 pub fn is_unvalidated_literal(store: &ModelStore, id: &str) -> bool {
-    if build_candidates(store).iter().any(|row| row.model == id) {
+    if build_candidates(store)
+        .iter()
+        .any(|row| row.answer_key == id)
+    {
         return false;
     }
     let (_model, base_url, _api_key, protocol) = store.tier_tuple("main");
@@ -354,11 +403,15 @@ mod tests {
     fn rows_dedup_on_the_name_and_merge_tier_tags() {
         let store = mock_store(base_config());
         let rows = build_candidates(&store);
-        assert_eq!(rows.len(), 2, "gpt-4 twice, o1-preview once: {rows:?}");
-        assert_eq!(rows[0].model, "gpt-4");
-        assert_eq!(rows[0].tiers, vec!["main".to_string(), "lite".to_string()]);
-        assert_eq!(rows[1].model, "o1-preview");
-        assert_eq!(rows[1].tiers, vec!["advanced".to_string()]);
+        let shelf: Vec<&Candidate> = rows
+            .iter()
+            .filter(|row| !row.answer_key.starts_with("preset:"))
+            .collect();
+        assert_eq!(shelf.len(), 2, "gpt-4 twice, o1-preview once: {shelf:?}");
+        assert_eq!(shelf[0].model, "gpt-4");
+        assert_eq!(shelf[0].tiers, vec!["main".to_string(), "lite".to_string()]);
+        assert_eq!(shelf[1].model, "o1-preview");
+        assert_eq!(shelf[1].tiers, vec!["advanced".to_string()]);
         let labels: Vec<String> = pick_rows(&store, &rows)
             .into_iter()
             .map(|r| r.label)
@@ -598,6 +651,71 @@ mod tests {
                 "sk-test".to_string(),
                 "openai".to_string(),
             )
+        );
+    }
+
+    /// protects: the endpoint-preset rows sit behind the shelf and install
+    /// exactly their catalog endpoint — including the api_key as a
+    /// `${ENV:VAR}` reference (a save writes the reference, never a secret).
+    /// fails_when: a preset answer resolves to the main endpoint (the
+    /// literal-fallback path) or carries a resolved key. no_claim: what the
+    /// endpoint does with the request (experimental, not live-tested).
+    #[test]
+    fn preset_rows_sit_behind_the_shelf_and_install_their_own_endpoint() {
+        let store = mock_store(base_config());
+        let rows = build_candidates(&store);
+        let first_preset = rows
+            .iter()
+            .position(|row| row.answer_key.starts_with("preset:"))
+            .expect("preset rows are on the shelf");
+        assert!(
+            rows[..first_preset]
+                .iter()
+                .all(|row| !row.tiers.is_empty() || row.current),
+            "every shelf row precedes every preset row: {rows:?}"
+        );
+        let picked = resolve_selection(&store, "preset:deepseek");
+        assert_eq!(
+            picked,
+            (
+                "deepseek-chat".to_string(),
+                "https://api.deepseek.com/v1".to_string(),
+                "${ENV:DEEPSEEK_API_KEY}".to_string(),
+                "openai".to_string(),
+            ),
+            "{picked:?}"
+        );
+        assert!(
+            !is_unvalidated_literal(&store, "preset:deepseek"),
+            "a catalog row is never an unvalidated literal"
+        );
+    }
+
+    /// protects: an adopted preset leaves the picker alone — once its tuple
+    /// is the live one, the shelf's current row IS the row and the preset is
+    /// not sold back. fails_when: the preset row survives adoption (two rows
+    /// for one endpoint) or the adopted tuple loses its reference form.
+    #[test]
+    fn an_adopted_preset_leaves_the_shelf() {
+        let mut store = mock_store(base_config());
+        store
+            .apply_picked(
+                "deepseek-chat".to_string(),
+                "https://api.deepseek.com/v1".to_string(),
+                "${ENV:DEEPSEEK_API_KEY}".to_string(),
+                "openai".to_string(),
+            )
+            .expect("provider creation succeeds");
+        let rows = build_candidates(&store);
+        assert!(
+            rows.iter().all(|row| row.answer_key != "preset:deepseek"),
+            "the adopted preset is suppressed: {rows:?}"
+        );
+        assert_eq!(rows[0].model, "deepseek-chat");
+        assert_eq!(rows[0].api_key, "${ENV:DEEPSEEK_API_KEY}");
+        assert!(
+            rows.iter().any(|row| row.answer_key == "preset:gemini"),
+            "the other presets stay: {rows:?}"
         );
     }
 }

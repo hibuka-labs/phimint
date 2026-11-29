@@ -205,6 +205,12 @@ pub(crate) async fn apply_main_model(
         picker_rows::confirm_line(&from.0, &to.0, unchanged, &diffs),
         crate::model::persist::note(unchanged, saved, deferred)
     );
+    // A preset pick carries its setup note (derived from the catalog row):
+    // the experimental marking, the environment variable, the placeholders
+    // left to fill.
+    if let Some(note) = crate::model::presets::setup_note(&picked) {
+        out.push_str(&note);
+    }
     if !unchanged && unvalidated {
         out.push_str(&format!(
             "\n! `{}` is not a declared or known model name — double-check the spelling",

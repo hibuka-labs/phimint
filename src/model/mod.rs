@@ -10,6 +10,7 @@ pub mod identity;
 pub mod lite_pin;
 pub mod persist;
 pub mod picker_rows;
+pub mod presets;
 pub mod router;
 mod scan;
 pub mod store;
