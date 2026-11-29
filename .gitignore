@@ -45,3 +45,6 @@ diagrams/
 
 # local PTY probe (a one-off debugging harness, not a shipped tool)
 tools/probe_run.py
+
+# generated bench / coverage reports (bench/ scripts are tracked; runs are not)
+bench/out/
