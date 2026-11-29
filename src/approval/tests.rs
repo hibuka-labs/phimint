@@ -750,3 +750,124 @@ fn corrupt_ledger_is_quarantined_not_overwritten() {
         "the broken file must be kept aside"
     );
 }
+
+// ── Privilege-ladder defence (G-security §3.1, product side) ───────────────
+//
+// The ladder enum lives in phi-agent-tui with the claw-code pin and the rank
+// sweep; this is the product-side half of the same guard: nothing in phimint's
+// sources may order approval modes by hand either ("stricter / inherit"
+// logic — e.g. the sub-agent approval inheritance in agent/subagents.rs —
+// compares `privilege_rank`, never declaration order, never `as u8`).
+//
+// Needles are split so the scanner's own source never carries the type name
+// next to an ordering needle — a grep guard must not flag itself.
+
+const TYPE_NEEDLE: &str = concat!("Runtime", "ApprovalMode");
+const SWITCH_NEEDLE: &str = concat!("ApprovalMode", "Switch");
+const RANK_NEEDLE: &str = "privilege_rank";
+const ORD_NEEDLE: &str = "Ord";
+const AS_U8_NEEDLE: &str = "as u8";
+const ORDERING_HELPERS: [&str; 6] = [
+    ".cmp(",
+    ".partial_cmp(",
+    ".max(",
+    ".min(",
+    ".clamp(",
+    "std::cmp",
+];
+
+/// Grep guard for "all comparison goes through rank" over this repo's src/.
+/// What it catches — a manual `impl Ord`, `cmp`/`max`/`min` helpers,
+/// discriminant (`as u8`) ordering, and angle-bracket comparisons on lines
+/// naming the ladder. Known blind spots (why the enum pin and review stay in
+/// the loop): a tuple `match (a, b)` encoding order, or comparisons through
+/// aliases that never name the type.
+#[test]
+fn comparison_sites_stay_on_privilege_rank() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let offenders = hand_written_ordering_offenders(&src);
+    assert!(
+        offenders.is_empty(),
+        "hand-written approval-mode ordering (use privilege_rank):\n{}",
+        offenders.join("\n")
+    );
+}
+
+fn hand_written_ordering_offenders(dir: &std::path::Path) -> Vec<String> {
+    let mut offenders = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                scan_source_file(&path, &mut offenders);
+            }
+        }
+    }
+    offenders.sort();
+    offenders
+}
+
+fn scan_source_file(path: &std::path::Path, offenders: &mut Vec<String>) {
+    let Ok(source) = std::fs::read_to_string(path) else {
+        return;
+    };
+    for (idx, raw) in source.lines().enumerate() {
+        // Comments never hold comparison sites; cutting at `//` also strips
+        // trailing commentary from real code lines.
+        let line = raw.split("//").next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let names_the_ladder = line.contains(TYPE_NEEDLE) || line.contains(SWITCH_NEEDLE);
+        let uses_rank = line.contains(RANK_NEEDLE);
+        let where_ = format!("{}:{}: {}", path.display(), idx + 1, raw.trim());
+        // A hand-rolled Ord/PartialOrd impl bypasses the derive-block pin.
+        if names_the_ladder
+            && line.contains("impl")
+            && line.contains(ORD_NEEDLE)
+            && line.contains("for")
+        {
+            offenders.push(where_);
+            continue;
+        }
+        // Ordering through cmp-family helpers is forbidden off-rank.
+        if names_the_ladder && !uses_rank && ORDERING_HELPERS.iter().any(|h| line.contains(h)) {
+            offenders.push(where_);
+            continue;
+        }
+        // Discriminant ordering (`as u8`) runs the ladder backwards — and it
+        // compiles without Ord, so it is THE teeth of this guard. No name
+        // requirement on purpose: the comparison line rarely names the type.
+        if line.contains(AS_U8_NEEDLE)
+            && !uses_rank
+            && (ORDERING_HELPERS.iter().any(|h| line.contains(h)) || is_angle_comparison(line))
+        {
+            offenders.push(where_);
+            continue;
+        }
+        // Any surviving angle bracket on a ladder-naming line is a comparison
+        // once generics and arrows are folded away.
+        if names_the_ladder && !uses_rank && is_angle_comparison(line) {
+            offenders.push(where_);
+        }
+    }
+}
+
+/// True when a line still reads as an angle-bracket comparison after arrows
+/// (`->`, `=>`) and generic type spans are folded away.
+fn is_angle_comparison(line: &str) -> bool {
+    let mut s = line.replace("->", "  ").replace("=>", "  ");
+    while let Some(close) = s.find('>') {
+        let Some(open) = s[..close].rfind('<') else {
+            return true; // a `>` with no generic opener is a comparison
+        };
+        s.replace_range(open..=close, "");
+    }
+    s.contains('<')
+}
