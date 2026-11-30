@@ -431,6 +431,10 @@ class MockLLM:
         self.requests = []
         self.child_marks = []
         self.child_reply = "child report: ok"
+        # Seconds the child's own reply is held open (0 = answer at once).
+        # A scenario that must SEE a running child (the task panel row hides
+        # on completion) turns this on.
+        self.child_delay = 0
         self.default_reply = "script exhausted"
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.port = self.server.server_address[1]
@@ -493,6 +497,12 @@ class MockLLM:
             if kind in ("child", "summary"):
                 self.trace.append(kind)
                 entry = {"text": self.child_reply}
+                # A child's reply can be held open so a scenario can observe
+                # the child WHILE it runs (the task panel row hides the moment
+                # the child finishes — 完成即隐). Same knob as the script
+                # entries' `delay`, scoped to the child's own turn.
+                if kind == "child" and self.child_delay:
+                    entry["delay"] = self.child_delay
             else:
                 entry = self.script.pop(0) if self.script else {"text": self.default_reply}
                 self.trace.append("agent:" + json.dumps(entry, ensure_ascii=False)[:60])
@@ -629,13 +639,13 @@ def write_config(home, mock_port, tiers=None):
     return cfg_path
 
 
-def spawn_argv(binary, ws, cfg_path, session_id, approval=None):
+def spawn_argv(binary, ws, cfg_path, session_id, approval=None, model="mock-model"):
     """One product's CLI shape — the part a second consumer replaces."""
     argv = [
         binary,
         "--workspace", ws,
         "--config", cfg_path,
-        "--model", "mock-model",
+        "--model", model,
         "--base-url", "",  # filled from config; kept for products that require it
         "--api-key", "mock-key",
         "--protocol", "openai",
@@ -672,7 +682,16 @@ def spawn(binary, world, mock, session_id, approval=None, extra_env=None,
     child's stderr — the corruption class Ctrl+L must heal)."""
     cfg_path = write_config(world.home, mock.port, tiers)
     # The product reads base_url from the config; the CLI mirror points at /v1.
-    argv = spawn_argv(binary, world.ws, cfg_path, session_id, approval)
+    # `--model` is a session-scoped SELECTION that overrides the config's
+    # `model` pointer — so it has to name the same model the tiers do, or a
+    # tier override (say, a vision-capable one) is silently ignored.
+    cli_model = "mock-model"
+    if tiers:
+        main = tiers.get("main")
+        if isinstance(main, str):
+            cli_model = main
+    argv = spawn_argv(binary, world.ws, cfg_path, session_id, approval,
+                      model=cli_model)
     for i, a in enumerate(argv):
         if a == "--base-url":
             argv[i + 1] = f"http://127.0.0.1:{mock.port}/v1"
@@ -818,5 +837,11 @@ class Driver:
 
 def boot_ok(drv, timeout=12.0):
     """Wait for the first full draw (status bar present) — proves DSR was
-    answered and the event loop is alive."""
-    return drv.wait_for(lambda s: s.contains("mock-model") or s.contains("/"), timeout)
+    answered and the event loop is alive.
+
+    The wait is name-agnostic: the boot chrome carries the serving model
+    name, and a scenario may point the tiers at a different model (a
+    vision-capable one, say). The mode badge is the shape-agnostic anchor —
+    every boot draws it.
+    """
+    return drv.wait_for(lambda s: s.contains("shift+tab"), timeout)

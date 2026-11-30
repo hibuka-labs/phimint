@@ -47,10 +47,24 @@ IDLE = "Idle"          # status line when no turn runs
 MODE_HINT = "shift+tab"  # status-bar mode badge
 
 
-def new_session(tag, mock, approval=None, extra_env=None):
+def clipboard_available():
+    """Whether this machine has a system clipboard the product can open.
+
+    The product's clipboard is `arboard`: it needs a running X11/Wayland
+    display on Linux (a headless server or a bare container has none) and
+    pbcopy/pbpaste on macOS. Where it is missing the product reports
+    "clipboard unavailable" — which is correct behavior, not a failure, so
+    the scenarios assert the report instead of a char count.
+    """
+    if sys.platform == "darwin":
+        return bool(shutil.which("pbcopy"))
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def new_session(tag, mock, approval=None, extra_env=None, tiers=None):
     world = World(tag)
     pid, fd, slave = spawn(BIN, world, mock, f"smoke-{tag}", approval,
-                           extra_env=extra_env)
+                           extra_env=extra_env, tiers=tiers)
     drv = Driver(pid, fd, slave)
     ok = boot_ok(drv)
     return world, drv, ok
@@ -275,8 +289,16 @@ def s05_selection():
                not s.contains("Copy"), s.text()[-500:])
         m = re.search(r"copied (\d+) chars", s.text())
         first = m.group(1) if m else None
-    expect("05", "menu copy is the char-precise slice (19 chars)",
-           first == "19", f"copied={first} screen={s.text()[-300:]}")
+    if clipboard_available():
+        expect("05", "menu copy is the char-precise slice (19 chars)",
+               first == "19", f"copied={first} screen={s.text()[-300:]}")
+    else:
+        # No system clipboard (headless box, container, Wayland): the product
+        # cannot copy, and it must SAY SO instead of pretending it did. The
+        # char count is then unobservable — the notice is the observable.
+        expect("05", "no clipboard: the product reports it, not a fake copy",
+               first is None and s.contains("clipboard unavailable"),
+               f"copied={first} screen={s.text()[-300:]}")
     # Ctrl+C with a selection copies — it never falls through to the quit hint.
     # Re-select a DIFFERENT, shorter span ("select-alpha"[5:] = 7 chars): the
     # changed count proves the copy path ran again rather than the stale
@@ -287,10 +309,14 @@ def s05_selection():
     drv.drain(0.4)
     drv.key(drv.CTRL_C)
     drv.drain(0.6)
-    m = re.search(r"copied (\d+) chars", s.text())
-    expect("05", "Ctrl+C with selection is copy, not interrupt",
-           m is not None and m.group(1) == "7" and not s.contains("Ctrl+C again"),
-           s.text()[-300:])
+    if clipboard_available():
+        m = re.search(r"copied (\d+) chars", s.text())
+        expect("05", "Ctrl+C with selection is copy, not interrupt",
+               m is not None and m.group(1) == "7" and not s.contains("Ctrl+C again"),
+               s.text()[-300:])
+    else:
+        expect("05", "Ctrl+C with selection does not fall through to the quit hint",
+               not s.contains("Ctrl+C again"), s.text()[-300:])
     finish(drv, world, "05")
 
 
@@ -337,13 +363,20 @@ def s07_task_panel():
                        "args": {"task": "panel-row-MARK", "task_name": "panel-row"}}},
         {"text": "spawned-DONE"},
     ])
+    # The panel row names the child by its task_name ("panel-row"), not by the
+    # task text ("panel-row-MARK") — the mark only rides the child's first
+    # user message, which is how the mock classifies the child's request.
+    # The row also hides the moment the child finishes (完成即隐), so the
+    # child has to be slow enough for the row to be observed at all; a fast
+    # child is gone before the first frame.
+    mock.child_delay = 3.0
     world, drv, ok = new_session("07", mock)
     if not expect("07", "boot", ok, drv.screen.text()[-300:]):
         drv.quit()
         return
     drv.type("delegate it")
     drv.key(drv.ENTER)
-    ok = drv.wait_for(lambda s: s.contains("panel-row-MARK"), 15.0)
+    ok = drv.wait_for(lambda s: s.contains("panel-row"), 15.0)
     if not expect("07", "task panel shows the child row", ok,
                   drv.dump(world, "07-panel")):
         finish(drv, world, "07")
@@ -502,17 +535,20 @@ def s10_injection_timing():
            and len(mock.trace_of("agent")) == 3,
            f"screen={s.text()[-400:]} trace={mock.trace}")
     # The turn ends; the held child batch flushes as its own user turn.
-    ok = drv.wait_for(lambda s: s.contains("report(s) injected into context"), 15.0)
-    ok2 = drv.wait_for(lambda s: s.contains("batch-turn-DONE"), 15.0)
+    # The injection notice is a PROCESS row (plumbing — it carries no user
+    # content), and process rows are not drawn in the default view (the
+    # 11-28 render commit: hidden rows leave NOTHING on screen). The
+    # observable proof of the injection is the SYNTHETIC TURN it starts:
+    # the agent's own reply to the injected batch.
+    ok = drv.wait_for(lambda s: s.contains("batch-turn-DONE"), 15.0)
     expect("10", "child batch injects after the turn ends",
-           ok and ok2 and len(mock.trace_of("agent")) == 4,
-           f"batch={ok} turn={ok2} trace={mock.trace}")
+           ok and len(mock.trace_of("agent")) == 4,
+           f"batch={ok} trace={mock.trace}")
     # The background wake fires after its 15s quiet window — and only once.
-    ok = drv.wait_for(lambda s: s.contains("waking the agent to report"), 25.0)
-    ok2 = drv.wait_for(lambda s: s.contains("wake-turn-DONE"), 15.0)
+    ok = drv.wait_for(lambda s: s.contains("wake-turn-DONE"), 25.0)
     expect("10", "background wake fires after the quiet window",
-           ok and ok2 and len(mock.trace_of("agent")) == 5,
-           f"wake={ok} turn={ok2} trace={mock.trace}")
+           ok and len(mock.trace_of("agent")) == 5,
+           f"wake={ok} trace={mock.trace}")
     finish(drv, world, "10")
 
 
@@ -542,8 +578,17 @@ def s11_paste_image():
         f.write(tiny_png(37, 11))
     mock = MockLLM()
     mock.set_script([{"text": "screenshot noted. PASTE-DONE."}])
+    # A VISION-capable model: the picture has to ride the wire as a content
+    # part. The default fixture model ("mock-model" on the OpenAI protocol)
+    # resolves to the registry's text-only OpenAI fallback profile, and the
+    # product then WITHHOLDS the image on purpose — a text-only model cannot
+    # see it, so the turn carries an explicit "image omitted" note instead.
+    # That withholding is its own behavior (asserted below), not the picture
+    # reaching the wire.
     world, drv, ok = new_session("11", mock, extra_env={
-        "PHIMINT_CLIPBOARD_IMAGE_HELPER": f"cat {clip}"})
+        "PHIMINT_CLIPBOARD_IMAGE_HELPER": f"cat {clip}"},
+        tiers={"main": "gpt-4o@openai", "lite": "gpt-4o@openai",
+               "advanced": "gpt-4o@openai"})
     if not expect("11", "boot", ok, drv.screen.text()[-300:]):
         drv.quit()
         return
@@ -571,6 +616,44 @@ def s11_paste_image():
     expect("11", "an empty bracketed paste attaches the clipboard image", ok,
            drv.dump(world, "11-empty-paste"))
     finish(drv, world, "11")
+
+
+def s11b_text_only_withholds_the_picture():
+    """A TEXT-ONLY model must not receive the picture — and the turn must say
+    so out loud instead of silently dropping it.
+
+    The fixture's default model ("mock-model" on the OpenAI protocol) resolves
+    to the registry's text-only OpenAI fallback, so this is the default
+    fixture's own behavior: the product withholds the image and appends an
+    explicit "this model cannot see images" note to the user message. The
+    picture is on disk (the capture landed) but never reaches the wire.
+    """
+    import tempfile
+    clip = os.path.join(tempfile.mkdtemp(prefix="smoke-clip-"), "clip.png")
+    with open(clip, "wb") as f:
+        f.write(tiny_png(37, 11))
+    mock = MockLLM()
+    mock.set_script([{"text": "screenshot noted. PASTE-DONE."}])
+    world, drv, ok = new_session("11b", mock, extra_env={
+        "PHIMINT_CLIPBOARD_IMAGE_HELPER": f"cat {clip}"})
+    if not expect("11b", "boot", ok, drv.screen.text()[-300:]):
+        drv.quit()
+        return
+    drv.key(b"\x16")  # Ctrl+V
+    ok = drv.wait_for(lambda s: s.contains("📷 37x11"), 5.0)
+    expect("11b", "paste writes the chip row", ok, drv.dump(world, "11b-chip"))
+    drv.type("look at this")
+    drv.key(drv.ENTER)
+    ok = drv.wait_for(lambda s: s.contains("PASTE-DONE"), 12.0)
+    expect("11b", "the turn completes", ok, drv.dump(world, "11b-after"))
+    with mock.lock:
+        wire = json.dumps(mock.requests)
+    expect("11b", "the picture does NOT reach the wire", "image_url" not in wire,
+           "a text-only model must not be sent image parts")
+    expect("11b", "the omission is stated, not silent",
+           "cannot see images" in wire,
+           "the turn says the picture was withheld and how to fix it")
+    finish(drv, world, "11b")
 
 
 # ── 12 character-precise selection (CJK) ────────────────────────────────
@@ -607,8 +690,14 @@ def s12_char_select_cjk():
     drv.key(drv.CTRL_C)
     drv.drain(0.6)
     m = re.search(r"copied (\d+) chars", s.text())
-    expect("12", "mid-glyph press snaps whole (9 chars)",
-           m is not None and m.group(1) == "9", s.text()[-300:])
+    if clipboard_available():
+        expect("12", "mid-glyph press snaps whole (9 chars)",
+               m is not None and m.group(1) == "9", s.text()[-300:])
+    else:
+        # No system clipboard: the char count is unobservable, but the product
+        # must still say the clipboard is unavailable (not claim a copy).
+        expect("12", "no clipboard: the product reports it, not a fake copy",
+               m is None and s.contains("clipboard unavailable"), s.text()[-300:])
     if shutil.which("pbpaste"):
         got = subprocess.run(["pbpaste"], capture_output=True,
                              text=True).stdout
@@ -624,8 +713,12 @@ def s12_char_select_cjk():
     drv.key(drv.CTRL_C)
     drv.drain(0.6)
     m = re.search(r"copied (\d+) chars", s.text())
-    expect("12", "release mid-glyph snaps to the glyph edge (3 chars)",
-           m is not None and m.group(1) == "3", s.text()[-300:])
+    if clipboard_available():
+        expect("12", "release mid-glyph snaps to the glyph edge (3 chars)",
+               m is not None and m.group(1) == "3", s.text()[-300:])
+    else:
+        expect("12", "no clipboard: the second copy is reported the same way",
+               m is None and s.contains("clipboard unavailable"), s.text()[-300:])
     if shutil.which("pbpaste"):
         got = subprocess.run(["pbpaste"], capture_output=True,
                              text=True).stdout
@@ -648,6 +741,8 @@ SCENARIOS = {
     "09": ("periodic probes (resize/liveness)", s09_periodic_probes),
     "10": ("injection timing invariant (T16)", s10_injection_timing),
     "11": ("screenshot paste pipeline (Ctrl+V / empty paste)", s11_paste_image),
+    "11b": ("text-only model withholds the picture (stated, not silent)",
+            s11b_text_only_withholds_the_picture),
     "12": ("character-precise selection (CJK snap + clipboard)", s12_char_select_cjk),
     "13": ("model route: spawn vs /model hot-swap", s13_spawn_vs_model_hotswap),
     "14": ("model route: judge stays on lite", s14_judge_stays_lite),
