@@ -47,4 +47,10 @@ diagrams/
 tools/probe_run.py
 
 # generated bench / coverage reports (bench/ scripts are tracked; runs are not)
-bench/out/
+bench/out/*
+# exception: the coverage badge is a shields.io endpoint fed from this payload,
+# so it must stay publicly fetchable (raw.githubusercontent URL). Everything
+# else under bench/out/ — including bench/out/internal/ — stays untracked.
+!bench/out/coverage/
+bench/out/coverage/*
+!bench/out/coverage/shields.json

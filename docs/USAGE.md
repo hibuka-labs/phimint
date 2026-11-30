@@ -110,6 +110,11 @@ Commands:
 | `ask_user` | terminal picker for concept picks (2–4 candidates, one shot, Esc = skip; you can type a question back instead of picking) |
 | `/connect` · `/tools` · `plugin add` / `plugin remove` | external tool surfaces: MCP servers, script tools, wasm plugin packs (approval ledger per tool, fail-closed) |
 
+`code_cell` is the one tool that leans on Python: it drives one resident Python
+interpreter when one is available. The engine sits behind a compile-time switch —
+build with `--no-default-features` and it is dropped entirely; everything else runs
+on the binary alone.
+
 ## How it works
 
 phimint is a consumer of the [`phi-agent`](https://docs.phiagent.dev/) framework: the agent loop, ReAct, approvals, session event stream and guards all come from the framework (one facade dependency). phimint brings the product shell — system prompt, tool registration, approval wiring, TUI.

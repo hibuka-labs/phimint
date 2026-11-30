@@ -1,32 +1,122 @@
 # phimint
 
+**English** · [中文](https://atomgit.com/hibuka-labs/phimint)
+
 **Pronounced** `/ˈfaɪmɪnt/` ("fie-mint", phi + mint).
 
-**A terminal AI coding agent written in Rust — no Node.js or Python, one binary to download, and 1 core with 1 GB of RAM runs a full coding task.**
+<p align="center"><img src="docs/assets/og-image.png" alt="phimint — an open-source AI coding agent that lives in your terminal" width="460"></p>
+
+**A terminal AI coding agent written in Rust — one binary to download, and 1 core with 1 GB of RAM runs a full coding task.**
+
+No Node.js. Python is needed by one optional feature — CodeAct — and phimint runs fine without it.
 
 Built on [phi-agent](https://docs.phiagent.dev/) — the agent runtime ships as its own framework; phimint keeps only the terminal layer.
 
+[![CI](https://github.com/hibuka-labs/phimint/actions/workflows/ci.yml/badge.svg)](https://github.com/hibuka-labs/phimint/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/phimint)](https://crates.io/crates/phimint)
+[![npm](https://img.shields.io/npm/v/phimint)](https://www.npmjs.com/package/phimint)
+[![docs.rs](https://docs.rs/phimint/badge.svg)](https://docs.rs/phimint)
+[![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/hibuka-labs/phimint/main/bench/out/coverage/shields.json)](https://github.com/hibuka-labs/phimint/blob/main/bench/out/coverage/shields.json)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
-[![Rust](https://img.shields.io/badge/Rust-edition%202024-orange.svg)](https://www.rust-lang.org)
 
-![phimint demo](docs/assets/readme-demo.gif)
+[![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](https://github.com/hibuka-labs/phimint/releases)
+[![GitHub downloads](https://img.shields.io/github/downloads/hibuka-labs/phimint/total)](https://github.com/hibuka-labs/phimint/releases)
+[![GitHub stars](https://img.shields.io/github/stars/hibuka-labs/phimint)](https://github.com/hibuka-labs/phimint/stargazers)
+[![AtomGit stars](https://atomgit.com/hibuka-labs/phimint/star/new_badge.svg)](https://atomgit.com/hibuka-labs/phimint)
+[![Feishu group](https://img.shields.io/badge/Feishu%20group-join-blue)](https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=2f0u8290-e767-40bb-b37c-5eae9efeea10)
 
-*phimint needs one API key in `~/.phimint/config.json` — a one-minute step, see [Quick start](#quick-start).*
+<a href="https://github.com/hibuka-labs/phimint/releases/download/readme-assets/phimint-demo-30s.mp4"><img src="https://github.com/hibuka-labs/phimint/releases/download/readme-assets/phimint-demo-30s.webp" alt="phimint demo — a real 30-second session at 1x speed: install, ask, learn what broke, auto-fix, tests green"></a>
 
-Project page: [hibuka-labs.github.io/phimint](https://hibuka-labs.github.io/phimint/) — English / [中文](https://hibuka-labs.github.io/phimint/zh/).
+<sub>Demo · 30 s · **1x speed** (real session; cuts only skip waiting) —
+<a href="https://github.com/hibuka-labs/phimint/releases/download/readme-assets/phimint-demo-30s.mp4">watch the mp4</a> ·
+<a href="https://github.com/hibuka-labs/phimint/releases/download/readme-assets/phimint-lsp-loop.mp4">the edit → what broke → auto-fix loop</a></sub>
 
-Chinese README and China mirrors: [Gitee](https://gitee.com/chenkangzeng_admin/phimint) · [AtomGit](https://atomgit.com/hibuka-labs/phimint).
+**Install** — one line, no Rust required:
+
+```bash
+curl -fsSL https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh | bash
+```
+
+Windows (PowerShell): `irm https://github.com/hibuka-labs/phimint/releases/latest/download/install.ps1 | iex`
+
+Uninstall: `phimint uninstall` — removes the binary and `~/.phimint/` in one command.
+
+> [!NOTE]
+> **What's new in v0.15.0** — releases now land on AtomGit alongside GitHub and Gitee
+> (same binaries, manifest and installers; the China mirrors stay in step);
+> `scoop install phimint` joins the install options on Windows; the install page
+> picks the command that matches your platform. Full notes: [CHANGELOG.md](CHANGELOG.md).
+
+## By the numbers
+
+`bash bench/run.sh` reproduces every number below; method: [bench/README.md](bench/README.md).
+
+| | |
+|---|---|
+| Cold start to first frame | **42.8 ms** |
+| First session memory | **27.7 MB** |
+| Each extra session | **+28.2 MB** |
+| Binary size | **75.5 MB** — 22.1 MB downloaded |
+| Idle overhead | **0.81 % CPU · 27.8 MB** |
+
+*Measured 2026-11-29 on one machine — Apple M5 (10 cores), 32 GB RAM, macOS (arm64) —
+running phimint 0.15.0. Medians throughout: cold start n=10, memory 3 trials, idle
+3 samples; fresh config per run, `--no-update-check`. Absolute numbers from that
+machine, footnoted so you can re-run them — no rankings.*
 
 ## Features
 
-- **Light by nature** — a single static Rust binary with zero runtime dependencies: no Node.js, no Python. SSH onto a bare 1-core 1-GB server, one curl line, and you're in a full coding session.
-- **Native LSP fast inner loop** — per-language servers start lazily (rust-analyzer / typescript-language-server / clangd); seconds after an edit you get `file:line:col` diagnostics, no recompile. A tree-sitter repo map plus ripgrep pulls context on demand instead of stuffing the repo into the window.
-- **CodeAct does the grunt work** — bulk renames and data wrangling ride one Python script instead of a long chain of single-purpose tool calls. The session is resident: last call's variables and functions are still there for the next, and intermediate data stays local instead of round-tripping the model — fewer round-trips is where the tokens are saved. Works fine without Python; the engine sits behind a compile-time switch, `--no-default-features` drops it entirely.
-- **Parallel sub-agents** — run several investigations at once: read-only by default, write capability requested per spawn; reports are pushed at the turn boundary, no polling; the task panel tracks each one live.
-- **UI & product design support** — for layout or option trade-offs, candidates are laid out side by side on a browser canvas; your click comes back as a real user turn — the agent never decides for you. Conceptual questions go through a terminal picker (`ask_user`, 2–4 options).
-- **Plugin model** — everything is a plugin: MCP servers, user scripts and wasm packs all plug in behind the same contract (WIT + Component Model), so adding capability never means touching the core. `/tools` lists every tool's source, namespace and permission tier, with one-key disable.
-- **Model tiers that match the budget** — `main` for the conversation, `lite` for sub-agents and summaries, `advanced` for the hard problems; cheap work never burns the expensive model.
-- **You stay in control** — approval modes `auto` / `ask` / `deny` (sub-agents inherit them); secrets land on disk only as `${ENV:VAR}` references; the desktop agent can look at your screen and move the pointer, but asks every time before changing anything.
+*Fix it and know what broke → long runs don't go to waste → nothing happens without a
+stated reason — a terminal teammate you can hand the keys to.*
+
+### A fast inner loop
+
+- **You know what broke** — right after an edit the breakage comes back as a list:
+  file, line, what broke. The agent checks it, fixes it, and runs the tests on its own.
+- **Context on demand** — a map of the repo and fast search pull in what the task needs
+  instead of stuffing the whole repo into the window.
+
+### Light by nature
+
+- **One binary, nothing to install** — a single static Rust file. SSH onto a bare
+  1-core 1-GB server, one `curl` line, and you're in a full coding session.
+
+### Long runs don't go to waste
+
+- **Long runs don't go to waste** — forty minutes in, the result still lands on your
+  desk: sessions are on disk while they run, so a closed terminal is a
+  `phimint --resume`, not a restart — and work that finished while you were away
+  reports back on its own.
+- **Parallel sub-agents** — several investigations at once: read-only by default,
+  write access granted per launch; each pushes its report back and the task panel
+  tracks them live.
+- **CodeAct — optional, needs Python** — bulk renames and data wrangling ride one
+  script instead of a long chain of single-purpose calls, in a session where last
+  call's variables are still around and intermediate data stays local. The
+  round-trips you don't make are the tokens you don't spend. phimint runs fine
+  without Python; this engine is the one feature that asks for it.
+
+### Nothing goes off-script
+
+- **It says what it's about to do** — before each move, the plan; with each change, a
+  one-line reason — the transcript reads like a teammate working in the open.
+- **Everything is your call** — approval modes `auto` / `ask` / `deny` (sub-agents
+  inherit them); secrets reach disk as `${ENV:VAR}` references and never as values.
+- **The agent never decides for you** — layout and option trade-offs land side by side
+  on a browser canvas and your click comes back as a real turn; quick questions use a
+  terminal picker (2–4 options). The desktop agent can look at your screen and move
+  the pointer, and asks before it changes anything.
+
+### Grows with you
+
+- **Everything is a plugin** — MCP servers, user scripts and wasm packs all plug in
+  behind one contract, so adding capability doesn't mean touching the core. `/tools`
+  lists every tool's source and switches any of them off.
+- **Model tiers that match the budget** — `main` for the conversation, `lite` for
+  sub-agents and summaries, `advanced` for the hard problems; cheap work doesn't burn
+  the expensive model.
+- **The groundwork already ships** — want to build your own agent? phimint is a shell
+  over a family of crates, each released on its own — see [The phi stack](#the-phi-stack).
 
 ## Quick start
 
@@ -181,6 +271,21 @@ Common commands: `phimint update` · `phimint uninstall` · `phimint init` ·
 Full key map, every flag, the tool surface, session files and internals:
 **[docs/USAGE.md](docs/USAGE.md)**. The Chinese manual ships with the China mirrors.
 
+How phimint is put together — layers, crate boundaries, the request data flow:
+**[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** (Chinese). Real usage cases:
+**[docs/CASES.md](docs/CASES.md)** (Chinese).
+
+## The phi stack
+
+Want to build your own agent? The groundwork already ships. phimint is the
+terminal shell; the layers under it are released as their own crates:
+
+- **[phi-agent](https://docs.phiagent.dev/)** — the agent runtime: sessions,
+  streaming, the tools facade. phimint is a shell on top of it.
+- **phi-sdk** — a kit for building your own agent on the same foundation
+  *(link goes live when it ships)*.
+  <!-- TODO(H5): swap in the phi-sdk link once the repo is public — no dead link on purpose -->
+
 ## Versioning
 
 phimint is on **0.x**: every released version installs, runs, and self-updates, but the **public API is not
@@ -195,6 +300,12 @@ MIT OR Apache-2.0 — see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENS
 
 ## Contact
 
-GitHub Issues — [hibuka-labs/phimint](https://github.com/hibuka-labs/phimint/issues)
+GitHub Issues — [hibuka-labs/phimint](https://github.com/hibuka-labs/phimint/issues) ·
+[Discussions](https://github.com/hibuka-labs/phimint/discussions)
+
+Project page: [hibuka-labs.github.io/phimint](https://hibuka-labs.github.io/phimint/) —
+English / [中文](https://hibuka-labs.github.io/phimint/zh/). China mirrors (Chinese README
+and manual): [Gitee](https://gitee.com/chenkangzeng_admin/phimint) ·
+[AtomGit](https://atomgit.com/hibuka-labs/phimint).
 
 If you find phimint useful, a ⭐ helps others discover it.
