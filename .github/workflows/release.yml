@@ -155,12 +155,17 @@ jobs:
           # Sign the archives first: the manifest carries each artifact's
           # minisign signature, and the updater verifies it against the key
           # embedded in the binary (fail-closed).
-          if [ -n "${MINISIGN_SECRET_KEY:-}" ]; then
-            chmod +x scripts/sign-release.sh
-            scripts/sign-release.sh dist/*.tar.gz dist/*.zip
-          else
-            echo "::warning::MINISIGN_SECRET_KEY is not set — the release is unsigned and the updater will refuse it"
+          #
+          # A missing secret STOPS the release. Publishing an unsigned
+          # release would be worse than publishing nothing: the updater
+          # refuses an artifact with no signature, so every user who tried
+          # to upgrade would hit a wall with no way past it.
+          if [ -z "${MINISIGN_SECRET_KEY:-}" ]; then
+            echo "::error::MINISIGN_SECRET_KEY is not set — an unsigned release cannot be installed by anyone. Set the repository secret and re-run."
+            exit 1
           fi
+          chmod +x scripts/sign-release.sh
+          scripts/sign-release.sh dist/*.tar.gz dist/*.zip
           python3 scripts/gen-manifest.py \
             --version "$VERSION" \
             --dist-dir dist \

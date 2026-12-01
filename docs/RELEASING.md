@@ -42,6 +42,12 @@ mv ~/.minisign/minisign.key ~/.config/phimint-release/
 chmod 600 ~/.config/phimint-release/minisign.key
 ```
 
+The key is stored WITHOUT a password, so the CI release needs one secret
+and not two. The GitHub secret is encrypted and readable only by the
+workflow; on disk the key file is owner-only (0600). If you would rather
+have the password on the key itself, run `minisign -C -s <key>` — but then
+CI needs a second secret for the password, and the two must match.
+
 Then copy the public key into two places in the repository:
 
 1. `minisign.pub` at the repository root
@@ -64,10 +70,10 @@ step.
 
 The workflow reads the secret key from the repository secret
 `MINISIGN_SECRET_KEY`. Its value is the **contents of `minisign.key`** (the
-whole file, both lines — the base64 line and the checksum line):
+whole file, both lines — the comment line and the base64 line):
 
 ```
-untrusted comment: secret key
+untrusted comment: minisign secret key
 RWQf...==
 ```
 
@@ -77,10 +83,11 @@ Set it with:
 gh secret set MINISIGN_SECRET_KEY < ~/.config/phimint-release/minisign.key
 ```
 
-Without the secret the release still goes out — unsigned, with a workflow
-warning. But `phimint update` will then refuse those artifacts, because the
-manifest carries no signature. That is fail-closed working as intended, not
-a bug to work around: it means the release cannot be installed by anyone.
+Without the secret the release **fails** — deliberately. Publishing an
+unsigned release would be worse than publishing nothing: the updater
+refuses an artifact with no signature, so every user who tried to upgrade
+would hit a wall with no way past it. The workflow errors out instead of
+shipping that.
 
 So: **every release from here on must be signed.** The switch is one-way.
 
