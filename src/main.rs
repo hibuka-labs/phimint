@@ -268,6 +268,10 @@ async fn run() -> Result<()> {
     let update_config = model_config.update.clone();
     let tips_config = model_config.ui.tips.clone();
     let exit_dump_mode = model_config.ui.exit_dump;
+    // The clipboard fallback for machines with no local clipboard (headless
+    // box, SSH session): `ui.osc52` decides whether the terminal's own
+    // clipboard may take the text.
+    let osc52_mode = model_config.ui.osc52;
     // The code road (M3 T10d layer ③): `code_exec.mode` decides at the
     // assembly point what code wiring the runtime gets. `resolve_road`
     // (file_face) probes for the Python 3 the code road needs first: missing
@@ -605,6 +609,9 @@ async fn run() -> Result<()> {
         // PLUS synthesized bare ↑/↓ — the arrow half flips input history
         // while the user scrolls. Drop the companions; real arrows pass.
         scroll_arrow_guard: true,
+        // Copy fallback: the local clipboard first, the terminal's own
+        // clipboard (OSC 52) when there is none.
+        osc52: osc52_mode,
         data_dir: base_dir,
         // Frame-log instrument trio on, phimint's file names (T11 seam;
         // `None` would turn the whole trio off).

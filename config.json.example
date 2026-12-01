@@ -71,6 +71,12 @@
   //     "width": "fill",  // "fill" or a column count
   //     "height": 24,     // rows
   //     "separator": true
-  //   }
+  //   },
+  //   // Copy fallback for machines with no local clipboard (headless box,
+  //   // SSH session): "auto" (default) tries the local clipboard and falls
+  //   // back to the terminal's own clipboard (OSC 52) only when there is
+  //   // none; "on" always uses the terminal's; "off" never does. Some
+  //   // terminals disable OSC 52 — "off" is the way out.
+  //   "osc52": "auto"
   // }
 }

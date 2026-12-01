@@ -246,7 +246,19 @@ pub struct UiConfig {
     /// What the restored terminal keeps when phimint exits.
     #[serde(default)]
     pub exit_dump: ExitDumpMode,
+    /// How a copy reaches the clipboard when the machine has no local one
+    /// (headless box, SSH session).
+    #[serde(default)]
+    pub osc52: Osc52Mode,
 }
+
+/// `ui.osc52` — the terminal-clipboard fallback for copy.
+///
+/// `auto` (default) tries the local clipboard and falls back to the
+/// terminal's own clipboard (OSC 52) only when there is no local one. `on`
+/// always uses the terminal's; `off` never does. Some terminals disable
+/// OSC 52 — `off` is the way out.
+pub use phi_agent_tui::Osc52Mode;
 
 /// `ui.exit_dump` — what the restored terminal shows after phimint quits.
 ///
