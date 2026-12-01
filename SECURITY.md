@@ -31,7 +31,8 @@ files inside it, such as the composer input history (0600).
 Every release artifact is signed with [minisign](https://jedisct1.github.io/minisign/).
 The public half of the release key is embedded in the binary
 (`src/update/signature.rs`) and mirrored in `minisign.pub` at the repository
-root; the secret half lives only in release credentials.
+root; the secret half lives only in release credentials (never in the
+repository) and signs every artifact. See `docs/RELEASING.md`.
 
 `phimint update` verifies each artifact's signature **before** it replaces the
 binary, and fails closed: a missing, malformed, or mismatched signature stops

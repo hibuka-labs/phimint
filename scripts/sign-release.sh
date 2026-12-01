@@ -55,10 +55,20 @@ for archive in "$@"; do
         exit 1
     fi
 
-    # `-S` signs; `-s` writes the signature next to the file. The secret
-    # key file needs no password here: it is read from a file, and the
-    # interactive password prompt is answered with an empty line.
-    if ! minisign -S -s -f -x "$archive" -K "$secret_key_file" < /dev/null > /dev/null 2>&1; then
+    # `-S` signs, `-m` names the file, `-x` names the signature file.
+    # `-W` reads the secret key without a password prompt: the key file is
+    # the credential, and a password prompt in CI would hang the release.
+    # The default signature file is `<file>.minisig`; the manifest reads
+    # `<file>.sig`, so `-x` names it explicitly.
+    #
+    # The trusted comment's fields are separated by a real TAB. The global
+    # signature covers those bytes exactly, so a literal backslash-t would
+    # produce a signature no verifier could match.
+    trusted="timestamp:$(date +%s)$(printf '\t')file:$(basename "$archive")$(printf '\t')hashed"
+    if ! minisign -S -W -s "$secret_key_file" \
+        -m "$archive" -x "$archive.sig" -t "$trusted" \
+        >/dev/null 2>&1
+    then
         echo "error: minisign failed on $archive" >&2
         exit 1
     fi

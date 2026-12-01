@@ -37,9 +37,11 @@ use super::error::UpdateError;
 /// secret key lives outside the repository (release credentials); this
 /// file holds only the public half, which is not a secret.
 ///
-/// Regenerating it means rotating the release key — see
+/// Regenerating it means rotating the release key — and rotating it locks
+/// every already-released phimint out of future updates (they carry the
+/// old public key), so it is not a casual operation. See
 /// `docs/RELEASING.md`.
-pub const PUBLIC_KEY: &str = "RWTFQXDVYKcNyaw02hAb1hJHzfikwymcdnBPRRq79KOk3PFzhUAcM5Q2";
+pub const PUBLIC_KEY: &str = "RWT85Mb/aOXdSkk1xRsa8gjuP1zT2Wo6tvRlNW0XT2MQP+NFdJXWjS25";
 
 /// The public key file at the repository root — the same key as
 /// [`PUBLIC_KEY`], in minisign's own file format.
@@ -94,20 +96,26 @@ pub fn verify_with_key(bytes: &[u8], signature: &str, public_key: &str) -> Resul
 mod tests {
     use super::*;
 
-    /// A published test key pair — never the release key. The public half
-    /// is the one the fixture signatures were made with.
-    const FIXTURE_PUB: &str = "RWTFQXDVYKcNyaw02hAb1hJHzfikwymcdnBPRRq79KOk3PFzhUAcM5Q2";
+    /// The release public key. The fixture signature below was made with
+    /// the matching release secret key, over a test payload — the secret
+    /// key never enters the repository, and this test proves the whole
+    /// verify path against it.
+    const FIXTURE_PUB: &str = "RWT85Mb/aOXdSkk1xRsa8gjuP1zT2Wo6tvRlNW0XT2MQP+NFdJXWjS25";
 
     /// The artifact the fixture signature below was made over.
     const FIXTURE_PAYLOAD: &[u8] = b"phimint release artifact";
 
     /// A real minisign signature (prehashed mode) over [`FIXTURE_PAYLOAD`],
-    /// made with the fixture key pair. The bytes are a fixture, not a
-    /// placeholder: the test signs and verifies for real.
+    /// made with the release key over a test payload. The bytes are a
+    /// fixture, not a placeholder: the test signs and verifies for real.
+    ///
+    /// The trusted comment's field separator is a real TAB, and the global
+    /// signature covers those bytes exactly — so the payload, the filename
+    /// in the comment, and the separator all have to match byte for byte.
     const FIXTURE_SIGNATURE: &str = "untrusted comment: signature from minisign secret key\n\
-         RUTFQXDVYKcNycVYPaCIySEaNl6h9bRxqom2+6Q5k0z/Q7Xaj8VMyus11Z96ZxMccJiLIsOg5XDWKrHmEf5JPBhW5WcMulW3qgw=\n\
-         trusted comment: timestamp:1633700835\tfile:phimint\tprehashed\n\
-         ebguqVPlNa4AdmZDycf2YH9kvFJ+k76ij2w56RPnYKZVsDGg6MetkrKFiEtM6PMp4w9nafcf3bdvYFpjqFEDBg==";
+         RUT85Mb/aOXdSqEwrIr4tM+8GvsB31MLFZTjLqeTfZOEL+MBX4//renHPgfK1+5qeGE4B0CkTqCToUyIDbmTr6S4fNcCDOZ4dwo=\n\
+         trusted comment: timestamp:1796157240\tfile:phimint\thashed\n\
+         66lrug/N2oZ26Mb2dejV0fV4MqrORijbCOHFpnmVlBgNwI8tWWzmH7pcH0lsvr93zznHlXGiuWYeir4Vq5sVBw==";
 
     /// protects: an artifact with NO signature is refused — the updater
     /// must not install something it cannot vouch for, and "the manifest
