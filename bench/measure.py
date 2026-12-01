@@ -450,11 +450,20 @@ def host_info():
         mem_gb = round(mem_bytes / (1024.0 ** 3), 1) if mem_bytes else None
         os_name = f"macOS {platform.mac_ver()[0]} (Darwin {platform.release()})"
     else:
+        # ARM Linux has no "model name" line (it has "CPU part" instead), so
+        # the x86 path alone leaves the host unnamed on aarch64. Fall back
+        # through the fields that do exist, then to the machine arch.
+        cpu_fields = ("model name", "Hardware", "cpu model", "Processor")
         try:
             with open("/proc/cpuinfo") as f:
                 for line in f:
-                    if line.startswith("model name"):
-                        cpu = line.split(":", 1)[1].strip()
+                    for field in cpu_fields:
+                        if line.startswith(field + "\t") or line.startswith(field + ":"):
+                            value = line.split(":", 1)[1].strip()
+                            if value:
+                                cpu = value
+                                break
+                    if cpu:
                         break
             with open("/proc/meminfo") as f:
                 for line in f:
@@ -463,6 +472,8 @@ def host_info():
                         break
         except OSError:
             pass
+        if not cpu:
+            cpu = f"{platform.machine()} (host CPU name unavailable)"
         os_name = f"{platform.system()} {platform.release()}"
     return {
         "os": os_name,
@@ -470,7 +481,66 @@ def host_info():
         "cpu": cpu or "unknown",
         "cores": cores,
         "memory_gb": mem_gb,
+        "cgroup_cpu_max": cgroup_cpu_max(),
+        "cgroup_memory_max_gb": cgroup_memory_max_gb(),
     }
+
+
+def cgroup_cpu_max() -> str | None:
+    """The cgroup CPU quota, if this process is capped by one.
+
+    `nproc` and `os.cpu_count()` report the host's CPUs; under a cgroup cap
+    the process actually gets a fraction of them. Without this the footnote
+    would claim 10 cores on a 1-core box.
+    """
+    for path in ("/sys/fs/cgroup/cpu.max", "/sys/fs/cgroup/cpu/cpu.cfs_quota_us"):
+        try:
+            with open(path) as f:
+                raw = f.read().strip()
+        except OSError:
+            continue
+        if path.endswith("cpu.max"):
+            # "<quota> <period>" — quota "max" means uncapped.
+            parts = raw.split()
+            if len(parts) == 2 and parts[0] != "max":
+                try:
+                    return f"{int(parts[0]) / int(parts[1]):.2f}"
+                except ValueError:
+                    return None
+        else:
+            try:
+                quota = int(raw)
+            except ValueError:
+                return None
+            with open("/sys/fs/cgroup/cpu/cpu.cfs_period_us") as f:
+                period = int(f.read().strip())
+            return f"{quota / period:.2f}" if quota > 0 else None
+    return None
+
+
+def cgroup_memory_max_gb() -> float | None:
+    """The cgroup memory ceiling, if this process is capped by one.
+
+    /proc/meminfo inside a container reports the host's RAM, not the limit —
+    a 1-GB-capped container on a 16-GB host would footnote "16 GB".
+    """
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            with open(path) as f:
+                raw = f.read().strip()
+        except OSError:
+            continue
+        if raw == "max":
+            return None
+        try:
+            limit = int(raw)
+        except ValueError:
+            continue
+        # An unlimited cgroup shows a huge sentinel; treat it as "no cap".
+        if limit >= (1 << 60):
+            return None
+        return round(limit / (1024.0 ** 3), 2)
+    return None
 
 
 def git_rev():
@@ -496,13 +566,25 @@ def binary_identity(bin_path):
 def footnote_lines(meta):
     h = meta["host"]
     mem = f"{h['memory_gb']} GB RAM" if h["memory_gb"] else "RAM unknown"
-    return [
+    lines = [
         f"- Host: {h['cpu']} ({h['cores']} cores), {mem}, {h['os']} ({h['arch']})",
+    ]
+    # A cgroup cap is the number that actually matters — the host's cores and
+    # RAM say nothing about what the process was allowed to use.
+    caps = []
+    if h.get("cgroup_cpu_max"):
+        caps.append(f"{h['cgroup_cpu_max']} CPU")
+    if h.get("cgroup_memory_max_gb") is not None:
+        caps.append(f"{h['cgroup_memory_max_gb']} GB")
+    if caps:
+        lines.append(f"- cgroup limits: {' · '.join(caps)}")
+    lines += [
         f"- Date: {meta['date_utc']} (UTC)",
         f"- Binary: {meta['binary']['path']} — {meta['binary']['version']}, "
         f"git {meta['git_rev']}, sha256 {meta['binary'].get('sha256', 'n/a')[:16]}…",
         f"- Method: {meta['method_note']}",
     ]
+    return lines
 
 
 def render_markdown(meta, metrics, env_overrides):

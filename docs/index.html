@@ -701,7 +701,7 @@
     <p class="lede reveal" data-pretext>From a request to working changes, it runs the whole loop itself.</p>
 
     <div class="feat-grid">
-      <div class="feat-item reveal"><span class="fl">Light by nature, just one file</span><p>A single static Rust binary with zero runtime dependencies — no Node, no Python. SSH onto a bare 1-core 1-GB server, one <code>curl</code> line, and you're in a full coding session.</p></div>
+      <div class="feat-item reveal"><span class="fl">Light by nature, just one file</span><p>A single self-contained Rust executable with zero runtime dependencies — no Node, no Python. SSH onto a bare 1-core 1-GB server, one <code>curl</code> line, and you're in a full coding session.</p></div>
       <div class="feat-item reveal"><span class="fl">Native LSP fast inner loop</span><p>Attaches the right language server per project (rust-analyzer / TypeScript / clangd…); <code>file:line:col</code> diagnostics land right after an edit, no full rebuild. A tree-sitter repo map plus ripgrep pulls context on demand instead of stuffing the repo into the window.</p></div>
       <div class="feat-item reveal"><span class="fl">CodeAct does the grunt work</span><p>Bulk renames and data wrangling ride one Python script instead of a long chain of single-purpose tool calls. The session is resident: variables and functions survive across calls, and intermediate data stays local instead of round-tripping the model — fewer round-trips is where the tokens are saved. Works fine without Python.</p></div>
       <div class="feat-item reveal"><span class="fl">Parallel sub-agents</span><p>Splits hard problems into parallel slices for read-only investigators (write capability requested per spawn); full reports arrive batched at the turn boundary, no polling — the task panel tracks each one live.</p></div>
@@ -721,7 +721,7 @@
     <p class="lede reveal" data-pretext>A dependable colleague isn't just one that does good work — it's one still going strong after an afternoon: no jank, no crashes, no bloat. Light and steady are compiled in — written in pure Rust. And everything stays yours: your models, your code.</p>
 
     <div class="why-grid">
-      <div class="why-card reveal"><div class="icon">server|CI|container</div><h4>At home in harsh places</h4><p>A single static binary compiled from Rust — drop it into a server, a CI runner, a container and it runs, without hogging the system.</p></div>
+      <div class="why-card reveal"><div class="icon">server|CI|container</div><h4>At home in harsh places</h4><p>A single self-contained executable compiled from Rust — drop it into a server, a CI runner, a container and it runs, without hogging the system.</p></div>
       <div class="why-card reveal"><div class="icon">no gc</div><h4>No jank, no crashes</h4><p>Typing, scrolling, token-by-token streaming all stay smooth — no GC pauses to surprise you. Memory and concurrency bugs are cleared at compile time by Rust, so it doesn't drop the work halfway.</p></div>
       <div class="why-card reveal"><div class="icon">no bloat</div><h4>Hours in, still lean</h4><p>Hours-long sessions against big repos keep memory flat. It doesn't get heavier the longer it runs.</p></div>
       <div class="why-card reveal"><div class="icon">api_key</div><h4>Your models, your code</h4><p>Bring your own API key — switching providers is a one-line config change. Your code and keys stay on your machine, MIT OR Apache-2.0 licensed and yours to control.</p></div>

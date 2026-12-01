@@ -51,7 +51,7 @@ Uninstall: `phimint uninstall` — removes the binary and `~/.phimint/` in one c
 
 `bash bench/run.sh` reproduces every number below; method: [bench/README.md](bench/README.md).
 
-| | |
+| | Desktop |
 |---|---|
 | Cold start to first frame | **42.8 ms** |
 | First session memory | **27.7 MB** |
@@ -59,10 +59,22 @@ Uninstall: `phimint uninstall` — removes the binary and `~/.phimint/` in one c
 | Binary size | **75.5 MB** — 22.1 MB downloaded |
 | Idle overhead | **0.81 % CPU · 27.8 MB** |
 
-*Measured 2026-11-29 on one machine — Apple M5 (10 cores), 32 GB RAM, macOS (arm64) —
-running phimint 0.15.0. Medians throughout: cold start n=10, memory 3 trials, idle
-3 samples; fresh config per run, `--no-update-check`. Absolute numbers from that
-machine, footnoted so you can re-run them — no rankings.*
+And on the small server the README's first line promises:
+
+| | 1 core / 1 GB |
+|---|---|
+| Cold start to first frame | **16.2 ms** |
+| First session memory | **25.4 MB** — 2.5 % of 1 GB |
+| 5 concurrent real coding tasks | **240.7 MB peak · 0 OOM kills** |
+
+*Two test beds, so read the column: the desktop row was measured 2026-11-29 on
+Apple M5 (10 cores), 32 GB RAM, macOS (arm64), running phimint 0.15.0; the
+server row was measured 2026-11-30 inside a native arm64 container hard-capped
+at 1 CPU / 1 GB, running the official 0.15.0 release artifact. Medians
+throughout: cold start n=10, memory 3 trials, idle 3 samples; fresh config per
+run, `--no-update-check`. Different machines and different binaries — compare
+within a column. Method, full results and how to reproduce:*
+*[docs/BENCHMARK.md](docs/BENCHMARK.md)*.
 
 ## Features
 
@@ -78,8 +90,9 @@ stated reason — a terminal teammate you can hand the keys to.*
 
 ### Light by nature
 
-- **One binary, nothing to install** — a single static Rust file. SSH onto a bare
-  1-core 1-GB server, one `curl` line, and you're in a full coding session.
+- **One binary, nothing to install** — a single self-contained Rust executable.
+  SSH onto a bare 1-core 1-GB server, one `curl` line, and you're in a full
+  coding session.
 
 ### Long runs don't go to waste
 
@@ -274,6 +287,10 @@ Full key map, every flag, the tool surface, session files and internals:
 How phimint is put together — layers, crate boundaries, the request data flow:
 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** (Chinese). Real usage cases:
 **[docs/CASES.md](docs/CASES.md)** (Chinese).
+
+The numbers behind the claims, and how to reproduce them:
+**[docs/BENCHMARK.md](docs/BENCHMARK.md)** — cold start, memory, concurrency and
+the 1-core/1-GB run, with the test beds each figure came from.
 
 ## The phi stack
 

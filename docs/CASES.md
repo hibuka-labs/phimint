@@ -31,7 +31,7 @@ phi-ns 能力包、phi-telemetry / log-core 可观测等），加 phimint 产品
   phi-tui 0.5.0、phi-kernel-tools 0.17.0、phi-agent-tui 0.6.0、
   code-intel 0.1.3、agent-base 0.16.1、phi-canvas 0.1.2、phi-tools 0.11.0、
   phi-telemetry 0.10.0、log-core 0.1.5 …
-- phimint 本体：2026-09 以来 245 次提交、18 个正式版本（0.1.0 → 0.15.0，
+- phimint 本体：2026-08 以来 312 次提交、18 个正式版本（0.1.0 → 0.15.0，
   首发 2026-10-07，最近一次发版 2026-11-27），发版节奏约每周 2~3 个。
 - 三源发版：每个版本的产物同步上传 GitHub、Gitee、AtomGit 三个代码托管
   平台（v0.15.0 起 AtomGit 为正式发版渠道）。
@@ -43,12 +43,12 @@ phi-ns 能力包、phi-telemetry / log-core 可观测等），加 phimint 产品
 **证据指针**：
 
 - [CHANGELOG.md](../CHANGELOG.md) — 18 个正式版本的逐版变更
-- git 仓库 tag 与提交历史 — 245 次提交（2026-09 起）
+- git 仓库 tag 与提交历史 — 312 次提交（2026-08 起）
 - [crates.io 上的 phi-agent](https://crates.io/crates/phi-agent) 等家族 crate
 - [AtomGit 仓库与 Releases](https://atomgit.com/hibuka-labs/phimint)
 - [docs/ARCHITECTURE.md](ARCHITECTURE.md) — 被开发系统自身的架构文档
 
-**对「可持续维护能力」的佐证**：近 3 个月持续高频提交（245 次）、
+**对「可持续维护能力」的佐证**：近 3 个月持续高频提交（312 次）、
 18 个版本的稳定发版节奏、CHANGELOG 逐版留痕、版本语义公开
 （[versioning-policy.md](versioning-policy.md)）。
 

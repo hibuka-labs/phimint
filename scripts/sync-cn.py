@@ -2,12 +2,12 @@
 """sync-cn.py — mirror GitHub to the China mirrors with the Chinese README.
 
 GitHub is the English face of the project; Gitee and AtomGit are the Chinese
-face. The Chinese README and manual live in `deploy/cn/` — a local-only
-directory that is never pushed — and this script writes them over `README.md`
-and `docs/USAGE_CN.md` on each mirror. So:
+face. The Chinese README, manual and benchmark report live in `deploy/cn/` —
+a local-only directory that is never pushed — and this script writes them over
+`README.md`, `docs/USAGE_CN.md` and `docs/BENCHMARK_CN.md` on each mirror. So:
 
-  clone from GitHub  → English README
-  clone from Gitee / AtomGit → Chinese README
+  clone from GitHub  → English README + docs/BENCHMARK.md
+  clone from Gitee / AtomGit → Chinese README + docs/BENCHMARK_CN.md
 
 The overlay is a single commit on top of the mirrored main, rebuilt from
 scratch on every run, so a mirror never drifts: GitHub stays the source of
@@ -108,11 +108,15 @@ def sync(target, check_only):
     version = repo_version()
     readme = cn_readme(version)
     usage = (CN_DIR / "USAGE_CN.md").read_text()
+    # The Chinese benchmark report rides the same overlay: the English
+    # BENCHMARK.md stays on GitHub, the Chinese one lands on the mirrors.
+    benchmark = (CN_DIR / "BENCHMARK_CN.md").read_text()
 
     if check_only:
         refs = ls_remote(url)
         head = refs.get("refs/heads/main")
         warn(f"would write Chinese README.md ({len(readme)} bytes) + docs/USAGE_CN.md")
+        warn(f"would write docs/BENCHMARK_CN.md ({len(benchmark)} bytes)")
         warn(f"current main: {head[:12] if head else '(none)'}")
         return True
 
@@ -140,10 +144,11 @@ def sync(target, check_only):
         (clone / "README.md").write_text(readme)
         (clone / "docs").mkdir(exist_ok=True)
         (clone / "docs" / "USAGE_CN.md").write_text(usage)
+        (clone / "docs" / "BENCHMARK_CN.md").write_text(benchmark)
         # The AtomGit org profile renders one file of one repo — the org index
         # (Chinese family listing) lives here so GitHub never carries it.
         org_index = CN_DIR.parent / "brand" / "ORG_README.md"
-        add_paths = ["README.md", "docs/USAGE_CN.md"]
+        add_paths = ["README.md", "docs/USAGE_CN.md", "docs/BENCHMARK_CN.md"]
         if target == "atomgit" and org_index.is_file():
             (clone / "docs" / "ORG.md").write_text(org_index.read_text())
             add_paths.append("docs/ORG.md")
