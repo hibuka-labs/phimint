@@ -22,6 +22,12 @@ pub enum CheckResult {
         notes: Option<String>,
         /// Expected SHA-256 of the archive, when the manifest carries one.
         sha256: Option<String>,
+        /// The release signature of the archive (minisign text).
+        ///
+        /// The SHA-256 says "these bytes match the manifest"; the signature
+        /// says "the manifest came from the release key". The updater
+        /// verifies both before it replaces the binary.
+        signature: Option<String>,
         /// The mirror whose manifest won the race.
         mirror: String,
         /// The other mirror's manifest, when it also answered. The asset
@@ -117,6 +123,7 @@ fn compare(
             download_url: entry.url.clone(),
             notes: manifest.notes.clone(),
             sha256: entry.sha256.clone(),
+            signature: Some(entry.signature.clone()),
             mirror: mirror.to_string(),
             runner_up: runner_up.clone().map(Box::new),
         }));
@@ -129,6 +136,7 @@ fn compare(
             download_url: entry.url.clone(),
             notes: manifest.notes.clone(),
             sha256: entry.sha256.clone(),
+            signature: Some(entry.signature.clone()),
             mirror: mirror.to_string(),
             runner_up: runner_up.clone().map(Box::new),
         }));

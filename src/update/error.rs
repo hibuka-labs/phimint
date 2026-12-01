@@ -30,4 +30,13 @@ pub enum UpdateError {
 
     #[error("archive error: {0}")]
     Archive(String),
+
+    #[error("release signature missing: the manifest entry carries no signature")]
+    SignatureMissing,
+
+    #[error("release signature invalid: {0}")]
+    SignatureInvalid(String),
+
+    #[error("release signature mismatch: {0}")]
+    SignatureMismatch(String),
 }

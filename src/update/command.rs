@@ -71,6 +71,7 @@ pub async fn run(check_only: bool, config_path: Option<&str>) -> Result<()> {
         version,
         download_url,
         sha256,
+        signature,
         mirror: winning_mirror,
         runner_up,
         ..
@@ -102,6 +103,7 @@ pub async fn run(check_only: bool, config_path: Option<&str>) -> Result<()> {
         &client,
         &download_url,
         sha256.as_deref(),
+        signature.as_deref(),
         fallback,
     )
     .await?;

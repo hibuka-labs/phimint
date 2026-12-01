@@ -81,6 +81,10 @@ async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 clap = { version = "4", features = ["derive", "env"] }
+# Shell completions (`phimint completion <shell>`) — the only added
+# dependency: clap_complete renders the script from the same clap command
+# tree the binary parses, so the completions cannot drift from the CLI.
+clap_complete = "4"
 dirs = "5"
 thiserror = "2"
 fs2 = "0.4"
@@ -88,9 +92,10 @@ chrono = { version = "0.4", features = ["serde"] }
 
 # Update module: manifest fetch, semver compare, self-update apply
 # (sha256 verify + tar.gz extract for `phimint update`; minisign signature
-# verification is Phase 2 — the manifest carries the signature field but
-# nothing verifies it yet, so the crate stays out of the dependency graph).
+# verification rides along — the release key is embedded in the binary, so
+# a compromised mirror cannot serve an artifact the updater would install).
 reqwest = { version = "0.13", features = ["json", "stream"] }
+minisign-verify = "0.3"
 semver = "1"
 sha2 = "0.10"
 tar = "0.4"

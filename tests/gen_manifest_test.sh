@@ -202,6 +202,63 @@ else
     fail "the generator fails without --tips-file"
 fi
 
+# ── 6. the release signature rides in the manifest ─────────────────────
+echo "6. the release signature rides in the manifest"
+dist="$tmp/case6"
+make_dist "$dist" "9.9.9"
+
+# One archive carries a signature; the others do not. The manifest must
+# carry the signature text where there is one and an empty string where
+# there is not — the updater refuses an unsigned artifact, and it can only
+# tell by looking at this field.
+sig_text="untrusted comment: signature from minisign secret key
+RUTFQXDVYKcNycVYPaCIySEaNl6h9bRxqom2+6Q5k0z/Q7Xaj8VMyus11Z96ZxMccJiLIsOg5XDWKrHmEf5JPBhW5WcMulW3qgw=
+trusted comment: timestamp:1633700835\tfile:phimint\tprehashed
+ebguqVPlNa4AdmZDycf2YH9kvFJ+k76ij2w56RPnYKZVsDGg6MetkrKFiEtM6PMp4w9nafcf3bdvYFpjqFEDBg=="
+printf '%s\n' "$sig_text" >"$dist/phimint-9.9.9-linux-x86_64.tar.gz.sig"
+
+if run_gen "$dist" "9.9.9" >/dev/null 2>&1; then
+    check "the signed archive's signature reaches the manifest" \
+        python3 -c "
+import json, sys
+m = json.load(open('$dist/manifest.json'))
+sig = m['platforms']['linux-x86_64']['signature']
+sys.exit(0 if sig.startswith('untrusted comment:') and 'prehashed' in sig else 1)
+"
+    check "an unsigned archive carries an empty signature" \
+        python3 -c "
+import json, sys
+m = json.load(open('$dist/manifest.json'))
+sys.exit(0 if m['platforms']['darwin-aarch64']['signature'] == '' else 1)
+"
+    check "the Gitee manifest carries the same signature" \
+        python3 -c "
+import json, sys
+m = json.load(open('$dist/manifest-gitee.json'))
+sig = m['platforms']['linux-x86_64']['signature']
+sys.exit(0 if sig.startswith('untrusted comment:') else 1)
+"
+else
+    fail "the generator fails with a signature present"
+fi
+
+# Without any .sig file the manifest still generates — an unsigned release
+# is a warning, not a crash.
+dist="$tmp/case6b"
+make_dist "$dist" "9.9.9"
+if run_gen "$dist" "9.9.9" >/dev/null 2>&1; then
+    check "an unsigned release still generates a manifest" \
+        python3 -c "
+import json, sys
+m = json.load(open('$dist/manifest.json'))
+sys.exit(0 if all(p['signature'] == '' for p in m['platforms'].values()) else 1)
+"
+    check "an unsigned release warns on stderr" \
+        bash -c "run_gen() { python3 '$GEN' --version 9.9.9 --dist-dir '$dist' --github-base x --gitee-base y 2>&1; }; run_gen | grep -q 'no signature'"
+else
+    fail "the generator fails without signatures"
+fi
+
 echo
 echo "passed: $PASSED  failed: $FAILED"
 [ "$FAILED" -eq 0 ]

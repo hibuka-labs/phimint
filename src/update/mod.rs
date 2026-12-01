@@ -14,4 +14,5 @@ pub mod manifest;
 pub mod mirror;
 pub mod platform;
 pub mod select;
+pub mod signature;
 pub mod state;

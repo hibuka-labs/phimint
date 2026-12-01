@@ -175,6 +175,11 @@ Upgrade: `phimint update` for one-liner installs, or `brew upgrade phimint` /
 `npm install -g phimint@latest` / `cargo install phimint --force` /
 `scoop update phimint` — matching how you installed.
 
+`phimint update` verifies the artifact's SHA-256 *and* its minisign signature
+against the release key embedded in the binary — a checksum that arrives in
+the same manifest proves nothing about who published it. A missing or wrong
+signature stops the update and leaves your binary alone.
+
 Uninstall: `phimint uninstall` — removes the binary and `~/.phimint/` (config
 including the API key, sessions, history), plus the PATH entry the installer
 added. `--keep-data` keeps the data; `--yes` skips the prompt.
@@ -250,8 +255,15 @@ phimint --model gpt-5.4-mini --base-url https://api.openai.com/v1 --api-key sk-x
 ```
 
 `config.json` also carries optional sections: `update` (update channels and
-manifest endpoints for automated update checks) and `ui.popup` (the `@`/`/`
-popup band's layout and dimensions).
+manifest endpoints for automated update checks), `ui.popup` (the `@`/`/`
+popup band's layout and dimensions) and `ui.osc52` (the copy fallback for
+machines with no local clipboard — headless boxes and SSH sessions).
+
+Copying normally goes to your machine's clipboard. On a box that has none
+(a headless server, an SSH session), phimint falls back to the terminal's
+own clipboard over OSC 52, and the status bar says so
+(`copied 42 chars (terminal clipboard)`). Set `ui.osc52` to `"off"` if your
+terminal mangles OSC 52, or `"on"` to always use the terminal's clipboard.
 
 ### 3. Run
 

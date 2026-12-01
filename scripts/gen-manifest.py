@@ -122,8 +122,26 @@ def main() -> int:
         return 1
 
     sums = {}
+    signatures = {}
     for key, path in sorted(archives.items()):
         sums[key] = (path.name, sha256_of(path))
+        # The release signature: `<archive>.sig`, written by
+        # `scripts/sign-release.sh`. Missing means the release was not
+        # signed — the manifest says so with an empty signature, and the
+        # updater refuses the artifact (it verifies fail-closed).
+        sig_path = path.with_name(path.name + ".sig")
+        signatures[key] = (
+            sig_path.read_text(encoding="utf-8").strip() if sig_path.exists() else ""
+        )
+
+    signed = [key for key, sig in signatures.items() if sig]
+    unsigned = [key for key, sig in signatures.items() if not sig]
+    if unsigned:
+        print(
+            f"warning: no signature for {', '.join(sorted(unsigned))} "
+            "(the updater will refuse those artifacts)",
+            file=sys.stderr,
+        )
 
     def manifest(base: str) -> dict:
         return {
@@ -133,10 +151,12 @@ def main() -> int:
             "channel": "stable",
             "mandatory": False,
             "platforms": {
-                # signature: minisign signing is a planned follow-up; empty until
-                # keys exist. sha256 is the v1 extension the updater verifies.
+                # The minisign signature of the archive (the release key's
+                # half is embedded in the binary, so the updater can verify
+                # it without trusting the mirror it fetched the manifest
+                # from). sha256 is the v1 extension the updater verifies.
                 key: {
-                    "signature": "",
+                    "signature": signatures[key],
                     "url": f"{base}/{filename}",
                     "sha256": digest,
                 }

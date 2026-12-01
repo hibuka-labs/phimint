@@ -124,6 +124,11 @@ jobs:
     name: publish release
     needs: build
     runs-on: ubuntu-22.04
+    env:
+      # The release signing key. A repository secret — it never enters the
+      # repository. Without it the release is unsigned (the workflow warns,
+      # and the updater refuses the artifacts).
+      MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -132,10 +137,30 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # The signing tool. minisign is a single static binary; the release
+      # key lives in a repository secret and never in the repository.
+      - name: Install minisign
+        run: |
+          set -euo pipefail
+          curl -fsSL -o minisign \
+            "https://github.com/jedisct1/minisign/releases/download/1.0.1/minisign-linux/x86_64/minisign"
+          chmod +x minisign
+          sudo mv minisign /usr/local/bin/minisign
+          minisign -v
+
       - name: Generate manifests + checksums
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
+          # Sign the archives first: the manifest carries each artifact's
+          # minisign signature, and the updater verifies it against the key
+          # embedded in the binary (fail-closed).
+          if [ -n "${MINISIGN_SECRET_KEY:-}" ]; then
+            chmod +x scripts/sign-release.sh
+            scripts/sign-release.sh dist/*.tar.gz dist/*.zip
+          else
+            echo "::warning::MINISIGN_SECRET_KEY is not set — the release is unsigned and the updater will refuse it"
+          fi
           python3 scripts/gen-manifest.py \
             --version "$VERSION" \
             --dist-dir dist \

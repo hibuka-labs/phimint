@@ -233,8 +233,8 @@ pub fn expected_digest(winner: Option<&str>, fallback: Option<(&str, &str)>) -> 
 }
 
 /// Download the release archive at `url`, verify its SHA-256 (when the
-/// manifest entry carries one), extract the binary and replace the running
-/// executable. Returns the replaced path.
+/// manifest entry carries one), verify its release signature, extract the
+/// binary and replace the running executable. Returns the replaced path.
 ///
 /// `fallback` is the other mirror's entry for the same version and platform,
 /// used when the primary download fails. The fallback bytes are verified
@@ -245,10 +245,18 @@ pub fn expected_digest(winner: Option<&str>, fallback: Option<(&str, &str)>) -> 
 /// When the two mirrors disagree about the digest, the update is refused
 /// outright: the archives are not the same artifact, and installing either
 /// would be a guess.
+///
+/// `signature` is the release signature from the manifest. The SHA-256
+/// proves the bytes match the manifest; the signature proves the manifest's
+/// author is the release key — a hash fetched alongside the artifact
+/// protects against corruption, not against a compromised mirror. A
+/// missing or wrong signature stops the update (fail closed): the binary
+/// is left alone.
 pub async fn download_and_replace(
     client: &reqwest::Client,
     url: &str,
     sha256: Option<&str>,
+    signature: Option<&str>,
     fallback: Option<(&str, &str)>,
 ) -> Result<PathBuf, UpdateError> {
     let expected = expected_digest(sha256, fallback);
@@ -285,6 +293,16 @@ pub async fn download_and_replace(
     } else {
         tracing::warn!(%url, "manifest entry has no sha256; installing without checksum verification");
     }
+
+    // The release signature. The checksum above says "these bytes match the
+    // manifest"; this says "the manifest came from the release key". A
+    // mirror can serve any manifest it likes, so the checksum alone proves
+    // nothing about who published the artifact.
+    let signature = signature
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or(UpdateError::SignatureMissing)?;
+    crate::update::signature::verify_signature(&bytes, signature)?;
 
     let new_binary = extract_binary(&bytes, binary_name())?;
     let exe = std::env::current_exe().map_err(|e| UpdateError::Archive(e.to_string()))?;
