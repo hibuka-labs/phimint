@@ -3316,6 +3316,7 @@ dependencies = [
  "futures-util",
  "json5",
  "libc",
+ "llm-unified",
  "log-core",
  "phi-agent",
  "phi-agent-tui",

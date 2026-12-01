@@ -54,3 +54,6 @@ bench/out/*
 !bench/out/coverage/
 bench/out/coverage/*
 !bench/out/coverage/shields.json
+
+# eval run artifacts: manifests carry absolute paths and are rewritten per run
+evals/out/

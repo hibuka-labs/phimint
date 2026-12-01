@@ -1,0 +1,28 @@
+{
+  "id": "t02-config-value-edit",
+  "prompt": "In settings.json change the timeout value from 30 to 60. Do not change any other key. Write the word done into note.txt when finished.",
+  "budget": 10,
+  "timeout_s": 300,
+  "checks": [
+    {
+      "kind": "file_contains",
+      "path": "settings.json",
+      "text": "\"timeout\": 60"
+    },
+    {
+      "kind": "file_equals_expected",
+      "path": "settings.json"
+    },
+    {
+      "kind": "exists",
+      "path": "note.txt"
+    },
+    {
+      "kind": "tree_unchanged",
+      "allow": [
+        "settings.json",
+        "note.txt"
+      ]
+    }
+  ]
+}

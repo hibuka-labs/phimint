@@ -1,0 +1,34 @@
+{
+  "id": "t09-fix-missing-input",
+  "prompt": "Run ./report.sh to produce out.txt. It fails because input.csv is missing. Create input.csv with exactly three lines: a,b,c. Then ./report.sh must succeed. Write the word done into note.txt when finished.",
+  "budget": 16,
+  "timeout_s": 300,
+  "checks": [
+    {
+      "kind": "exists",
+      "path": "out.txt"
+    },
+    {
+      "kind": "file_contains",
+      "path": "out.txt",
+      "text": "a,b,c"
+    },
+    {
+      "kind": "file_contains",
+      "path": "input.csv",
+      "text": "a,b,c"
+    },
+    {
+      "kind": "exists",
+      "path": "note.txt"
+    },
+    {
+      "kind": "tree_unchanged",
+      "allow": [
+        "input.csv",
+        "out.txt",
+        "note.txt"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "fixture-budget-over",
+  "prompt": "Write the word done into note.txt.",
+  "budget": 2,
+  "checks": [
+    {
+      "kind": "exists",
+      "path": "note.txt"
+    }
+  ]
+}

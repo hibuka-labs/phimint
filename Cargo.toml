@@ -39,6 +39,12 @@ phi-kernel-tools = { version = "0.17.0", features = ["context", "shell"] }
 # `src/model/lite_pin.rs` to pin the judge to its tier without a framework
 # change. Same minor as the phi family's agent-works/phi-kernel-tools.
 agent-base = { version = "0.16.1" }
+# The endpoint preset catalog (`llm_unified::endpoint_presets`) — the
+# "name → endpoint" half-table the `/model` picker renders. Named directly
+# (same documented-exception posture as agent-base above): the catalog is
+# pure data the facade does not re-export yet, and the picker needs it
+# without a framework release. Same minor as phi-agent's llm-unified.
+llm-unified = { version = "0.3.0" }
 # Chat-style TUI components (lines/transcript/stream/markdown/completion/…),
 # extracted from src/ui/ — the product keeps only the shell (app/render/handlers).
 phi-tui = { version = "0.5.0" }

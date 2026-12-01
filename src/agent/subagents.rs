@@ -34,6 +34,7 @@ pub(super) fn child_multi_agent_config(
     has_policy: bool,
     browser_tools: &[String],
     tool_output_cap: usize,
+    withhold_threshold: usize,
 ) -> MultiAgentConfig {
     MultiAgentConfig {
         // Sub-agent permission follows the approval mode (codex-style
@@ -84,6 +85,9 @@ pub(super) fn child_multi_agent_config(
         // children run valve-less — a child's 29k-char read sailed past the
         // root's 16k cap).
         child_max_tool_output_chars: Some(tool_output_cap),
+        // 闸2 withhold threshold (C 域 §3.2) — same §-chain as the cap
+        // above (扣留阈值与输出上限继承对齐): children negotiate like root.
+        child_tool_output_withhold_threshold: Some(withhold_threshold),
         // D3.1: the global nudge is off; the per-child rule owns it.
         child_read_only: false,
         // Hang guard (S9.2): a stuck sub-agent is hard-stopped at the wall

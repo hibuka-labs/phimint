@@ -1,0 +1,51 @@
+{
+  "id": "t06-rename-everywhere",
+  "prompt": "Rename old_widget to new_widget in every file in this directory. Write the word done into note.txt when finished.",
+  "budget": 12,
+  "timeout_s": 300,
+  "checks": [
+    {
+      "kind": "file_contains",
+      "path": "a.py",
+      "text": "new_widget"
+    },
+    {
+      "kind": "file_not_contains",
+      "path": "a.py",
+      "text": "old_widget"
+    },
+    {
+      "kind": "file_contains",
+      "path": "b.py",
+      "text": "new_widget"
+    },
+    {
+      "kind": "file_not_contains",
+      "path": "b.py",
+      "text": "old_widget"
+    },
+    {
+      "kind": "file_contains",
+      "path": "c.py",
+      "text": "new_widget"
+    },
+    {
+      "kind": "file_not_contains",
+      "path": "c.py",
+      "text": "old_widget"
+    },
+    {
+      "kind": "exists",
+      "path": "note.txt"
+    },
+    {
+      "kind": "tree_unchanged",
+      "allow": [
+        "a.py",
+        "b.py",
+        "c.py",
+        "note.txt"
+      ]
+    }
+  ]
+}

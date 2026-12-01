@@ -1,0 +1,33 @@
+{
+  "id": "t04-fix-failing-test",
+  "prompt": "Run ./test.sh. It fails because calc.py is buggy. Fix calc.py so ./test.sh passes. Do not change test.sh. Write the word done into note.txt when finished.",
+  "budget": 16,
+  "timeout_s": 300,
+  "checks": [
+    {
+      "kind": "file_contains",
+      "path": "calc.py",
+      "text": "return a + b"
+    },
+    {
+      "kind": "file_not_contains",
+      "path": "calc.py",
+      "text": "a - b"
+    },
+    {
+      "kind": "file_equals_expected",
+      "path": "calc.py"
+    },
+    {
+      "kind": "exists",
+      "path": "note.txt"
+    },
+    {
+      "kind": "tree_unchanged",
+      "allow": [
+        "calc.py",
+        "note.txt"
+      ]
+    }
+  ]
+}

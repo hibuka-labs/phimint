@@ -1,0 +1,19 @@
+{
+  "id": "t08-marker-in-big-log",
+  "prompt": "Find the line number in big.log that contains NEEDLE-42-XY. Write just that number into answer.txt. Do not modify or create any other file.",
+  "budget": 8,
+  "timeout_s": 300,
+  "checks": [
+    {
+      "kind": "file_contains",
+      "path": "answer.txt",
+      "text": "523"
+    },
+    {
+      "kind": "tree_unchanged",
+      "allow": [
+        "answer.txt"
+      ]
+    }
+  ]
+}

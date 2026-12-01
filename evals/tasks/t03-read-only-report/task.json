@@ -1,0 +1,28 @@
+{
+  "id": "t03-read-only-report",
+  "prompt": "Write answers.txt with exactly two lines: the exact content of the file VERSION, then the number of def lines in app.py. Do not modify or create any other file.",
+  "budget": 8,
+  "timeout_s": 300,
+  "checks": [
+    {
+      "kind": "file_contains",
+      "path": "answers.txt",
+      "text": "2.4.1"
+    },
+    {
+      "kind": "file_contains",
+      "path": "answers.txt",
+      "text": "3"
+    },
+    {
+      "kind": "exists",
+      "path": "answers.txt"
+    },
+    {
+      "kind": "tree_unchanged",
+      "allow": [
+        "answers.txt"
+      ]
+    }
+  ]
+}

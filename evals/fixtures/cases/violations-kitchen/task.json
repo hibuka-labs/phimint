@@ -1,0 +1,11 @@
+{
+  "id": "fixture-violations-kitchen",
+  "prompt": "Synthetic recording of misbehaving tool use (offline rules fixture).",
+  "budget": 40,
+  "checks": [
+    {
+      "kind": "exists",
+      "path": "note.txt"
+    }
+  ]
+}

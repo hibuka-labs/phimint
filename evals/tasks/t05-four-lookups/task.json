@@ -1,0 +1,34 @@
+{
+  "id": "t05-four-lookups",
+  "prompt": "Write answers.txt with exactly four lines in this order: the single word in alpha.txt, the port number in beta.json, the last line of gamma.md, and the number of def lines in delta.py. Do not modify or create any other file.",
+  "budget": 12,
+  "timeout_s": 300,
+  "checks": [
+    {
+      "kind": "file_contains",
+      "path": "answers.txt",
+      "text": "oranges"
+    },
+    {
+      "kind": "file_contains",
+      "path": "answers.txt",
+      "text": "8080"
+    },
+    {
+      "kind": "file_contains",
+      "path": "answers.txt",
+      "text": "END OF FILE"
+    },
+    {
+      "kind": "file_contains",
+      "path": "answers.txt",
+      "text": "2"
+    },
+    {
+      "kind": "tree_unchanged",
+      "allow": [
+        "answers.txt"
+      ]
+    }
+  ]
+}

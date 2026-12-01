@@ -7,6 +7,7 @@ use super::subagents::child_multi_agent_config;
 use super::*;
 use phi_agent::AgentBuilder;
 use phi_kernel_tools::task_input::TaskInputTool;
+use std::collections::HashMap;
 use std::path::Path;
 
 /// Build a phimint agent bound to `workspace_root`.
@@ -404,7 +405,14 @@ pub async fn build_with_code_exec(
         )
     };
 
-    let agent_instructions_paths = agent_instructions_paths();
+    // Inject the agent instruction files (CLAUDE.md / AGENTS.md, user-level
+    // + project-level) into the system prompt. Composed here instead of via
+    // the builder's `agent_instructions_paths` so the load can dedup
+    // same-content files and label every section with its source file name.
+    let system_prompt = match load_agent_instructions(&workspace_root) {
+        Some(instructions) => format!("{system_prompt}\n\n---\n\n{instructions}"),
+        None => system_prompt,
+    };
 
     let mut builder = builder
         .system_prompt(system_prompt)
@@ -417,13 +425,11 @@ pub async fn build_with_code_exec(
         // phimint already injects the skill catalog in compose_system_prompt --
         // agent-works' LazySkillPrompter must not append a second "## Available Skills".
         .disable_skill_prompt_injection()
-        // Inject CLAUDE.md (user-level + project-level) into system prompt
-        .agent_instructions_paths(agent_instructions_paths)
         // Persistent auto-memory (Phase 9c): Claude Code compatible storage at
         // `~/.claude/projects/<slug>/memory/` (slug = this workspace path), so
         // phimint and Claude Code share one memory directory. At build time the
         // framework registers the four `memory_*` tools and appends the memory
-        // guidance after the CLAUDE.md section.
+        // guidance after the agent-instructions section.
         //
         // The template is ours, not `CLAUDE_COMPATIBLE_TEMPLATE`: upstream
         // substitutes the whole MEMORY.md index into the always-on prompt, and
@@ -447,6 +453,12 @@ pub async fn build_with_code_exec(
         // hundred lines; the system prompt tells the agent to paginate beyond.
         // (Token-budget mode lowers it further — see tool_output_cap above.)
         .max_tool_output_chars(tool_output_cap)
+        // 闸2 withhold threshold (C 域 §3.2): half the cap — the negotiable
+        // zone (cap/2, cap] is real, over-cap output still dies at 闸3.
+        .tool_output_withhold_threshold(tool_output_cap / 2)
+        // Purpose declaration (C 域 §3.1): the classification table decides
+        // which calls declare why; the kernel injects at the definition throat.
+        .purpose_policy(crate::tools::display_class::purpose_policy())
         .register_tool(
             LocalShellTool::new(shell_timeout_ms)
                 .with_registry(bg_registry.clone())
@@ -618,6 +630,7 @@ pub async fn build_with_code_exec(
         policy.is_some(),
         &browser_tool_names,
         tool_output_cap,
+        tool_output_cap / 2,
     ));
 
     // Spawn model-route seam (multi-model routing decision 1): with the live
@@ -755,15 +768,82 @@ pub async fn build_with_code_exec(
     ))
 }
 
-/// The CLAUDE.md files injected into the system prompt, lowest priority first.
-fn agent_instructions_paths() -> Vec<PathBuf> {
+/// The agent instruction files injected into the system prompt, lowest
+/// priority first: `[CLAUDE.md, AGENTS.md]` at each of the three scan
+/// levels (user-level `~/.claude/`, project-level `.claude/`, the project
+/// root). AGENTS.md rides CLAUDE.md's scan rails exactly (F 域 #2,
+/// notes/competitor-improve/F-ecosystem.md §3.1): same levels, same
+/// weight — when both exist, both load; the names never override each
+/// other (AGENTS.md = cross-tool conventions, CLAUDE.md = product-specific
+/// ones).
+///
+/// Relative paths anchor at the workspace root — the process cwd after
+/// `main`'s `set_current_dir`, so production reads are unchanged while
+/// tests can point a fixture workspace at the scan.
+pub(super) fn agent_instructions_paths(workspace_root: &Path) -> Vec<PathBuf> {
     let home = crate::paths::home_dir();
+    let levels = [
+        home.join(".claude"),           // user-level (lowest priority)
+        workspace_root.join(".claude"), // project-level (.claude/)
+        workspace_root.to_path_buf(),   // project root (highest priority)
+    ];
+    levels
+        .iter()
+        .flat_map(|dir| [dir.join("CLAUDE.md"), dir.join("AGENTS.md")])
+        .collect()
+}
 
-    vec![
-        home.join(".claude").join("CLAUDE.md"), // user-level (lowest priority)
-        PathBuf::from(".claude/CLAUDE.md"),     // project-level (.claude/)
-        PathBuf::from("CLAUDE.md"),             // project-level (root)
-    ]
+/// Load the agent instruction files into one prompt section.
+///
+/// Record-keeping rules (both provenance, nothing more):
+///
+/// - **Content-level dedup** — a file whose trimmed content matches one
+///   already collected is skipped, so a symlinked or copied pair cannot
+///   inject the same instructions twice. First occurrence in scan order
+///   wins.
+/// - **Source label** — every section trails a `<!-- source: FILENAME -->`
+///   comment, and every loaded (or skipped) file is logged, so the session
+///   record can answer "who said this rule" (`AGENTS.md` / `CLAUDE.md`).
+fn load_agent_instructions(workspace_root: &Path) -> Option<String> {
+    let mut sections = Vec::new();
+    let mut seen: HashMap<String, String> = HashMap::new();
+
+    for path in agent_instructions_paths(workspace_root) {
+        let Ok(content) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let trimmed = content.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let source = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+        if let Some(original) = seen.get(trimmed) {
+            tracing::info!(
+                source = %source,
+                duplicate_of = %original,
+                "skipping duplicate agent instruction file"
+            );
+            continue;
+        }
+        seen.insert(trimmed.to_string(), source.clone());
+        tracing::info!(
+            source = %source,
+            chars = trimmed.len(),
+            "loaded agent instruction file"
+        );
+        sections.push(format!("{trimmed}\n\n<!-- source: {source} -->"));
+    }
+
+    if sections.is_empty() {
+        return None;
+    }
+
+    // Later scan entries (higher priority) appear first
+    sections.reverse();
+    Some(sections.join("\n\n---\n\n"))
 }
 
 /// Register the LSP-backed `diagnostics` tool.

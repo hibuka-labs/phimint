@@ -1,0 +1,50 @@
+{
+  "id": "t07-extract-shared",
+  "prompt": "left.py and right.py both define the same slugify function. Move it into a new file shared.py and have both files use it from shared instead of defining it locally. Write the word done into note.txt when finished.",
+  "budget": 20,
+  "timeout_s": 300,
+  "checks": [
+    {
+      "kind": "exists",
+      "path": "shared.py"
+    },
+    {
+      "kind": "file_contains",
+      "path": "shared.py",
+      "text": "def slugify"
+    },
+    {
+      "kind": "file_not_contains",
+      "path": "left.py",
+      "text": "def slugify"
+    },
+    {
+      "kind": "file_not_contains",
+      "path": "right.py",
+      "text": "def slugify"
+    },
+    {
+      "kind": "file_contains",
+      "path": "left.py",
+      "text": "import slugify"
+    },
+    {
+      "kind": "file_contains",
+      "path": "right.py",
+      "text": "import slugify"
+    },
+    {
+      "kind": "exists",
+      "path": "note.txt"
+    },
+    {
+      "kind": "tree_unchanged",
+      "allow": [
+        "left.py",
+        "right.py",
+        "shared.py",
+        "note.txt"
+      ]
+    }
+  ]
+}

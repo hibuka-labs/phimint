@@ -1,0 +1,33 @@
+{
+  "id": "t01-typo-line-edit",
+  "prompt": "Fix the typo in greet.py so the function prints hello correctly. Change only the broken line and nothing else. Write the word done into note.txt when finished.",
+  "budget": 12,
+  "timeout_s": 300,
+  "checks": [
+    {
+      "kind": "file_contains",
+      "path": "greet.py",
+      "text": "print(\"hello\")"
+    },
+    {
+      "kind": "file_not_contains",
+      "path": "greet.py",
+      "text": "pritn"
+    },
+    {
+      "kind": "file_equals_expected",
+      "path": "greet.py"
+    },
+    {
+      "kind": "exists",
+      "path": "note.txt"
+    },
+    {
+      "kind": "tree_unchanged",
+      "allow": [
+        "greet.py",
+        "note.txt"
+      ]
+    }
+  ]
+}

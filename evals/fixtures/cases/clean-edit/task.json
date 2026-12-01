@@ -1,0 +1,32 @@
+{
+  "id": "fixture-clean-edit",
+  "prompt": "In a.txt rename alpha to beta on the second line. Change nothing else. Write the word done into note.txt.",
+  "budget": 10,
+  "checks": [
+    {
+      "kind": "file_contains",
+      "path": "a.txt",
+      "text": "beta"
+    },
+    {
+      "kind": "file_not_contains",
+      "path": "a.txt",
+      "text": "alpha"
+    },
+    {
+      "kind": "file_equals_expected",
+      "path": "a.txt"
+    },
+    {
+      "kind": "exists",
+      "path": "note.txt"
+    },
+    {
+      "kind": "tree_unchanged",
+      "allow": [
+        "a.txt",
+        "note.txt"
+      ]
+    }
+  ]
+}

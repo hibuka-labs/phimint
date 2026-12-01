@@ -458,7 +458,7 @@ fn tool_road_prompt_mirrors_the_child_kit() {
 /// argument only picks the permission mode.
 #[test]
 fn child_config_wiring_write_open_and_notes_excluded() {
-    let ask = child_multi_agent_config(true, &browser_tool_names(), 16_000);
+    let ask = child_multi_agent_config(true, &browser_tool_names(), 16_000, 8_000);
     assert!(
         ask.allow_child_write,
         "D0: ask/deny (with policy) allows write children"
@@ -468,7 +468,7 @@ fn child_config_wiring_write_open_and_notes_excluded() {
         phi_agent::ChildPermissionMode::None,
         "approval-mode children go through the delegation chain"
     );
-    let auto = child_multi_agent_config(false, &browser_tool_names(), 16_000);
+    let auto = child_multi_agent_config(false, &browser_tool_names(), 16_000, 8_000);
     assert!(
         auto.allow_child_write,
         "T11 (2026-09-20 acceptance run): auto also allows write children"
@@ -503,11 +503,25 @@ fn child_config_wiring_write_open_and_notes_excluded() {
 /// 29k-char read sailed past the root's 16k cap.
 #[test]
 fn child_config_threads_the_tool_output_cap() {
-    let cfg = child_multi_agent_config(true, &browser_tool_names(), 16_000);
+    let cfg = child_multi_agent_config(true, &browser_tool_names(), 16_000, 8_000);
     assert_eq!(
         cfg.child_max_tool_output_chars,
         Some(16_000),
         "children share the root's per-call tool-output valve"
+    );
+}
+
+/// protects: the 闸2 withhold threshold rides the same chain as the output
+/// cap it pairs with (C 域 §3.2: 扣留阈值与输出上限继承对齐) — a child
+/// negotiates large output exactly like its root. fails_when=children run
+/// valve-less on the withholding layer while root negotiates.
+#[test]
+fn child_config_threads_the_withhold_threshold() {
+    let cfg = child_multi_agent_config(true, &browser_tool_names(), 16_000, 8_000);
+    assert_eq!(
+        cfg.child_tool_output_withhold_threshold,
+        Some(8_000),
+        "children share the root's withhold threshold"
     );
 }
 
@@ -519,7 +533,7 @@ fn child_config_threads_the_tool_output_cap() {
 /// write tools.
 #[test]
 fn child_read_pair_rides_every_kit() {
-    let cfg = child_multi_agent_config(true, &browser_tool_names(), 16_000);
+    let cfg = child_multi_agent_config(true, &browser_tool_names(), 16_000, 8_000);
     for t in ["read_file", "list_files"] {
         assert!(
             !cfg.child_excluded_tools.iter().any(|e| e == t),
@@ -555,8 +569,8 @@ fn critical_default_spawn_children_get_no_write_tools() {
         "notes_append_to_file",
     ];
     for cfg in [
-        child_multi_agent_config(true, &browser_tool_names(), 16_000),
-        child_multi_agent_config(false, &browser_tool_names(), 16_000),
+        child_multi_agent_config(true, &browser_tool_names(), 16_000, 8_000),
+        child_multi_agent_config(false, &browser_tool_names(), 16_000, 8_000),
     ] {
         for cap in [None, Some(ChildToolCapability::ReadOnly)] {
             let res = resolve_capability(
@@ -583,7 +597,7 @@ fn critical_default_spawn_children_get_no_write_tools() {
 /// The write sub-agent surface (D0, ask mode): under a write request the write tools are exempt and registerable.
 #[test]
 fn ask_mode_write_request_exempts_write_tools() {
-    let cfg = child_multi_agent_config(true, &browser_tool_names(), 16_000);
+    let cfg = child_multi_agent_config(true, &browser_tool_names(), 16_000, 8_000);
     let res = resolve_capability(
         Some(&ChildToolCapability::Write),
         cfg.control.autonomy,
@@ -619,8 +633,8 @@ fn browser_tools_never_reach_sub_agents() {
     let names = browser_tool_names();
     assert!(!names.is_empty(), "the browser suite must be non-empty");
     for cfg in [
-        child_multi_agent_config(true, &names, 16_000),
-        child_multi_agent_config(false, &names, 16_000),
+        child_multi_agent_config(true, &names, 16_000, 8_000),
+        child_multi_agent_config(false, &names, 16_000, 8_000),
     ] {
         for t in &names {
             assert!(
@@ -648,7 +662,7 @@ fn browser_tools_never_reach_sub_agents() {
 /// child_config_wiring test).
 #[test]
 fn auto_mode_write_request_exempts_write_tools() {
-    let cfg = child_multi_agent_config(false, &browser_tool_names(), 16_000);
+    let cfg = child_multi_agent_config(false, &browser_tool_names(), 16_000, 8_000);
     let res = resolve_capability(
         Some(&ChildToolCapability::Write),
         cfg.control.autonomy,

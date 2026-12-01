@@ -681,3 +681,25 @@ fn the_memory_index_does_not_ride_the_system_prompt() {
         "the template must still tell the model where the index is"
     );
 }
+
+/// protects: C 域 §3.1 layer ① — the injected `purpose` schema carries no
+/// description (each one would ride every request), so the prompt is the
+/// only place the model learns what to write: a short phrase. fails_when=
+/// the guidance lands in a dead copy instead of the composed prompt (the
+/// session 20260903_9255c25e lesson).
+#[test]
+fn the_composed_prompt_teaches_the_purpose_rule() {
+    let tmp = tempfile::tempdir().unwrap();
+    let resolver =
+        crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
+    let prompt = compose_system_prompt(&resolver);
+    assert!(
+        prompt.contains("`purpose`"),
+        "the purpose rule must reach the model"
+    );
+    assert!(
+        prompt.contains("3-10 words"),
+        "the length tier must reach the model"
+    );
+}
+

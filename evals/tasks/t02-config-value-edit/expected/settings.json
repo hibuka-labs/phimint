@@ -1,0 +1,6 @@
+{
+  "name": "demo",
+  "timeout": 60,
+  "retries": 3,
+  "verbose": false
+}
