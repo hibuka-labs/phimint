@@ -703,3 +703,84 @@ fn the_composed_prompt_teaches_the_purpose_rule() {
     );
 }
 
+/// protects: goal continuity across a window rotation — the runaway of
+/// session 20261130_0c5a7101. A bare 「继续」 arrived at a fresh window whose
+/// activity-ledger tail pointed mid-exploration; the tail read as the
+/// mandate, and a finished 1C1G smoke task grew a five-repo commit chain the
+/// user never asked for. fails_when=the rotation prompt again leaves a
+/// content-free continuation to resolve by salience, or lets the ledger read
+/// as instructions. why_new=the live incident — the resolution order was
+/// reasoned about but never written into the prompt.
+#[test]
+fn the_rotation_rules_resolve_a_bare_continuation_to_the_goal() {
+    let t = TOKEN_BUDGET_PROMPT_SUFFIX
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        t.contains("records what was DONE, never what to do next"),
+        "the activity ledger must be labeled as history, not mandate — the \
+         20261130_0c5a7101 runaway ran on its tail"
+    );
+    assert!(
+        t.contains("names no task"),
+        "a content-free continuation must be named as such before it is resolved"
+    );
+    assert!(
+        t.contains("thread_hint.md's goal section, then the standing plan's objective"),
+        "the resolution order must be pinned: goal first, plan second"
+    );
+    assert!(
+        t.contains("the report of its results"),
+        "when the goal is already met, continuing means reporting — not new work"
+    );
+    assert!(
+        t.contains("before any new line of work"),
+        "a completed plan delivers the report first; the commit spree skipped exactly this"
+    );
+}
+
+/// protects: the handoff duty at a window close — session 20261130_0c5a7101
+/// again. The base prompt carried Claude Code's reassurance verbatim ("you
+/// don't need to ... hand off mid-task"), which in phimint's rotation world
+/// is a licence to skip `thread_hint.md`; the window that closed mid-
+/// exploration left none, and the next window derailed on its own ledger.
+/// fails_when=the reassurance comes back unscoped, or stops naming the note.
+/// why_new=the borrowed tail contradicted the token-budget suffix's own
+/// handoff rule and the live incident proved which one the model obeyed.
+#[test]
+fn the_context_note_does_not_waive_the_handoff() {
+    assert!(
+        !pnorm().contains("or hand off mid-task"),
+        "the borrowed 'no handoff needed' tail must not come back — phimint's \
+         rotation has no summary to carry the goal, only the note"
+    );
+    assert!(
+        pnorm().contains("the note carries what it was for"),
+        "the line must name what the handoff note is for: the goal, not the record"
+    );
+}
+
+/// protects: the safety floor — the task-layer refusal policy (2026-12-01
+/// add, from the shared spine with Claude Code). It gates which REQUESTS are
+/// accepted, which the approval layer cannot reach: a permission dialog gates
+/// tool execution, not task acceptance. fails_when=a prompt realignment drops
+/// it again the way the phimint-own rules were dropped once before.
+/// seam=system prompt; no_claim=that wording is the only good one — the
+/// three clauses (assist / refuse / dual-use) are the pin.
+#[test]
+fn the_safety_floor_rides_the_system_prompt() {
+    assert!(
+        pnorm().contains("Assist with authorized security testing"),
+        "the assist clause must reach the model"
+    );
+    assert!(
+        pnorm().contains("Refuse requests for destructive techniques"),
+        "the refusal clause must reach the model — it is the task-layer \
+         gate the approval layer cannot substitute for"
+    );
+    assert!(
+        pnorm().contains("require clear authorization context"),
+        "the dual-use clause must reach the model"
+    );
+}

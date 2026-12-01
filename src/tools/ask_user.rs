@@ -64,7 +64,7 @@ impl Tool for AskUserTool {
          - If you recommend a specific option, make that the first option in the list.\n\
          - The \"clarify\" exit is not picked: the user wants to clarify before answering: the question itself is wrong and the options are all guesses.\n\
          - A question the user skipped comes back as `skipped`. Treat that as \"do not ask this\" — never re-ask it in the same form.\n\n\
-         Reserve this for decisions where the user's answer changes what you do next — not for choices with a conventional default or facts you can verify in the codebase yourself. In those cases pick the obvious option, mention it in your response, and proceed. A picker is for a decision that blocks you, **not for offering follow-up work** — do not ask \"want me to fix this too?\".\n\n\
+         Reserve this for decisions where the user's answer changes what you do next — not for choices with a conventional default or facts you can verify in the codebase yourself. In those cases pick the obvious option, mention it in your response, and proceed. A picker is for a decision that blocks you, **not for offering follow-up work** — do not ask \"want me to fix this too?\". When the question offers a change of direction or scope, one option must be to decline and keep going as we were: a picker whose every option advances the new frame is not a question.\n\n\
          The canvas is a surface for options and mockups the user clicks (`canvas_push`), not a place to put a question: a question on the canvas is a question the user has to hunt for.\n\n\
          The user may see only the question dialog: tool results and text you wrote earlier in this turn may not be on their screen while it is open. Make each question stand on its own: if it depends on something you found, say so briefly, and name the items you are asking about in the question itself."
     }
@@ -444,5 +444,19 @@ mod tests {
         assert!(description.contains("skipped"), "{description}");
         assert!(description.contains("never re-ask"), "{description}");
         assert_eq!(tool.name(), "ask_user");
+    }
+
+    /// Session 20261130_0c5a7101: the "which direction" picker offered four
+    /// options that all advanced the detour, the user's casual reply became a
+    /// five-repo commit mandate, and "go back to what we were doing" was
+    /// never on the table. A direction-change question must carry the exit.
+    #[test]
+    fn the_tool_face_requires_a_decline_exit() {
+        let (tool, _rx) = tool();
+        assert!(
+            tool.description().contains("one option must be to decline"),
+            "a direction-change picker must carry the exit back to the \
+             original task"
+        );
     }
 }

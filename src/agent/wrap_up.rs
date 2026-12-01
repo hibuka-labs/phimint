@@ -60,7 +60,7 @@ impl Default for WrapUpNudgeConfig {
             nudge_header: "[wrap-up] This is not user input - it is a nudge.".to_string(),
             message: "You have not said anything to the user in a while. You likely have \
                  enough to report — write your report now, or say what you are still \
-                 waiting for."
+                 waiting for. Answer this nudge with the report, never with new work."
                 .to_string(),
         }
     }
@@ -263,5 +263,18 @@ mod tests {
         // 226 real requests: median longest silent run 19, 85% in 15-19, one
         // over 20. Anything lower nags healthy behaviour.
         assert_eq!(WrapUpNudgeConfig::default().window_turns, 20);
+    }
+
+    /// Session 20261130_0c5a7101: the nudge fired mid-runaway and the agent
+    /// answered it with more exploration. The advice must say what answering
+    /// the nudge looks like — the report — and rule out the other reading.
+    #[test]
+    fn the_nudge_ends_in_a_report_not_new_work() {
+        let c = WrapUpNudgeConfig::default();
+        assert!(
+            c.message.contains("never with new work"),
+            "the nudge must rule out answering with exploration: {0}",
+            c.message
+        );
     }
 }
