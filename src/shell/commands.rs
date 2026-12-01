@@ -121,6 +121,23 @@ pub fn command_table(
         })
     };
 
+    // provider-doctor face: /doctor — three progressive probe rings over the
+    // endpoint the session is actually using (the store's current state, so
+    // a `/model` switch is included). Classic lane: a probe run takes
+    // seconds and is not a mid-turn gesture.
+    let doctor_action: CommandAction = {
+        let model_store = Arc::clone(&model_store);
+        Arc::new(move |input: String| {
+            let model_store = Arc::clone(&model_store);
+            Box::pin(async move {
+                match crate::model::doctor_cmd::handle_slash(&input, &model_store).await {
+                    Some(text) => ShellFlow::Answer(text),
+                    None => ShellFlow::Unhandled,
+                }
+            })
+        })
+    };
+
     vec![
         // Model-tier family: the action commands are listed in the picker.
         // All five take the mid-turn lane (see `spec`).
@@ -175,6 +192,14 @@ pub fn command_table(
             true,
             false,
             socket_action,
+        ),
+        // provider-doctor: an action command, so the picker lists it.
+        spec(
+            "doctor",
+            "Diagnose the model endpoint (/doctor full, /doctor tool)",
+            true,
+            false,
+            doctor_action,
         ),
     ]
 }

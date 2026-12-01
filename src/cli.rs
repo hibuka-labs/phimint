@@ -180,6 +180,32 @@ pub enum Commands {
         #[command(subcommand)]
         action: Option<ConfigAction>,
     },
+
+    /// Diagnose the configured model endpoint without starting the TUI.
+    ///
+    /// Three progressive rings — offline (free: config shape and
+    /// model/protocol consistency), catalog (`GET /models`), and behind
+    /// `--full` a small chat probe plus a tool-call smoke. Each ring names
+    /// its breakpoint when it fails (DNS / TLS / 401 / 404 / 429 quota /
+    /// timeout), so a dead provider stops being a guessing game. Exits
+    /// non-zero when any ring fails — usable as a CI gate.
+    Doctor {
+        /// Also run the small chat probe (spends a little).
+        #[arg(long)]
+        full: bool,
+
+        /// Also run the tool-call smoke (implies --full).
+        #[arg(long = "tool-call")]
+        tool_call: bool,
+
+        /// Which tier's endpoint to diagnose.
+        #[arg(
+            long,
+            default_value = "main",
+            value_parser = clap::builder::PossibleValuesParser::new(["main", "lite", "advanced"])
+        )]
+        tier: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -265,6 +291,55 @@ mod tests {
         assert!(
             Cli::try_parse_from(["phimint", "config", "bogus"]).is_err(),
             "an unknown config subcommand never parses"
+        );
+    }
+
+    /// protects: the doctor subcommand parses as documented — free rings by
+    /// default, `--full`/`--tool-call` opt into the paid ones, `--tier` is
+    /// restricted to the three configured lanes.
+    /// fails_when: a typo'd tier parses, or `--tool-call` is silently
+    /// dropped. no_claim: what the probes report (doctor_cmd/model tests).
+    #[test]
+    fn the_doctor_subcommand_parses_with_the_probe_flags() {
+        let cli = Cli::try_parse_from(["phimint", "doctor"]).unwrap();
+        match cli.command {
+            Some(Commands::Doctor {
+                full,
+                tool_call,
+                tier,
+            }) => {
+                assert!(!full);
+                assert!(!tool_call);
+                assert_eq!(tier, "main");
+            }
+            _ => panic!("expected `doctor`"),
+        }
+
+        let cli = Cli::try_parse_from([
+            "phimint",
+            "doctor",
+            "--full",
+            "--tool-call",
+            "--tier",
+            "lite",
+        ])
+        .unwrap();
+        match cli.command {
+            Some(Commands::Doctor {
+                full,
+                tool_call,
+                tier,
+            }) => {
+                assert!(full);
+                assert!(tool_call);
+                assert_eq!(tier, "lite");
+            }
+            _ => panic!("expected `doctor --full --tool-call --tier lite`"),
+        }
+
+        assert!(
+            Cli::try_parse_from(["phimint", "doctor", "--tier", "bogus"]).is_err(),
+            "an unknown tier never parses"
         );
     }
 

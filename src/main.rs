@@ -8,7 +8,7 @@ use phimint::{
     agent, approval, banner,
     cli::{Cli, Commands, ConfigAction},
     external,
-    model::{auth_watch, bootstrap, config, config_cmd, router, store, title},
+    model::{auth_watch, bootstrap, config, config_cmd, doctor_cmd, router, store, title},
     session::{birthplace, history},
     shell::{commands, file_face, skills, wire},
     tools,
@@ -105,6 +105,25 @@ async fn run() -> Result<()> {
         }
         Some(Commands::Config { action }) => {
             return run_config_command(cli.config.as_deref(), action);
+        }
+        Some(Commands::Doctor {
+            full,
+            tool_call,
+            tier,
+        }) => {
+            // The CI gate: every ring held → exit 0; any ring failed → exit 1.
+            let probe = doctor_cmd::Probe {
+                tier,
+                full,
+                tool_call,
+            };
+            let (report, ok) =
+                doctor_cmd::run_cli(cli.config.as_deref(), cli.api_key.as_deref(), &probe).await;
+            print!("{}", report.render());
+            if !ok {
+                std::process::exit(1);
+            }
+            return Ok(());
         }
         None => {}
     }
@@ -234,7 +253,7 @@ async fn run() -> Result<()> {
             .clone()
             .unwrap_or_else(|| main_url.clone()),
     );
-    let llm_client: Arc<dyn phi_agent::llm_trait::LlmProvider> = auth_watch::install(
+    let boot_provider: Arc<dyn phi_agent::llm_trait::LlmProvider> = auth_watch::install(
         auth_context,
         phi_agent::create_provider(&llm_config).context("Failed to create LLM provider")?,
         &main_model,
@@ -260,9 +279,15 @@ async fn run() -> Result<()> {
         .to_style()
         .context("invalid ui.popup config")?;
 
-    // Model store and router for multi-model support
-    let mut model_store_inner = store::ModelStore::new(model_config, llm_client.clone());
+    // Model store and router for multi-model support. The engine rides the
+    // store's hand-out, not the raw boot provider: that is what carries the
+    // tier's fallback chain (service-side failures hop to the configured
+    // backups — model::fallback).
+    let mut model_store_inner = store::ModelStore::new(model_config, boot_provider);
     model_store_inner.set_config_path(loaded_from);
+    let llm_client = model_store_inner
+        .get_or_create_provider("main")
+        .context("Failed to assemble the main model's fallback chain")?;
     let model_store = Arc::new(tokio::sync::Mutex::new(model_store_inner));
     let router = Arc::new(router::PhimintRouter::new());
 
