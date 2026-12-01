@@ -3308,6 +3308,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "clap",
+ "clap_complete",
  "code-intel",
  "crossterm 0.28.1",
  "dirs",

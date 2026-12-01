@@ -33,6 +33,12 @@ Commands:
                      (api_key, base_url, protocol, main). For api_key, pass `-`
                      to read the secret from stdin instead of the command line.
 
+  completion <SHELL> print a shell completion script to stdout (bash, zsh, fish,
+                     elvish, powershell). The script is rendered from the same
+                     command tree the binary parses, so it never drifts from the
+                     real CLI. Install it with your shell's own mechanism —
+                     `source <(phimint completion zsh)`.
+
   -w, --workspace <PATH>       workspace directory (default: current directory)
       --model <NAME>           main model for this run only (overrides the
                               config.json `model` pointer and `main`; never

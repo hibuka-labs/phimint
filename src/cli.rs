@@ -206,6 +206,18 @@ pub enum Commands {
         )]
         tier: String,
     },
+
+    /// Print a shell completion script to stdout.
+    ///
+    /// The script is generated from the same clap command tree the binary
+    /// parses, so it can never drift from the real CLI surface. Install it
+    /// with your shell's standard mechanism, e.g.
+    /// `source <(phimint completion zsh)`.
+    Completion {
+        /// The shell to generate the script for.
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
 }
 
 #[derive(Subcommand)]

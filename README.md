@@ -281,6 +281,14 @@ Approval modes: `auto` (everything allowed) · `ask` (confirm each write) ·
 Common commands: `phimint update` · `phimint uninstall` · `phimint init` ·
 `phimint config show` · `phimint --resume`.
 
+Shell completions (bash / zsh / fish / elvish / powershell) come from the same
+command tree the binary parses, so they never drift from the real CLI:
+
+```bash
+source <(phimint completion zsh)   # zsh
+phimint completion bash > ~/.local/share/bash-completion/completions/phimint
+```
+
 Full key map, every flag, the tool surface, session files and internals:
 **[docs/USAGE.md](docs/USAGE.md)**. The Chinese manual ships with the China mirrors.
 

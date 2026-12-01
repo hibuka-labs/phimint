@@ -125,6 +125,9 @@ async fn run() -> Result<()> {
             }
             return Ok(());
         }
+        Some(Commands::Completion { shell }) => {
+            return run_completion_command(shell);
+        }
         None => {}
     }
 
@@ -883,6 +886,24 @@ fn secret_value(key: &str, value: String) -> std::result::Result<(String, bool),
     Ok((value, true))
 }
 
+/// `phimint completion <shell>` — print the completion script for one shell.
+///
+/// The script comes from the same clap command tree the binary parses
+/// (`Cli::command()`), so the completions are the CLI: a subcommand added
+/// tomorrow completes tomorrow. Nothing is written to disk — the user
+/// decides where the script lives (`source <(phimint completion zsh)`,
+/// or an install line their shell owns).
+fn run_completion_command(shell: clap_complete::Shell) -> Result<()> {
+    use clap::CommandFactory as _;
+
+    let mut cmd = Cli::command();
+    // The binary is invoked under whatever name the user installed it as;
+    // the script must complete that name, not the crate's.
+    cmd.set_bin_name("phimint");
+    clap_complete::generate(shell, &mut cmd, "phimint", &mut std::io::stdout());
+    Ok(())
+}
+
 /// Print a command message (an empty one stays silent — `init --if-missing`
 /// on a configured machine has nothing to say) or fail with the message.
 fn emit(out: std::result::Result<String, String>) -> Result<()> {
@@ -943,5 +964,63 @@ mod tests {
         let (value, on_argv) = secret_value("base_url", "-".to_string()).unwrap();
         assert_eq!(value, "-", "a dash is just a value here");
         assert!(on_argv);
+    }
+
+    /// protects: `completion <shell>` parses for every shell clap_complete
+    /// knows, and an unknown shell never parses.
+    /// fails_when: a shell name is rejected, or a typo'd shell slips
+    /// through to clap_complete's runtime error.
+    /// no_claim: what the script contains (the emit test below).
+    #[test]
+    fn the_completion_subcommand_parses_for_every_supported_shell() {
+        for shell in ["bash", "zsh", "fish", "elvish", "powershell"] {
+            let cli = Cli::try_parse_from(["phimint", "completion", shell])
+                .unwrap_or_else(|e| panic!("`completion {shell}` must parse: {e}"));
+            assert!(matches!(cli.command, Some(Commands::Completion { .. })));
+        }
+
+        assert!(
+            Cli::try_parse_from(["phimint", "completion", "tcsh"]).is_err(),
+            "an unsupported shell never parses"
+        );
+        assert!(
+            Cli::try_parse_from(["phimint", "completion"]).is_err(),
+            "the shell is required"
+        );
+    }
+
+    /// protects: the generated script is non-empty and names the binary for
+    /// every shell — a user who runs `source <(phimint completion zsh)` gets
+    /// a script that actually completes `phimint`.
+    /// fails_when: a shell yields an empty script, or the script completes
+    /// some other command name.
+    /// no_claim: that the script's completions match the CLI (clap renders
+    /// them from the same command tree by construction).
+    #[test]
+    fn every_shell_yields_a_non_empty_script_naming_phimint() {
+        use clap::CommandFactory as _;
+
+        for shell in [
+            clap_complete::Shell::Bash,
+            clap_complete::Shell::Zsh,
+            clap_complete::Shell::Fish,
+            clap_complete::Shell::Elvish,
+            clap_complete::Shell::PowerShell,
+        ] {
+            let mut cmd = Cli::command();
+            cmd.set_bin_name("phimint");
+            let mut buf: Vec<u8> = Vec::new();
+            clap_complete::generate(shell, &mut cmd, "phimint", &mut buf);
+
+            let script = String::from_utf8(buf).expect("a completion script is UTF-8");
+            assert!(
+                !script.trim().is_empty(),
+                "{shell} produced an empty completion script"
+            );
+            assert!(
+                script.contains("phimint"),
+                "{shell} produced a script that does not complete phimint"
+            );
+        }
     }
 }
