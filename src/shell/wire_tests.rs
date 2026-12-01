@@ -435,6 +435,7 @@ fn vision_store(model: &str, base_url: &str) -> Arc<AsyncMutex<ModelStore>> {
         advanced: None,
         model: None,
         scene_tiers: None,
+        fallback: None,
         update: Default::default(),
         ui: Default::default(),
         code_exec: Default::default(),

@@ -498,7 +498,18 @@ impl Wire {
             // Model-triggered events (recorded during the turn) can't go into
             // turn.custom — clear per-turn state and report the session view.
             telemetry.snapshot_and_reset();
-            telemetry.session_snapshot()
+            let mut snap = telemetry.session_snapshot();
+            // The fallback chain's degrade ledger rides the same snapshot:
+            // it is process-global, so sub-agent hops land here too (they
+            // share the parent's provider `Arc`), and this seam is what puts
+            // them into `SessionMetrics.custom` in session_metrics.json.
+            if let (Some(object), serde_json::Value::Object(fallback)) = (
+                snap.as_object_mut(),
+                crate::model::fallback::session_snapshot(),
+            ) {
+                object.extend(fallback);
+            }
+            snap
         });
 
         SkillBridge {

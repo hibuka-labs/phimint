@@ -34,6 +34,16 @@
   //   "protocol": "anthropic"
   // },
 
+  // Fallback chain (optional): when the endpoint dies on the service side
+  // (429 / 5xx / timeout / unreachable) the request hops to the next backup
+  // model; a request error (4xx) never hops. Entries are model pointers —
+  // the `model` syntax above. The slot key is the tier that broke: an
+  // advanced task only degrades when `advanced` lists its own backups.
+  // "fallback": {
+  //   "main": ["gpt-5.4"],
+  //   "advanced": ["o1-preview"]
+  // },
+
   // Custom scene routing (optional)
   // "scene_tiers": {
   //   "main_chat": "main",

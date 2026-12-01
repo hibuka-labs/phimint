@@ -358,6 +358,7 @@ mod tests {
             advanced: Some(TierConfig::Simple("o1-preview".to_string())),
             model: None,
             scene_tiers: None,
+            fallback: None,
             update: Default::default(),
             ui: Default::default(),
             code_exec: Default::default(),

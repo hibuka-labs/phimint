@@ -202,6 +202,7 @@ mod tests {
             advanced: advanced.map(|m| TierConfig::Simple(m.to_string())),
             model: None,
             scene_tiers: None,
+            fallback: None,
             update: Default::default(),
             ui: Default::default(),
             code_exec: Default::default(),

@@ -6,6 +6,8 @@ pub mod bootstrap;
 pub mod config;
 pub mod config_cmd;
 pub mod config_write;
+pub mod doctor_cmd;
+pub mod fallback;
 pub mod identity;
 pub mod lite_pin;
 pub mod persist;

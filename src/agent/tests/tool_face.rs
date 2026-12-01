@@ -47,6 +47,7 @@ async fn the_init_tool_face_is_pinned() {
                 advanced: None,
                 model: None,
                 scene_tiers: None,
+                fallback: None,
                 update: Default::default(),
                 ui: Default::default(),
                 code_exec: Default::default(),

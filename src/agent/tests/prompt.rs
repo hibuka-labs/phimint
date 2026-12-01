@@ -306,6 +306,7 @@ async fn every_wire_tool_name_matches_llm_pattern() {
                 advanced: None,
                 model: None,
                 scene_tiers: None,
+                fallback: None,
                 update: Default::default(),
                 ui: Default::default(),
                 code_exec: Default::default(),

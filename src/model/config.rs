@@ -171,6 +171,15 @@ pub struct ModelConfig {
     #[serde(default)]
     pub scene_tiers: Option<HashMap<String, String>>,
 
+    /// Per-tier fallback chains: `fallback: { "main": [model-b, model-c] }`.
+    /// Each entry is a model pointer — the `model` key's syntax — resolved
+    /// like the pointer (own field → top-level default → configured `main`).
+    /// Parse is lenient like the pointer (`model::fallback::lenient_fallback`):
+    /// a malformed entry warns and is dropped instead of failing the file.
+    /// The table is keyed by the tier that broke (see [`Self::fallback_chain`]).
+    #[serde(default, deserialize_with = "crate::model::fallback::lenient_fallback")]
+    pub fallback: Option<HashMap<String, Vec<TierConfig>>>,
+
     /// Update checker configuration (optional, defaults apply if absent).
     #[serde(default)]
     pub update: UpdateConfig,
@@ -453,6 +462,7 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "advanced",
     "model",
     "scene_tiers",
+    "fallback",
     "update",
     "ui",
     "code_exec",
@@ -606,7 +616,7 @@ impl ModelConfig {
     /// v11/adversarial-native#4). Key and protocol therefore ride the chain
     /// only when the resolved URL is the anchor's; otherwise they come from
     /// the tier or the top level alone.
-    fn resolve_with_anchor(&self, tc: &TierConfig) -> EndpointTuple {
+    pub(crate) fn resolve_with_anchor(&self, tc: &TierConfig) -> EndpointTuple {
         // The anchor: the configured `main` resolved own → top-level.
         // `Self::resolve`'s two-layer form is exactly that.
         let anchor = self.main.resolve(

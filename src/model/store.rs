@@ -180,11 +180,98 @@ impl ModelStore {
     ///
     /// If the tier's full endpoint tuple matches the default provider's, the
     /// default provider is returned; otherwise a provider is created (cached
-    /// by endpoint tuple for future use).
+    /// by endpoint tuple for future use). Either way the result is wrapped
+    /// with the tier's fallback chain ([`crate::model::fallback`]) — service-
+    /// side failures hop to the configured backups instead of dying.
     pub fn get_or_create_provider(&mut self, tier: &str) -> Result<Arc<dyn LlmProvider>, LlmError> {
         let (model, base_url, api_key, protocol) = self.tier_tuple(tier);
 
-        self.provider_for(&model, &base_url, &api_key, &protocol)
+        let primary = self.provider_for(&model, &base_url, &api_key, &protocol)?;
+        self.wrap_fallback(tier, primary)
+    }
+
+    /// Wrap a handed-out provider with the fallback chains: this tier's
+    /// chain for model-less requests, and every configured tier's chain by
+    /// model name for the lanes that carry an override (sub-agents share the
+    /// parent's provider, so lane lookup is how their hops stay on their own
+    /// tier's chain). Chain entries that fail to build are dropped with a
+    /// warning — availability configuration must not reduce availability.
+    fn wrap_fallback(
+        &mut self,
+        tier: &str,
+        primary: Arc<dyn LlmProvider>,
+    ) -> Result<Arc<dyn LlmProvider>, LlmError> {
+        let primary_tuple = self.tier_tuple(tier);
+        let default_chain = self.build_chain(tier, &primary_tuple);
+        let lanes = self.build_lanes();
+        if default_chain.is_empty() && lanes.values().all(|chain| chain.is_empty()) {
+            return Ok(primary);
+        }
+        Ok(crate::model::fallback::wrap(
+            tier,
+            &primary_tuple.0,
+            primary,
+            default_chain,
+            lanes,
+        ))
+    }
+
+    /// Build one tier's chain: entries resolved as model pointers, minus any
+    /// entry identical to the lane's own tuple (never fall back onto itself).
+    /// Unbuildable entries are skipped with a warning.
+    fn build_chain(
+        &mut self,
+        tier: &str,
+        primary_tuple: &EndpointTuple,
+    ) -> Vec<crate::model::fallback::FallbackEntry> {
+        let mut chain = Vec::new();
+        for tuple in self.config.fallback_chain(tier) {
+            if &tuple == primary_tuple {
+                continue;
+            }
+            match self.provider_for(&tuple.0, &tuple.1, &tuple.2, &tuple.3) {
+                Ok(provider) => chain.push(crate::model::fallback::FallbackEntry {
+                    model: tuple.0.clone(),
+                    provider,
+                }),
+                Err(err) => {
+                    tracing::warn!(
+                        model = %tuple.0,
+                        error = %err,
+                        "fallback entry unusable; dropping it from the chain"
+                    );
+                }
+            }
+        }
+        chain
+    }
+
+    /// Lane chains keyed by each tier's model name. Tier order is fixed for
+    /// determinism (main, lite, advanced, then the rest sorted): two tiers
+    /// naming the same model share the first one's chain.
+    fn build_lanes(&mut self) -> HashMap<String, Vec<crate::model::fallback::FallbackEntry>> {
+        let mut names: Vec<String> = ["main", "lite", "advanced"]
+            .iter()
+            .map(|t| t.to_string())
+            .collect();
+        let mut extras: Vec<String> = self
+            .tiers
+            .keys()
+            .filter(|t| !names.contains(t))
+            .cloned()
+            .collect();
+        extras.sort();
+        names.extend(extras);
+
+        let mut lanes = HashMap::new();
+        for tier in names {
+            let Some(tuple) = self.tiers.get(&tier).cloned() else {
+                continue;
+            };
+            let chain = self.build_chain(&tier, &tuple);
+            lanes.entry(tuple.0).or_insert(chain);
+        }
+        lanes
     }
 
     /// Install a picked main model (the `/model` swap): create the provider
@@ -209,7 +296,9 @@ impl ModelStore {
                 self.tiers.insert(tier.to_string(), tuple.clone());
             }
         }
-        Ok(provider)
+        // The engine swap gets the same fallback wrapper every other hand-out
+        // gets — a `/model` pick is served with the configured chain behind it.
+        self.wrap_fallback("main", provider)
     }
 
     /// The provider for one endpoint tuple: the default provider when the
@@ -315,6 +404,7 @@ mod tests {
             advanced: None,
             model: None,
             scene_tiers: None,
+            fallback: None,
             update: Default::default(),
             ui: Default::default(),
             code_exec: Default::default(),
@@ -610,5 +700,35 @@ mod tests {
             "the literal reference never traveled: {notice}"
         );
         unsafe { std::env::remove_var("PHIMINT_TEST_STORE_KEY") };
+    }
+
+    /// protects: every hand-out carries the tier's fallback chain — with one
+    /// configured the store returns a wrapped provider, with none the very
+    /// same Arc it was given (no wrapper tax on the common path). The hop
+    /// and accounting behavior behind the wrapper is pinned in
+    /// model::fallback's own tests.
+    /// fails_when: a configured chain is silently dropped at the hand-out,
+    /// or a chainless tier pays a wrapper anyway.
+    /// no_claim: what a chain entry does when called (model::fallback).
+    #[test]
+    fn a_hand_out_wraps_exactly_when_the_tier_has_a_chain() {
+        let mut config = mock_config();
+        config.fallback = Some(std::collections::HashMap::from([(
+            "main".to_string(),
+            vec![TierConfig::Simple("backup-model".to_string())],
+        )]));
+        let mut store = ModelStore::new(config, Arc::new(MockProvider));
+        let wrapped = store.get_or_create_provider("main").unwrap();
+        assert!(
+            !Arc::ptr_eq(&wrapped, &store.default_provider()),
+            "a configured chain wraps the hand-out"
+        );
+
+        let mut store = ModelStore::new(mock_config(), Arc::new(MockProvider));
+        let bare = store.get_or_create_provider("main").unwrap();
+        assert!(
+            Arc::ptr_eq(&bare, &store.default_provider()),
+            "no chain, no wrapper"
+        );
     }
 }

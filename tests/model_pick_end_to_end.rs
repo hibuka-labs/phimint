@@ -439,6 +439,7 @@ fn config(base_url: &str, main: TierConfig, lite: Option<TierConfig>) -> ModelCo
         advanced: None,
         model: None,
         scene_tiers: None,
+        fallback: None,
         update: Default::default(),
         ui: Default::default(),
         code_exec: Default::default(),

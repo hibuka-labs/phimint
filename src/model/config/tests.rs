@@ -371,6 +371,7 @@ fn validate_empty_model_fails() {
         advanced: None,
         model: None,
         scene_tiers: None,
+        fallback: None,
         update: UpdateConfig::default(),
         ui: Default::default(),
         code_exec: Default::default(),
