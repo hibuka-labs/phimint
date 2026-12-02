@@ -137,4 +137,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # The capability vocabulary, for tests that declare a pack (the desk consent
 # posture and the browser face).
 phi-cap = { version = "0.1.0" }
-
+# A real pseudo-terminal, for the TUI boot test: the binary refuses to start
+# with stdout redirected ("Device not configured"), so the only way to drive
+# the boot path is to run it on a terminal.
+portable-pty = "0.9"
