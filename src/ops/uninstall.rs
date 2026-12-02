@@ -605,7 +605,11 @@ pub(crate) fn run_with(
 }
 
 /// Hand the binary to the package manager that owns it.
-fn remove_via_manager(command: &str) -> Result<()> {
+///
+/// `pub(crate)` so the test module can reach the hand-off without a
+/// subprocess: the empty-command refusal and the manager's failure are the
+/// two branches that decide whether the user is told the truth.
+pub(crate) fn remove_via_manager(command: &str) -> Result<()> {
     let mut parts = command.split_whitespace();
     let program = parts.next().context("empty uninstall command")?;
     let args: Vec<&str> = parts.collect();

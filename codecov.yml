@@ -1,0 +1,17 @@
+coverage:
+  status:
+    project:
+      default:
+        target: 90%
+        threshold: 2%
+    patch:
+      default:
+        target: 80%
+
+ignore:
+  # phimint's binary is src/main.rs — NOT src/bin/** — so it IS counted.
+  # The binary is the TUI shell: the interesting logic lives in the library
+  # modules it wires together, and the end-to-end tests in tests/ reach the
+  # boot path through a real PTY.
+  - "tests/**"
+  - "examples/**"

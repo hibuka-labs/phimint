@@ -272,3 +272,8 @@ mod tests {
         assert!(is_title_generated(dir.path()));
     }
 }
+
+/// The title seam's own suite (split out under the 1000-line ceiling).
+#[cfg(test)]
+#[path = "title_tests.rs"]
+mod title_tests;

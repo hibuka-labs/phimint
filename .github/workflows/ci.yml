@@ -178,10 +178,16 @@ jobs:
   # A-arch-quality.md §3.3: coverage REPORTS, it never gates ("只报不棘轮" —
   # a coverage floor produces padding tests; deliberately no --fail-under).
   # The number feeds the README badge from the shields endpoint JSON this
-  # job uploads as an artifact (self-reported — no codecov, third-party
-  # reachability from mainland China is unverified). Local macOS runs
+  # job uploads as an artifact (self-reported). Local macOS runs
   # `bash bench/coverage.sh` directly; same script, same caliber
-  # (plain cargo test, default features).
+  # (plain cargo test, default features, Rust-only — the Python surfaces
+  # have their own gates).
+  #
+  # The same measurement is uploaded to codecov (lcov.info, produced by the
+  # same instrumented build) so the trend is visible on the PRs. codecov's
+  # own status gate reads codecov.yml: the project target is 90% with a 2%
+  # threshold, the patch target 80%. The upload step needs the repo's
+  # CODECOV_TOKEN; the badge does not.
   coverage:
     name: coverage
     runs-on: ubuntu-latest
@@ -202,8 +208,21 @@ jobs:
       # No ripgrep install step: code-intel 0.1.3 searches in-process, so the
       # library tests need no external binary (see the test job for why).
 
+      # The lcov export comes from the SAME instrumented build the report
+      # uses, so the number codecov shows and the number the badge shows are
+      # one measurement, not two.
       - name: Coverage report
         run: bash bench/coverage.sh
+
+      - name: Export lcov for codecov
+        run: cargo llvm-cov --lcov --output-path lcov.info
+
+      - name: Upload coverage to codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: lcov.info
+          fail_ci_if_error: false
 
       - name: Upload badge JSON (shields endpoint payload)
         uses: actions/upload-artifact@v4

@@ -976,3 +976,7 @@ use render::*;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "state/commands_tests.rs"]
+mod commands_tests;

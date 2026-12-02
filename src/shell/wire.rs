@@ -964,3 +964,15 @@ async fn poll_live_handle(tools: Arc<phi_canvas::CanvasTools>, shared: Arc<Mutex
 #[cfg(test)]
 #[path = "wire_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "wire_slots_tests.rs"]
+mod slot_tests;
+
+#[cfg(test)]
+#[path = "wire_panel_tests.rs"]
+mod panel_tests;
+
+#[cfg(test)]
+#[path = "wire_canvas_tests.rs"]
+mod canvas_tests;

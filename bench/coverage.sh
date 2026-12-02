@@ -5,18 +5,27 @@
 #   bash bench/coverage.sh
 #
 # Caliber (documented so the badge number means one thing):
-#   line coverage over the whole crate, measured by PLAIN `cargo test`
-#   (default features — the same caliber as the gates; no feature-gate
-#   compilation, see gates/test-count.sh for why the plain build is the
-#   gate's caliber).
+#   line coverage over the RUST-ONLY part of the crate, measured by PLAIN
+#   `cargo test` (default features — the same caliber as the gates; no
+#   feature-gate compilation, see gates/test-count.sh for why the plain build
+#   is the gate's caliber).
+#
+#   RUST-ONLY is the deliberate scope: cargo-llvm-cov instruments the Rust
+#   crate, so the Python surfaces (scripts/, bench/, gates/) are NOT in the
+#   denominator. Those surfaces have their own gates (gates/run.sh runs the
+#   bash contract tests), so the number here means "how much of the Rust
+#   product is exercised", not "how much of the repo".
 #
 # Coverage REPORTS, it never gates: no --fail-under, no ratchet. A coverage
 # floor produces padding tests (A-arch §3.3 取舍). The job in CI is green as
 # long as the tooling runs; the number itself is data for the README badge.
 #
 # Badge source: bench/out/coverage/shields.json is a shields.io endpoint
-# payload (self-reported). No codecov — third-party reachability from CN is
-# unverified. The badge message is exactly the number this script prints.
+# payload (self-reported). The badge message is exactly the number this script
+# prints. The same measurement is also uploaded to codecov (see the coverage
+# job in .github/workflows/ci.yml) — the two share this script and therefore
+# this caliber; the shields payload stays the badge because it does not need
+# a third-party service to be reachable.
 #
 # Output (overwritten each run):
 #   bench/out/coverage/summary.txt     human table (per-file + TOTAL)
@@ -72,7 +81,7 @@ for fe in export["data"][0].get("files", []):
 files.sort(key=lambda r: (r["lines_percent"], -r["lines_total"]))
 
 summary = {
-    "caliber": "line coverage, plain cargo test (default features)",
+    "caliber": "Rust-only line coverage, plain cargo test (default features)",
     "lines_percent": round(percent, 2),
     "lines_covered": lines["covered"],
     "lines_total": lines["count"],
