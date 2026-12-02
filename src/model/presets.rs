@@ -53,8 +53,9 @@ pub fn preset_candidates() -> Vec<Candidate> {
 
 /// The setup note a preset pick appends to the confirm line — composed from
 /// the row data (no per-provider copy, so the catalog stays one-row
-/// extensible): the row's name with its experimental marking, the environment
-/// variable to set, and any `{slot}` the base_url still carries. `None` for
+/// extensible): the row's name with its experimental marking, the api-key
+/// line ([`key_line`] — the reference, and the command to set it when it is
+/// missing), and any `{slot}` the base_url still carries. `None` for
 /// non-preset answers.
 pub fn setup_note(answer_key: &str) -> Option<String> {
     let preset = endpoint_presets::by_id(answer_key.strip_prefix("preset:")?)?;
@@ -67,14 +68,12 @@ pub fn setup_note(answer_key: &str) -> Option<String> {
             ""
         }
     );
-    let env_state = if std::env::var(preset.api_key_env).is_ok() {
-        "already set"
-    } else {
-        "set it in your environment before the first call"
-    };
     out.push_str(&format!(
-        "\n  api key: ${{ENV:{}}} — {env_state}",
-        preset.api_key_env
+        "\n{}",
+        key_line(
+            preset.api_key_env,
+            std::env::var(preset.api_key_env).is_ok()
+        )
     ));
     if let Some(slot) = first_slot(&preset.resolved_base_url()) {
         out.push_str(&format!(
@@ -82,6 +81,21 @@ pub fn setup_note(answer_key: &str) -> Option<String> {
         ));
     }
     Some(out)
+}
+
+/// The setup note's api-key line: the reference, and — while the variable is
+/// missing — the exact command to run and the restart it takes (a process's
+/// environment is fixed at spawn, so a variable set after launch is invisible
+/// to this run). Pure in the set/unset axis so both spellings are testable
+/// without touching the process env.
+fn key_line(name: &str, set: bool) -> String {
+    if set {
+        return format!("  api key: ${{ENV:{name}}} — already set");
+    }
+    format!(
+        "  api key: ${{ENV:{name}}} — not set; run `{}` and restart phimint",
+        crate::model::config::set_command(name)
+    )
 }
 
 /// The first unfilled `{slot}` of a base_url template, if any.
@@ -158,10 +172,10 @@ mod tests {
     }
 
     /// protects: the setup note is derived from row data — the experimental
-    /// marking, the environment variable (with its set/unset state), and a
-    /// left-open `{resource}` slot — and says nothing for a non-preset pick.
-    /// fails_when: the note hardcodes provider copy, hides an unset key, or
-    /// fires for a plain model name.
+    /// marking, the api-key line (the reference always; the command when the
+    /// variable is missing), and a left-open `{resource}` slot — and says
+    /// nothing for a non-preset pick. fails_when: the note hardcodes provider
+    /// copy, hides an unset key, or fires for a plain model name.
     #[test]
     fn the_setup_note_is_derived_from_row_data() {
         let note = setup_note("preset:azure").expect("note");
@@ -172,5 +186,41 @@ mod tests {
         assert!(gemini.contains("${ENV:GEMINI_API_KEY}"), "{gemini}");
         assert!(setup_note("deepseek-chat").is_none(), "not a preset id");
         assert!(setup_note("preset:nonexistent").is_none(), "unknown row");
+    }
+
+    /// protects: the api-key line teaches the HOW, not just the name — the
+    /// unset spelling carries the exact command and the restart it takes,
+    /// the set spelling stays quiet. fails_when: the command is missing from
+    /// the unset line or shown when there is nothing to set.
+    #[test]
+    fn the_key_line_shows_the_command_only_while_it_is_missing() {
+        let unset = key_line("DEEPSEEK_API_KEY", false);
+        assert!(unset.contains("${ENV:DEEPSEEK_API_KEY}"), "{unset}");
+        assert!(
+            unset.contains(&crate::model::config::set_command("DEEPSEEK_API_KEY")),
+            "the command is quoted verbatim: {unset}"
+        );
+        assert!(unset.contains("restart"), "{unset}");
+        let set = key_line("DEEPSEEK_API_KEY", true);
+        assert!(set.contains("already set"), "{set}");
+        assert!(
+            !set.contains("export") && !set.contains("setx"),
+            "no command when there is nothing to set: {set}"
+        );
+    }
+
+    /// protects: the command is the platform's real spelling — the thing a
+    /// user can paste — not a placeholder that merely satisfies the note's
+    /// contains-check. fails_when: `set_command` drifts into a spelling the
+    /// shell would not accept.
+    #[test]
+    fn the_set_command_is_the_platform_spelling() {
+        let cmd = crate::model::config::set_command("SOME_KEY");
+        assert!(cmd.contains("SOME_KEY"), "{cmd}");
+        if cfg!(windows) {
+            assert!(cmd.starts_with("setx SOME_KEY"), "{cmd}");
+        } else {
+            assert!(cmd.starts_with("export SOME_KEY="), "{cmd}");
+        }
     }
 }

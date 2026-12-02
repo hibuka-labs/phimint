@@ -770,7 +770,8 @@ impl ModelConfig {
             {
                 return Err(ConfigError::ValidationError(format!(
                     "api_key references ${{ENV:{name}}} but the environment variable \
-                     {name} is not set"
+                     {name} is not set — run `{}`",
+                    set_command(name)
                 )));
             }
         }
@@ -788,6 +789,18 @@ pub(crate) fn env_ref(raw: &str) -> Option<&str> {
         None
     } else {
         Some(inner)
+    }
+}
+
+/// The one command that puts `name` into the environment, in the platform's
+/// spelling (persisted — `setx` / a shell-profile line — so the next start's
+/// boot check sees it too). Both the boot error and the preset setup note
+/// quote THIS, never a hand-typed variant.
+pub(crate) fn set_command(name: &str) -> String {
+    if cfg!(windows) {
+        format!("setx {name} <your key>")
+    } else {
+        format!("export {name}=<your key>")
     }
 }
 

@@ -553,6 +553,12 @@ fn api_key_env_reference_with_unset_variable_fails_validate_by_name() {
         err.contains("PHIMINT_TEST_CFG_ABSENT"),
         "the error names the missing variable: {err}"
     );
+    assert!(
+        err.contains(&crate::model::config::set_command(
+            "PHIMINT_TEST_CFG_ABSENT"
+        )),
+        "the error teaches the command to set it: {err}"
+    );
 }
 
 #[test]
