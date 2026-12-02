@@ -623,15 +623,12 @@ pub async fn build_with_code_exec(
         }
     }
 
-    // Single construction point for the child multi-agent config (the
-    // argument now only picks the permission mode; the write switch is
-    // fully open since T11 — see the function docs).
-    builder = builder.with_multi_agent(child_multi_agent_config(
-        policy.is_some(),
-        &browser_tool_names,
-        tool_output_cap,
-        tool_output_cap / 2,
-    ));
+    // Single construction point for the child multi-agent config — moved
+    // below to AFTER the last tool registration (see the call site): the
+    // per-kind whitelist manifest (D 域 #17) is computed from the roster and
+    // must see every business tool. `has_policy` is captured here because
+    // `policy` is consumed by the approval wiring below.
+    let has_policy = policy.is_some();
 
     // Spawn model-route seam (multi-model routing decision 1): with the live
     // model store and the scene table in hand, replace the default
@@ -737,6 +734,22 @@ pub async fn build_with_code_exec(
     builder = builder
         .with_tool_activation(activation)
         .register_tool_arc(activate_tool.clone());
+
+    // Single construction point for the child multi-agent config (the
+    // has_policy argument picks the permission mode; the write switch is
+    // fully open since T11 — see the function docs). It sits here, after the
+    // last registration, because the per-kind whitelist manifest (D 域 #17)
+    // is computed from `business_tool_names()` — exactly the roster children
+    // inherit, so the manifest can neither name a phantom nor miss a
+    // resident.
+    let child_roster = builder.business_tool_names();
+    builder = builder.with_multi_agent(child_multi_agent_config(
+        has_policy,
+        &browser_tool_names,
+        tool_output_cap,
+        tool_output_cap / 2,
+        &child_roster,
+    ));
 
     let effort = reasoning_effort_from(reasoning_effort);
 
