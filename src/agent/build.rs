@@ -857,6 +857,7 @@ fn register_diagnostics(builder: AgentBuilder, workspace_root: &Path) -> AgentBu
         |p| {
             code_intel::lang::lsp_spec_for_path(&p.to_string_lossy()).map(|spec| LspServerSpec {
                 command: spec.command.iter().map(|s| s.to_string()).collect(),
+                pull_diagnostics: spec.pull_diagnostics,
             })
         },
     );

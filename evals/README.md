@@ -31,6 +31,7 @@ rules.md        禁用模式规则表 + 数据源口径 + 评分三信号定义
 fixtures/cases/ 录制会话 fixture（评分器单测离线驱动，tests/evals_score.rs）
 runner.py       跑批器：PTY 真会话 harness（scripts/pty_smoke/harness.py）
 out/            <date>.json（三率 + 每任务 pass/calls/budget/violations）
+lsp-environment.md  8 语言 LSP 服务器安装表 + 版本 pin（E-e，Claw-SWE-Bench 配套）
 ```
 
 ## 评分三信号

@@ -2,11 +2,12 @@
 //! `phi_agent::Tool` shell -- the core (file collection, summary formatting, LSP client and routing) lives in `code-intel`.
 //!
 //! The fast inner loop of the coding cycle: it reads each language server's
-//! `publishDiagnostics` cache and reports errors as you write (design S8.4),
+//! diagnostics and reports errors as you write (design S8.4),
 //! emitting `file:line:col  code  message` summaries so the agent never has to
 //! read raw compiler output. Files route to their language's server
-//! (rust-analyzer / typescript-language-server / clangd); no server means fall
-//! back to a shell build command (`cargo check` and friends).
+//! (rust-analyzer, clangd, typescript-language-server, pylsp, jdtls, gopls,
+//! ruby-lsp, intelephense); no server means fall back to a shell build
+//! command (`cargo check` and friends).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -46,7 +47,7 @@ impl Tool for DiagnosticsTool {
     }
 
     fn description(&self) -> &'static str {
-        "Pull the current LSP diagnostics (errors/warnings) for the workspace as `file:line:col  code  message` lines, without recompiling. Files are routed to their language's server (rust-analyzer, typescript-language-server, clangd). Use after editing code for a fast error check; `execute_command` with a full build (`cargo check` or the project's build command) remains the authoritative check."
+        "Pull the current LSP diagnostics (errors/warnings) for the workspace as `file:line:col  code  message` lines, without recompiling. Files are routed to their language's server (rust-analyzer, clangd, typescript-language-server, pylsp, jdtls, gopls, ruby-lsp, intelephense). Use after editing code for a fast error check; `execute_command` with a full build (`cargo check` or the project's build command) remains the authoritative check."
     }
 
     fn schema(&self) -> Value {
@@ -65,7 +66,7 @@ impl Tool for DiagnosticsTool {
     fn metadata(&self) -> ToolMetadata {
         ToolMetadata {
             name: self.name().to_string(),
-            description: "Pull rust-analyzer diagnostics for the workspace.".to_string(),
+            description: "Pull LSP diagnostics for the workspace.".to_string(),
             origin: "phimint".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             requirements: vec![],
