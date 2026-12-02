@@ -388,3 +388,120 @@ async fn add_tool_relative_program_refused_before_prompt() {
     assert!(approval_rx.try_recv().is_err());
     assert!(!phimint::external::tools_path(dir.path()).exists());
 }
+
+// ── 6. Shape rejections: every malformed field is bounced, named, silent ────
+
+/// "Illegal entries never prompt" holds for the shape laws too: each malformed
+/// field is bounced as `ToolArgsInvalid` naming the field, and nothing reaches
+/// the confirm box, the registry, or tools.json. The table is the field→effect
+/// sweep over `AddTool::call`'s front door.
+#[tokio::test]
+async fn add_tool_malformed_fields_are_bounced_naming_the_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let (gate, _policy, mut approval_rx, _mode) = build_live_approval("auto", None);
+    let state = Arc::new(AsyncMutex::new(ExternalState::load(
+        dir.path(),
+        dir.path(),
+        gate,
+    )));
+    let registry = Arc::new(RwLock::new(ToolRegistry::default()));
+    let tool = AddTool::new(Arc::clone(&state), Arc::downgrade(&registry));
+    let program = abs_program();
+
+    let cases: Vec<(serde_json::Value, &str)> = vec![
+        (
+            serde_json::json!({"name": "  ", "description": "d", "run": [program]}),
+            "`name` and `description`",
+        ),
+        (
+            serde_json::json!({"name": "n", "description": "d", "run": "not-an-array"}),
+            "`run` must be an array",
+        ),
+        (
+            serde_json::json!({"name": "n", "description": "d", "run": [1]}),
+            "every `run` element",
+        ),
+        (
+            serde_json::json!({"name": "n", "description": "d", "run": []}),
+            "`run` must not be empty",
+        ),
+        (
+            serde_json::json!({"name": "NOT VALID", "description": "d", "run": [program]}),
+            "script tool name",
+        ),
+        (
+            serde_json::json!({"name": "n", "description": "d", "run": [program], "timeout_secs": "soon"}),
+            "`timeout_secs`",
+        ),
+        (
+            serde_json::json!({"name": "n", "description": "d", "run": [program], "env": "nope"}),
+            "`env` must be an object",
+        ),
+        (
+            serde_json::json!({"name": "n", "description": "d", "run": [program], "env": {"K": 1}}),
+            "env `K`",
+        ),
+        (
+            serde_json::json!({"name": "n", "description": "d", "run": [program], "parameters": "nope"}),
+            "`parameters` invalid",
+        ),
+    ];
+    for (args, want) in cases {
+        // A case that leaks past the front door reaches the confirm box and
+        // waits for a human — time it out and name that as the failure
+        // instead of hanging the suite.
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            tool.call(&args, &ToolContext::for_test()),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("{args} reached the mount path (confirm box)"));
+        let err = outcome.expect_err(&format!("{args} must bounce"));
+        match err {
+            AgentError::ToolArgsInvalid { name, raw } => {
+                assert_eq!(name, "add_tool", "{args}");
+                assert!(raw.contains(want), "{want} not named in: {raw}");
+            }
+            other => panic!("{args}: expected ToolArgsInvalid, got {other:?}"),
+        }
+    }
+    assert!(
+        approval_rx.try_recv().is_err(),
+        "malformed entries must never reach the confirm box"
+    );
+    assert!(!phimint::external::tools_path(dir.path()).exists());
+}
+
+/// The registry port is a [`Weak`] on purpose (the tool table holds the tool —
+/// a strong back-reference would be a cycle): a dead port answers with a named
+/// refusal, never a panic and never a silent mount.
+#[tokio::test]
+async fn add_tool_a_gone_registry_answers_with_a_named_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let (gate, _policy, mut approval_rx, _mode) = build_live_approval("auto", None);
+    let state = Arc::new(AsyncMutex::new(ExternalState::load(
+        dir.path(),
+        dir.path(),
+        gate,
+    )));
+    let registry = Arc::new(RwLock::new(ToolRegistry::default()));
+    let tool = AddTool::new(Arc::clone(&state), Arc::downgrade(&registry));
+    drop(registry); // the port is gone before the call
+
+    let args = serde_json::json!({
+        "name": "ghost",
+        "description": "the registry is gone",
+        "run": [abs_program()],
+    });
+    let err = tool
+        .call(&args, &ToolContext::for_test())
+        .await
+        .unwrap_err();
+    match err {
+        AgentError::ToolArgsInvalid { raw, .. } => {
+            assert!(raw.contains("registry is gone"), "got: {raw}");
+        }
+        other => panic!("expected a named refusal, got {other:?}"),
+    }
+    assert!(approval_rx.try_recv().is_err());
+}

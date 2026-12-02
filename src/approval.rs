@@ -922,6 +922,28 @@ mod verify_arm_tests {
             "reads still pass"
         );
     }
+
+    /// protects: the file-mutation prompt names the file it will touch — the
+    /// human approves the write by reading WHERE it lands, and both mutation
+    /// shapes carry the path. fails_when: edit_file falls into the bare
+    /// tool-name fallback, or either prompt loses the path.
+    /// no_claim: when the gate asks (the routing tests own that).
+    #[test]
+    fn the_write_prompt_names_the_file() {
+        assert_eq!(
+            describe_write("write_file", &json!({"path": "src/a.rs"})),
+            "Write file: src/a.rs"
+        );
+        assert_eq!(
+            describe_write("edit_file", &json!({"path": "src/b.rs"})),
+            "Edit file: src/b.rs"
+        );
+        assert_eq!(
+            describe_write("some_mutation", &json!({})),
+            "some_mutation",
+            "a mutation shape with no path still names itself"
+        );
+    }
 }
 
 #[cfg(test)]

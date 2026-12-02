@@ -401,6 +401,47 @@ mod tests {
         assert!(matches!(err, UpdateError::ChecksumMismatch { .. }));
     }
 
+    /// protects: two mirrors whose digests disagree are refused BEFORE any
+    /// download — the archives are not the same artifact, and installing
+    /// either would be a guess. The dead URLs are the tripwire: a transport
+    /// error would mean the disagreement was checked after the download (or
+    /// never). The agreeing pair is the other boundary: the gate must not
+    /// over-refuse and fall through to the download.
+    /// fails_when: a digest disagreement reaches the wire first, or equal
+    /// digests are refused.
+    /// no_claim: which mirror wins (the manifest's).
+    #[tokio::test]
+    async fn disagreeing_mirror_digests_are_refused_before_the_download() {
+        let client = reqwest::Client::new();
+        let refused = download_and_replace(
+            &client,
+            "http://127.0.0.1:1/primary",
+            Some("aaaaaaaa"),
+            Some("sig"),
+            Some(("http://127.0.0.1:1/fallback", "bbbbbbbb")),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(refused, UpdateError::ChecksumMismatch { .. }),
+            "the refusal must be the digest disagreement, not a network error: {refused:?}"
+        );
+
+        let agreed = download_and_replace(
+            &client,
+            "http://127.0.0.1:1/primary",
+            Some("aaaaaaaa"),
+            Some("sig"),
+            Some(("http://127.0.0.1:1/fallback", "aaaaaaaa")),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            !matches!(agreed, UpdateError::ChecksumMismatch { .. }),
+            "equal digests must pass the gate and reach the download: {agreed:?}"
+        );
+    }
+
     #[test]
     fn extract_flat_archive() {
         let tgz = make_tgz(&[("phimint", b"binary-v2")]);

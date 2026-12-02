@@ -273,6 +273,164 @@ mod tests {
         );
     }
 
+    // ── breakpoint fixtures through the product face ─────────────────────
+    //
+    // The engine's fixtures own the FailureClass matrix (llm-unified
+    // `tests/doctor_wire.rs`); these own the product face: whatever the
+    // engine classifies, `phimint doctor` must NAME the breakpoint in the
+    // rendered report and turn a failed ring into the verdict a CI gates on
+    // (B-llm-provider.md §3.1: 断 key / 断网 / 错 base_url / 429 各一
+    // fixture，分别报对断点). They run through `run_cli` — the face
+    // main.rs maps onto the exit code — against real local endpoints.
+
+    /// protects: the 断网 fixture — a refused connection names its
+    /// breakpoint ("connection refused/unreachable") and fails the verdict.
+    /// fails_when: the break travels to the user unnamed, or a dead
+    /// endpoint passes the gate.
+    /// no_claim: the engine's transport classification (its own fixtures).
+    #[tokio::test]
+    async fn a_refused_endpoint_names_the_connect_breakpoint() {
+        let dead = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = dead.local_addr().expect("addr");
+        drop(dead); // nobody is listening: connection refused
+        let config = config_file(&format!(
+            r#"{{ "base_url": "http://{addr}/v1", "api_key": "sk-test", "main": "m" }}"#
+        ));
+        let (report, ok) = run_cli(
+            Some(config.path().to_str().expect("utf-8")),
+            None,
+            &main_probe(),
+        )
+        .await;
+        let text = report.render();
+        assert!(!ok, "a refused endpoint must fail the verdict: {text}");
+        assert!(
+            text.contains("breakpoint: connection refused/unreachable"),
+            "{text}"
+        );
+        let catalog = ring(&report, "catalog");
+        assert_eq!(catalog.status, RingStatus::Fail, "{}", catalog.detail);
+        assert_eq!(catalog.breakpoint, Some(FailureClass::Connect));
+    }
+
+    /// protects: the 429 quota fixture — a rate-limited response names its
+    /// breakpoint ("429 rate limited / quota") and fails the verdict.
+    /// fails_when: the quota break loses its name, or 429 passes the gate.
+    /// no_claim: the engine's status-code matrix (its own fixtures).
+    #[tokio::test]
+    async fn a_quota_429_names_the_rate_limit_breakpoint() {
+        let addr = responding_endpoint(429, "Rate limit exceeded");
+        let config = config_file(&format!(
+            r#"{{ "base_url": "http://{addr}/v1", "api_key": "sk-test", "main": "m" }}"#
+        ));
+        let (report, ok) = run_cli(
+            Some(config.path().to_str().expect("utf-8")),
+            None,
+            &main_probe(),
+        )
+        .await;
+        let text = report.render();
+        assert!(!ok, "429 must fail the verdict: {text}");
+        assert!(
+            text.contains("breakpoint: 429 rate limited / quota"),
+            "the quota/rate-limit break must be named: {text}"
+        );
+        let catalog = ring(&report, "catalog");
+        assert_eq!(catalog.status, RingStatus::Fail, "{}", catalog.detail);
+        assert_eq!(catalog.breakpoint, Some(FailureClass::RateLimited));
+    }
+
+    /// protects: the offline stage spends zero network traffic — its checks
+    /// are pure, and when they fail the wire is never touched (the catalog
+    /// ring is skipped, naming why). Zero accepts on a real listening socket
+    /// is the assertion (B-llm-provider.md §3.1: offline 零网络流量).
+    /// fails_when: a broken config still probes the network, or the skip
+    /// loses its reason.
+    /// no_claim: `ProbeLevel::Offline` depth itself (the engine's
+    /// offline-level fixture owns that).
+    #[tokio::test]
+    async fn the_offline_stage_spends_no_network_traffic() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let addr = listener.local_addr().expect("addr");
+        // The offline ring must fail — the key is an unresolved env
+        // reference — and that failure must reach no wire at all.
+        let tuple: EndpointTuple = (
+            "gpt-5.4-mini".to_string(),
+            format!("http://{addr}/v1"),
+            "${ENV:PHIMINT_TEST_NO_SUCH_KEY}".to_string(),
+            "openai".to_string(),
+        );
+        let report = diagnose(&tuple, &main_probe()).await;
+        let offline = ring(&report, "offline");
+        assert_eq!(offline.status, RingStatus::Fail, "{}", offline.detail);
+        assert!(
+            offline.detail.contains("${ENV:PHIMINT_TEST_NO_SUCH_KEY}"),
+            "the offline ring must name the dead reference: {}",
+            offline.detail
+        );
+        let catalog = ring(&report, "catalog");
+        assert_eq!(
+            catalog.status,
+            RingStatus::Skipped,
+            "a disproved premise skips the wire: {}",
+            catalog.detail
+        );
+        match listener.accept() {
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+            other => panic!("the offline stage opened a connection: {other:?}"),
+        }
+    }
+
+    fn main_probe() -> Probe {
+        Probe {
+            tier: "main".to_string(),
+            full: false,
+            tool_call: false,
+        }
+    }
+
+    fn ring<'a>(report: &'a DoctorReport, name: &str) -> &'a RingReport {
+        report
+            .rings
+            .iter()
+            .find(|r| r.name == name)
+            .unwrap_or_else(|| panic!("no {name} ring in {:?}", report.rings))
+    }
+
+    /// A throwaway config file for `run_cli` — the endpoint is the only
+    /// thing that varies between fixtures.
+    fn config_file(json: &str) -> tempfile::NamedTempFile {
+        let mut file = tempfile::NamedTempFile::new().expect("temp config");
+        std::io::Write::write_all(&mut file, json.as_bytes()).expect("write config");
+        file
+    }
+
+    /// A provider stand-in that answers every request with `status` and
+    /// `body` — the fixtures need a wire response, not a mock framework.
+    fn responding_endpoint(status: u16, body: &str) -> std::net::SocketAddr {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let body = body.to_string();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut request = [0u8; 8192];
+                let _ = std::io::Read::read(&mut stream, &mut request);
+                let response = format!(
+                    "HTTP/1.1 {status} Status\r\n\
+                     content-type: text/plain\r\n\
+                     content-length: {}\r\n\
+                     connection: close\r\n\r\n\
+                     {body}",
+                    body.len()
+                );
+                let _ = std::io::Write::write_all(&mut stream, response.as_bytes());
+            }
+        });
+        addr
+    }
+
     fn test_config() -> ModelConfig {
         serde_json::from_str(
             r#"{ "base_url": "http://127.0.0.1:1", "api_key": "sk-test", "main": "m" }"#,
