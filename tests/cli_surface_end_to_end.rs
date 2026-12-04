@@ -42,9 +42,18 @@ impl Sandbox {
         self.home.path()
     }
 
+    /// The config path, built the way the product builds it (two joins, not
+    /// `join(".phimint/config.json")`). A single join with a slash inside
+    /// keeps the forward slash on Windows, so the displayed path differs
+    /// from the one the binary prints (all backslashes) and a `contains`
+    /// assertion against it fails on that one character.
+    fn config(&self) -> std::path::PathBuf {
+        self.home().join(".phimint").join("config.json")
+    }
+
     /// Write `config.json` into the sandbox's `.phimint` directory.
     fn write_config(&self, body: &str) {
-        std::fs::write(self.home().join(".phimint/config.json"), body).expect("write config");
+        std::fs::write(self.config(), body).expect("write config");
     }
 
     /// Run the binary with the sandbox's `HOME` and workspace.
@@ -99,7 +108,7 @@ fn init_writes_the_config_where_the_loader_reads_it() {
     let out = sandbox.run(&["init"]);
 
     assert_eq!(code_of(&out), 0, "init must succeed: {}", stderr_of(&out));
-    let config = sandbox.home().join(".phimint/config.json");
+    let config = sandbox.config();
     assert!(
         config.exists(),
         "init must write the config into the base dir the loader reads"
@@ -119,7 +128,7 @@ fn init_writes_the_config_where_the_loader_reads_it() {
 #[test]
 fn init_with_if_missing_leaves_an_existing_config_alone() {
     let sandbox = Sandbox::new();
-    let config = sandbox.home().join(".phimint/config.json");
+    let config = sandbox.config();
     std::fs::write(&config, r#"{"api_key":"sk-mine","main":"my-model"}"#).expect("write config");
 
     let out = sandbox.run(&["init", "--if-missing"]);
@@ -230,7 +239,7 @@ fn config_set_reads_the_api_key_from_stdin_when_the_value_is_a_dash() {
     let out = child.wait_with_output().expect("wait");
 
     assert_eq!(code_of(&out), 0, "{}", stderr_of(&out));
-    let config = sandbox.home().join(".phimint/config.json");
+    let config = sandbox.config();
     let body = std::fs::read_to_string(&config).expect("read config");
     assert!(
         body.contains("sk-from-stdin"),
