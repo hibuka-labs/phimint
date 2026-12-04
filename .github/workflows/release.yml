@@ -139,13 +139,16 @@ jobs:
 
       # The signing tool. minisign is a single static binary; the release
       # key lives in a repository secret and never in the repository.
+      # The download is the release tarball — the `minisign-linux/x86_64/…`
+      # path is what lives INSIDE it, not an asset of its own.
       - name: Install minisign
         run: |
           set -euo pipefail
-          curl -fsSL -o minisign \
-            "https://github.com/jedisct1/minisign/releases/download/1.0.1/minisign-linux/x86_64/minisign"
-          chmod +x minisign
-          sudo mv minisign /usr/local/bin/minisign
+          curl -fsSL -o minisign.tar.gz \
+            "https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz"
+          tar -xzf minisign.tar.gz minisign-linux/x86_64/minisign
+          chmod +x minisign-linux/x86_64/minisign
+          sudo mv minisign-linux/x86_64/minisign /usr/local/bin/minisign
           minisign -v
 
       - name: Generate manifests + checksums
