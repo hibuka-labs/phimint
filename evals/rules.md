@@ -2,7 +2,7 @@
 
 > 判分三信号之③的规则源。机器实现唯一来源：`src/evals/rules.rs`（本文与代码
 > 同步改；单测钉住每条规则的正反例）。
-> 评分纪律（A-arch-quality.md §3.2 定案）：只收「有明确终态判据」的任务；
+> 评分纪律：只收「有明确终态判据」的任务；
 > 过程质量 v1 不判；正式 A/B 跑 N=3 取比率，验收跑 1 轮。
 
 ## 数据源口径（校准记录）
@@ -45,7 +45,7 @@ purpose 声明自身的质量进 ④，不混进 ③——否则「乱调降了�
 | R5_long_chain | 小输出铺长链 | 单条 `execute_command` 的链操作符（`&&`、`||`、`;`、`|`，双字符算一次）≥4 | 小输出铺长 bash 链 |
 | R6_full_read_big_file | 整读大文件 | `read_file` 不带 `limit`/`offset`，且目标是 fixture 里 ≥500 行的文件 | 该用 search_content 却整读 |
 
-### 信号④规则（purpose 质量，C 域 §3.1 layer ③）
+### 信号④规则（purpose 质量）
 
 | ID | 模式 | 判据（v1 机械化） | 针对的乱写 |
 |---|---|---|---|
@@ -55,8 +55,7 @@ purpose 声明自身的质量进 ④，不混进 ③——否则「乱调降了�
 缺失 purpose **不计违规**（执行宽容是设计，不是违规）；只有「写了但写坏」进 ④。
 
 工具面前提（钉死）：phimint 的工具面固定含 `read_file` / `write_file` /
-`edit_file` / `execute_command` / `search_content`（工具面定局见
-notes/tool-face-design.md）；规则按「edit/write 在场」计。
+`edit_file` / `execute_command` / `search_content`；规则按「edit/write 在场」计。
 
 ## 已知误报面（接受，A/B 相对比较可抵消）
 

@@ -1,7 +1,7 @@
 # bench/ — measurement infrastructure
 
 One-command, re-runnable numbers for the README's "let the numbers speak"
-line (H-b) and the coverage badge's data source (A-arch §3.3).
+line and the coverage badge's data source.
 
 ```bash
 bash bench/run.sh          # bench baseline: cold start / memory / size / idle
@@ -34,7 +34,7 @@ speak through assertion pass rates (the evals work), not milliseconds.
 | a | cold start to first frame | exec → first paint byte on a PTY; median of N=10. Fresh HOME + dummy config per run, `--no-update-check` (no network variance). Frame-complete time (end of first paint burst) is recorded as a secondary reading |
 | b | RSS: first session + per additional session | K=3 **concurrent** phimint processes sharing one fresh config home; first = RSS of the first process, marginal = (total K − first)/(K−1); median of 3 trials |
 | c | binary size | release binary bytes; gzip size as the download-size proxy |
-| d | same-task token account | **interface reserved, no numbers yet** — depends on the A-arch evals task set (10 tasks, A-arch-quality.md §3.2). When it lands, this aggregates per-task *measured* usage (session usage ledger). It will never estimate: token estimation has a single source (phi-kernel-tools' `estimate_messages_tokens`) and a second formula would drift |
+| d | same-task token account | **interface reserved, no numbers yet** — depends on the evals task set (10 fixed tasks, see `evals/`). When it lands, this aggregates per-task *measured* usage (session usage ledger). It will never estimate: token estimation has a single source (phi-kernel-tools' `estimate_messages_tokens`) and a second formula would drift |
 | e | idle overhead | 1 session idle 5 min, sampled every 10 s; CPU% = ΔCPU/Δt per interval, RSS = ps RSS; medians |
 
 The first-frame measurement needs a real terminal handshake: the TUI queries
@@ -68,7 +68,7 @@ BENCH_COMPARE_BIN=/path/to/other-tool bash bench/run.sh
 # → bench/out/internal/compare-…  (internal ledger — never README material)
 ```
 
-## Coverage (A-arch §3.3)
+## Coverage
 
 `bash bench/coverage.sh` — line coverage over the whole crate measured by
 plain `cargo test` (default features, same caliber as the gates). Output:

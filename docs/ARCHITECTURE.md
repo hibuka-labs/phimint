@@ -44,17 +44,17 @@ phimint 的架构原则是 **「phimint 只做产品壳」**。重活全部下�
 
 | crate | 版本 | 职责 | phimint 侧对应 |
 |---|---|---|---|
-| phi-agent | 0.25.0 | agent 运行时：编排、会话、流式、工具门面、skill/memory/multi-agent/plugin-wasm | `src/agent/`（装配层） |
-| phi-agent-tui | 0.6.0 | 产品壳框架：app/render/handlers/run 与 ShellSpec 接线词汇 | `src/main.rs` 接线 |
-| phi-tui | 0.5.0 | 聊天式 TUI 组件：行/转录/流式/markdown/补全 | `src/shell/`（消息与输入） |
-| phi-kernel-tools | 0.17.0 | 内核工具：文件、shell、上下文轮转（notes/history/handoff） | `src/shell/context_rotation.rs` |
-| code-intel | 0.1.3 | 语言智能：LSP 管理、语言判定、repo map、ripgrep、diagnostics | `src/tools/`（Tool 壳） |
-| agent-base | 0.16.1 | 运行时内核契约（guard 判定类型等） | `src/model/lite_pin.rs` |
-| agent-works | — | 多 agent 工具箱（子代任务、fan-in 路由） | `src/agent/subagents.rs` |
-| phi-canvas | 0.1.2 | 设计画布：本地 HTTP 服务、画布工具、点击事件 | `src/shell/canvas_host.rs` |
-| phi-tools | 0.11.0 | 浏览器自动化（22 个 CDP 工具） | `src/tools/browser.rs` |
-| phi-ns / phi-ns-desktop | 0.1.0 | 能力包命名空间（sidecar 传输、desk.* 设备能力） | `src/desk/` |
-| llm-trait / llm-unified | 0.3.0 | 模型接入：provider 抽象、端点预设目录 | `src/model/` |
+| phi-agent | 0.26.0 | agent 运行时：编排、会话、流式、工具门面、skill/memory/multi-agent/plugin-wasm | `src/agent/`（装配层） |
+| phi-agent-tui | 0.7.0 | 产品壳框架：app/render/handlers/run 与 ShellSpec 接线词汇 | `src/main.rs` 接线 |
+| phi-tui | 0.6.0 | 聊天式 TUI 组件：行/转录/流式/markdown/补全 | `src/shell/`（消息与输入） |
+| phi-kernel-tools | 0.17.1 | 内核工具：文件、shell、上下文轮转（notes/history/handoff） | `src/shell/context_rotation.rs` |
+| code-intel | 0.2.0 | 语言智能：LSP 管理、语言判定、repo map、ripgrep、diagnostics | `src/tools/`（Tool 壳） |
+| agent-base | 0.16.2 | 运行时内核契约（guard 判定类型等） | `src/model/lite_pin.rs` |
+| agent-works | 0.17.1 | 多 agent 工具箱（子代任务、fan-in 路由） | `src/agent/subagents.rs` |
+| phi-canvas | 0.1.3 | 设计画布：本地 HTTP 服务、画布工具、点击事件 | `src/shell/canvas_host.rs` |
+| phi-tools | 0.11.1 | 浏览器自动化（22 个 CDP 工具） | `src/tools/browser.rs` |
+| phi-ns / phi-ns-desktop | 0.1.1 | 能力包命名空间（sidecar 传输、desk.* 设备能力） | `src/desk/` |
+| llm-trait / llm-unified | 0.3.0 / 0.3.2 | 模型接入：provider 抽象、端点预设目录、失败分类 | `src/model/` |
 | phi-telemetry | 0.10.0 | 会话指标（session_metrics.json） | 可观测接线 |
 | log-core | 0.1.5 | tracing 落盘（session.log 的 LogCoreLayer） | 可观测接线 |
 

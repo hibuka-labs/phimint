@@ -1,6 +1,6 @@
 # Claw-SWE-Bench LSP 环境清单（E-e）
 
-> E 域配套交付（`notes/competitor-improve/E-lsp.md` §2 E-e）。8 语言 LSP 服务器
+> 配套交付：8 语言 LSP 服务器
 > 安装表 + 版本 pin。**验收口径**：装齐后在 `code-intel` 仓跑
 > `cargo test --test lsp_live_fixtures`，8 门全绿（含 5 新门）即环境合格——
 > 测试对缺失服务器是显式 SKIP，跳过 ≠ 绿，逐门看输出。
