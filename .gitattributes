@@ -4,3 +4,12 @@
 # core past the skill tool's 16 000-character budget and cost the model its
 # tail. The file is a skill body, not a shell script: LF for it, and only it.
 src/assets/design-canvas/SKILL.md text eol=lf
+
+# The eval fixtures are compared BYTE-identical (checks.rs
+# `FileEqualsExpected` / `TreeUnchanged`), and the workspace side is written
+# with the platform's own tools (`\n` as-is). A CRLF checkout rewrites the
+# fixture bytes — one `\r` per line — so the comparison fails before the
+# scorer ever sees the run, on Windows only. The fixtures are not
+# Windows-native (no .bat/.ps1 anywhere in the tree), so LF everywhere is
+# both safe and the only spelling that keeps "byte-identical" honest.
+evals/** text eol=lf
