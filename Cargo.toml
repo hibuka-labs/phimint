@@ -1,6 +1,6 @@
 [package]
 name = "phimint"
-version = "0.15.0"
+version = "0.16.0"
 edition = "2024"
 description = "phimint — a terminal AI coding agent built on phi-agent. Not just good at chat: it reads the code, changes it, compiles and tests until the job is done."
 license = "MIT OR Apache-2.0"
@@ -142,25 +142,3 @@ phi-cap = { version = "0.1.0" }
 # the boot path is to run it on a terminal.
 portable-pty = "0.9"
 
-# LOCAL DEV ONLY — DO NOT COMMIT
-[patch.crates-io]
-phi-agent = { path = "../phi-agent" }
-phi-agent-tui = { path = "../phi-agent-tui" }
-phi-kernel-tools = { path = "../phi-kernel-tools" }
-phi-tools = { path = "../phi-tools" }
-phi-tui = { path = "../phi-tui" }
-phi-telemetry = { path = "../phi-telemetry" }
-phi-canvas = { path = "../phi-canvas" }
-phi-cap = { path = "../phi-cap" }
-phi-ns = { path = "../phi-ns" }
-phi-ns-browser = { path = "../phi-ns-browser" }
-phi-ns-desktop = { path = "../phi-ns-desktop" }
-phi-ns-mobile = { path = "../phi-ns-mobile" }
-code-intel = { path = "../code-intel" }
-codexec = { path = "../codexec" }
-agent-base = { path = "../agent-base" }
-agent-works = { path = "../agent-works" }
-log-core = { path = "../log-core" }
-llm-trait = { path = "../llm-providers/llm-trait" }
-llm-unified = { path = "../llm-providers" }
-agent-types = { path = "../agent-base/crates/agent-types" }
