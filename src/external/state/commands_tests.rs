@@ -225,15 +225,13 @@ async fn the_tool_panel_lists_the_mounted_tools() {
     };
 
     // Mount a script tool into the host's registry, the way the startup
-    // merge does.
+    // merge does. The program is a real absolute path on every platform —
+    // a hardcoded `/bin/sh` is not absolute on Windows, and the script path
+    // law rejects it there (`RelativeProgram`).
     let mut def = ScriptToolEntry::new(
         "panel-probe",
         "a tool the panel must show",
-        vec![
-            "/bin/sh".to_string(),
-            "-c".to_string(),
-            "exit 0".to_string(),
-        ],
+        vec![crate::testutil::abs_program()],
     )
     .expect("entry");
     def.description = "a tool the panel must show".to_string();
