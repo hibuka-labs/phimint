@@ -293,6 +293,11 @@ Approval modes: `auto` (everything allowed) · `ask` (confirm each write) ·
 Common commands: `phimint update` · `phimint uninstall` · `phimint init` ·
 `phimint config show` · `phimint --resume`.
 
+`phimint doctor` diagnoses the configured endpoint without starting the TUI:
+three progressive rings (offline → catalog → a chat probe behind `--full`),
+each naming its breakpoint when it fails (DNS / TLS / 401 / 404 / 429 quota /
+timeout). It exits non-zero when a ring fails, so it works as a CI gate.
+
 Shell completions (bash / zsh / fish / elvish / powershell) come from the same
 command tree the binary parses, so they never drift from the real CLI:
 

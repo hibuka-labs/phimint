@@ -31,33 +31,33 @@ code-exec = ["phi-agent/code-exec", "dep:phi-ns", "dep:phi-ns-desktop"]
 # everything else the product needs (llm_trait, create_provider, guard,
 # max_turns_nudge, registry snapshots, fan-in router) — no direct deps on
 # agent-base / agent-works / phi-kernel-tools / llm-unified.
-phi-agent = { version = "0.25.0", features = ["shell", "multi-agent", "skill", "memory", "plugin-wasm"] }
+phi-agent = { version = "0.26.0", features = ["shell", "multi-agent", "skill", "memory", "plugin-wasm"] }
 # Context rotation tools (notes, history, handoff) — the I/O layer.
-phi-kernel-tools = { version = "0.17.0", features = ["context", "shell"] }
+phi-kernel-tools = { version = "0.17.1", features = ["context", "shell"] }
 # The runtime kernel's guard contract types (`ReactLoopGuard`, `GuardCtx`,
 # `GuardDecision`, the engine's notice/provider handles) — named directly by
 # `src/model/lite_pin.rs` to pin the judge to its tier without a framework
 # change. Same minor as the phi family's agent-works/phi-kernel-tools.
-agent-base = { version = "0.16.1" }
+agent-base = { version = "0.16.2" }
 # The endpoint preset catalog (`llm_unified::endpoint_presets`) — the
 # "name → endpoint" half-table the `/model` picker renders. Named directly
 # (same documented-exception posture as agent-base above): the catalog is
 # pure data the facade does not re-export yet, and the picker needs it
 # without a framework release. Same minor as phi-agent's llm-unified.
-llm-unified = { version = "0.3.0" }
+llm-unified = { version = "0.3.2" }
 # Chat-style TUI components (lines/transcript/stream/markdown/completion/…),
 # extracted from src/ui/ — the product keeps only the shell (app/render/handlers).
-phi-tui = { version = "0.5.0" }
+phi-tui = { version = "0.6.0" }
 # The product shell (app/render/handlers/run + the ShellSpec/ShellHandles
 # wire-up vocabulary). `version` is mandatory for publishing (a bare path dep
 # is rejected by `cargo publish`); `path` keeps local development resolving to
 # the sibling checkout. The release script strips `path` and resolves the
 # crate from crates.io.
-phi-agent-tui = { version = "0.6.0" }
+phi-agent-tui = { version = "0.7.0" }
 # Language intelligence (lsp/lang/repomap/ripgrep/diagnostics cores), extracted
 # from src/lsp.rs + src/lang.rs + src/tools cores — the product keeps the Tool
 # shells. Features declared explicitly per the distillation plan.
-code-intel = { version = "0.1.3", default-features = false, features = ["lsp", "repomap"] }
+code-intel = { version = "0.2.0", default-features = false, features = ["lsp", "repomap"] }
 # Design canvas (visual design companion): process-local HTTP server, canvas
 # tools, click events. The product keeps the click mailbox / message synthesis
 # (M2) and the consent gate; this crate owns server + token + screens.
@@ -141,3 +141,26 @@ phi-cap = { version = "0.1.0" }
 # with stdout redirected ("Device not configured"), so the only way to drive
 # the boot path is to run it on a terminal.
 portable-pty = "0.9"
+
+# LOCAL DEV ONLY — DO NOT COMMIT
+[patch.crates-io]
+phi-agent = { path = "../phi-agent" }
+phi-agent-tui = { path = "../phi-agent-tui" }
+phi-kernel-tools = { path = "../phi-kernel-tools" }
+phi-tools = { path = "../phi-tools" }
+phi-tui = { path = "../phi-tui" }
+phi-telemetry = { path = "../phi-telemetry" }
+phi-canvas = { path = "../phi-canvas" }
+phi-cap = { path = "../phi-cap" }
+phi-ns = { path = "../phi-ns" }
+phi-ns-browser = { path = "../phi-ns-browser" }
+phi-ns-desktop = { path = "../phi-ns-desktop" }
+phi-ns-mobile = { path = "../phi-ns-mobile" }
+code-intel = { path = "../code-intel" }
+codexec = { path = "../codexec" }
+agent-base = { path = "../agent-base" }
+agent-works = { path = "../agent-works" }
+log-core = { path = "../log-core" }
+llm-trait = { path = "../llm-providers/llm-trait" }
+llm-unified = { path = "../llm-providers" }
+agent-types = { path = "../agent-base/crates/agent-types" }

@@ -7,6 +7,122 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-04
+
+### Added
+
+- **`phimint doctor` — a verdict a CI can gate.** The provider-doctor's three
+  progressive probe rings (offline / catalog / paid) run against the
+  configured endpoint from the command face, and the command exits non-zero
+  when any ring fails. `/doctor [full] [tool]` does the same in the TUI
+  against the store's current state. A missing `${ENV:}` key reads as an
+  empty key naming the reference, not as a mystery.
+
+- **A model fallback chain, accounted per session.** A top-level `fallback`
+  slot table names the models to try when one breaks. The lane that broke
+  picks the chain — a sub-agent's model override walks ITS tier's slot — so
+  a degrade is explicit configuration and never a silent landing on a weaker
+  model. The trigger is narrow: 429, 5xx, timeout or an unreachable hop
+  (the established "rate limit exceeded" wording counts as a true 429); a 4xx
+  request error never does. Each entry is tried once, and exhaustion names
+  every model that was tried. Degrade hops land in a process-global ledger
+  (`SessionMetrics.custom.fallback`), so a session can account for them.
+
+- **The ruler: purpose declarations, output withholding, and the scorer that
+  measures them.** A tool call can now declare WHY it happens — one short
+  phrase — and a tool that returns a very large output can be withheld and
+  then released by repeating the identical call. The scorer measures both:
+  the purpose's quality (too long, or pasted code) and the withholding's
+  effect, so the claims are numbers rather than assertions.
+
+- **A per-kind whitelist for the child's tools.** The child kit used to be an
+  exclusion table — everything write-shaped was barred and a write exemption
+  gave it back — so a spawn kind had no say in what it could hold. The face
+  is now positive: each spawn kind names the tools it may hold, the
+  research kinds are hard read-only, and only the executing kinds get the
+  mutating set. Both tables derive from one business roster, so a manifest
+  can neither name a phantom tool nor miss a resident one.
+
+- **Endpoint presets in the `/model` picker.** The shelf grows the preset
+  rows (`preset:{id}` answer keys that cannot collide with model names), with
+  the stable rows first and the experimental pair pinned last and marked.
+  Adding a provider stays one data row. An `api_key` `${ENV:VAR}` reference
+  travels verbatim through the preset and resolves only at provider build,
+  so saving a preset writes the reference and never the resolved secret.
+
+- **Copying works without a clipboard daemon.** A headless box or an SSH
+  session has no local clipboard, so `Ctrl+Y` used to die with "clipboard
+  unavailable" even though the terminal in front of you can hold the text.
+  The shell now falls back to the terminal's own clipboard (OSC 52);
+  `ui.osc52` is the knob (`auto` by default: the local clipboard first, OSC
+  52 only when there is none).
+
+- **`phimint completion <shell>`.** The shell's own completion for the CLI it
+  parses, rendered from the same command tree the binary reads — so the
+  completion cannot drift from the CLI.
+
+- **The release signature is verified before the binary is replaced,** and a
+  release without the signing key STOPS rather than shipping. The release key
+  is a real key now, and the script's flags were wrong before.
+
+- **A regression ratchet.** Three gates that fail when quality moves
+  backwards: a test-count baseline (red on a lost test or a lowered
+  baseline), a canary self-check (injects a must-not-compile file and
+  asserts the diagnostic names it — a red caused by something else is not
+  proof of life), and a family-layer check (a reverse dependency edge in the
+  family is red).
+
+- **A one-shot benchmark baseline.** One command measures cold start,
+  memory, binary size and idle cost, takes medians over N runs, and
+  footnotes the host CPU/RAM/OS, the date, the per-metric N and the binary
+  sha — so any published number traces back to the run that made it.
+
+### Changed
+
+- **The coverage job reports; it never gates.** The old job uploaded to a
+  third-party service and failed the build below a floor — a floor produces
+  padding tests. Coverage now reports to a self-reported badge endpoint, and
+  the boot path got its own end-to-end suite (line coverage 85.19% →
+  90.22%), because the boot's dispatch was unreachable from the library's
+  unit tests.
+
+- **The tool display has exception lists, and `--verbose` shows everything.**
+  A hidden call hides its result too — the screen keeps the conclusion layer
+  and the evidence layer lives one `/audit` away — and the lists are one
+  config file. `-v` ignores the lists for the run: every tool call and
+  result row draws.
+
+- **A missing config key names the command that sets it.** The boot error
+  carries the exact `export NAME=…` (unix) or `setx NAME …` (windows) to
+  run, spelled by one function that the boot error and the preset setup note
+  both quote — so the two surfaces cannot drift into different hand-typed
+  variants. An unknown top-level key is named too, with the typo called out,
+  instead of vanishing into the defaults.
+
+- **The sub-agent brief names the workspace-root authority and the wake
+  contract.** A brief writes workspace paths relative to the workspace root
+  (the root is injected into every child as fact and is the only path
+  authority), and a child whose report is expected ends its turn rather than
+  polling `list_agents` to wait.
+
+- **A bare 继续 resolves to the goal, not the ledger's tail.** A finished
+  smoke task once grew a five-repo commit chain nobody asked for: the
+  activity ledger had no goal anchor, so a content-free "继续" resolved by
+  salience onto the ledger's tail, and the base prompt carried a
+  reassurance that overrode it. The prompt now anchors on the goal, and a
+  content-free continuation is not a licence to keep going.
+
+### Fixed
+
+- **The approval ladder cannot be reordered by hand.** A source-scan guard
+  over the product forbids hand-written ordering of the approval mode —
+  manual `Ord` impls, comparison helpers, discriminant ordering — so
+  "stricter" always means the same thing. The guard was verified against a
+  seeded violation.
+
+- **The PTY gate asserts what the product does, not what it did.** The boot
+  path's own end-to-end suite drives the real binary.
+
 ## [0.15.0] - 2026-11-27
 
 ### Added

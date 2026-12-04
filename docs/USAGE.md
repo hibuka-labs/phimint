@@ -39,6 +39,17 @@ Commands:
                      real CLI. Install it with your shell's own mechanism —
                      `source <(phimint completion zsh)`.
 
+  doctor             diagnose the configured model endpoint without starting the
+                     TUI. Three progressive rings — offline (the config shape
+                     and the model/protocol agreement, free), catalog
+                     (`GET /models`), and behind --full a small chat probe
+                     plus a tool-call smoke. Each ring names its breakpoint
+                     when it fails (DNS / TLS / 401 / 404 / 429 quota /
+                     timeout), so a dead provider stops being a guessing game.
+                     Exits non-zero when any ring fails, so it works as a CI
+                     gate. `--tier <main|lite|advanced>` picks which tier's
+                     endpoint to diagnose (default: main).
+
   -w, --workspace <PATH>       workspace directory (default: current directory)
       --model <NAME>           main model for this run only (overrides the
                               config.json `model` pointer and `main`; never
@@ -130,6 +141,19 @@ phimint is a consumer of the [`phi-agent`](https://docs.phiagent.dev/) framework
 - **Task panel** — the shell's `task_panel.rs` books sub-agent lifecycle (appears on spawn, flips on done, recycled 3s after completion, deferred while the root is busy or you're looking at the panel). Each sub-agent streams into its own buffer so interleaved output never cuts lines.
 - **LSP** — `code-intel` lazily starts one server per language, syncs `didOpen`/`didChange`/`didSave` with cached `publishDiagnostics`, pulled by the `diagnostics` tool. The registry picks the server; code-intel knows nothing about phimint.
 - **Guards** (framework-provided, product-tuned) — reasoning-only spin: two empty turns in a row injects an "act now" nudge and disables thinking; the end-of-turn judge fails open; `MaxTurnsNudgeMiddleware` forces a final answer in the last 3 turns of a 256-turn budget.
+- **Model fallback chain** — a top-level `fallback` block names the models to try when one breaks, per tier:
+
+  ```json
+  {
+    "fallback": {
+      "main": ["deepseek-chat", "qwen-plus"],
+      "lite": ["deepseek-chat"]
+    }
+  }
+  ```
+
+  The lane that broke picks the chain — a sub-agent's model override walks ITS tier's slot — so a degrade is explicit configuration, never a silent landing on a weaker model. The trigger is narrow: 429, 5xx, timeout or an unreachable hop (the established "rate limit exceeded" wording counts as a true 429); a 4xx request error never does. Each entry is tried once, and exhaustion names every model that was tried. The hops land in the session metrics (`custom.fallback`), so a session can account for them.
+- **A per-kind child tool face** — the spawn kind names the tools it may hold (`read_only` / `researcher` / `reviewer` are hard read-only; `write` / `coder` / `tester` get the mutating set). The always-excluded table and the per-kind manifest derive from one business roster, so a manifest can neither name a phantom tool nor miss a resident one.
 
 ## Sessions & observability
 
