@@ -54,9 +54,8 @@ pub fn preset_candidates() -> Vec<Candidate> {
 /// The setup note a preset pick appends to the confirm line — composed from
 /// the row data (no per-provider copy, so the catalog stays one-row
 /// extensible): the row's name with its experimental marking, the api-key
-/// line ([`key_line`] — the reference, and the command to set it when it is
-/// missing), and any `{slot}` the base_url still carries. `None` for
-/// non-preset answers.
+/// line (the reference, and the command to set it when it is missing), and
+/// any `{slot}` the base_url still carries. `None` for non-preset answers.
 pub fn setup_note(answer_key: &str) -> Option<String> {
     let preset = endpoint_presets::by_id(answer_key.strip_prefix("preset:")?)?;
     let mut out = format!(
