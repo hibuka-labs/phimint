@@ -947,7 +947,7 @@ impl ExternalState {
 /// [`PluginSource::parse`].
 pub fn parse_plugin_source(spec: &str) -> Result<PluginSource, String> {
     let expanded = match spec.strip_prefix("~/") {
-        Some(rest) => match dirs::home_dir() {
+        Some(rest) => match crate::paths::home_dir_opt() {
             Some(home) => home.join(rest).to_string_lossy().into_owned(),
             None => spec.to_string(),
         },

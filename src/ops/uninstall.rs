@@ -28,7 +28,7 @@ pub const DATA_DIR_NAME: &str = ".phimint";
 
 /// Where phimint keeps config, state, sessions, history and notes.
 pub fn data_dir() -> Option<PathBuf> {
-    dirs::home_dir().map(|home| home.join(DATA_DIR_NAME))
+    crate::paths::home_dir_opt().map(|home| home.join(DATA_DIR_NAME))
 }
 
 /// Recursive size in bytes. Symlinks are skipped so a stray link cannot make
@@ -398,7 +398,7 @@ pub fn plan(remove_data: bool) -> Result<Plan> {
     let rc_blocks = if source.is_managed() {
         Vec::new()
     } else {
-        dirs::home_dir()
+        crate::paths::home_dir_opt()
             .map(|home| rc_files_with_blocks(&home))
             .unwrap_or_default()
     };

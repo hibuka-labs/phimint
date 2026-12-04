@@ -38,7 +38,7 @@ pub fn command_target(cli_config: Option<&str>) -> PathBuf {
         cli_config.map(PathBuf::from),
         ModelConfig::resolve_path(),
         std::env::var("LLM_CONFIG").ok().as_deref(),
-        dirs::home_dir(),
+        crate::paths::home_dir_opt(),
     )
 }
 

@@ -27,7 +27,7 @@ pub struct UpdateState {
 }
 
 fn state_path() -> PathBuf {
-    let home = dirs::home_dir().expect("home directory not found");
+    let home = crate::paths::home_dir();
     home.join(".phimint").join("state.json")
 }
 
@@ -126,7 +126,7 @@ mod tests {
 
     // ── the file I/O path ───────────────────────────────────────────────
     //
-    // `state_path()` is hard-wired to `dirs::home_dir()`, so the file
+    // `state_path()` is hard-wired to the home throat, so the file
     // round trip is exercised in a child process whose `HOME` is a
     // throwaway directory: the state file lands there, and the real
     // `~/.phimint` is never touched by the test suite.
@@ -146,7 +146,7 @@ mod tests {
 
     /// Re-runs `test_name` in a child process whose `HOME` is `home`.
     ///
-    /// `dirs::home_dir()` reads `HOME` on unix, so the child sees the
+    /// The home throat reads `HOME` on unix, so the child sees the
     /// throwaway directory as the user's home.
     #[cfg(unix)]
     fn re_exec_in_home(test_name: &str, home: &std::path::Path) -> std::process::Output {
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn state_file_round_trips_through_the_phimint_directory() {
         if std::env::var_os(CHILD_ENV).is_some() {
-            let home = dirs::home_dir().expect("the child has a home");
+            let home = crate::paths::home_dir();
             let path = home.join(".phimint").join("state.json");
             assert!(!path.exists(), "the child starts with no state file");
 
@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn a_missing_state_file_loads_the_defaults() {
         if std::env::var_os(CHILD_ENV).is_some() {
-            let home = dirs::home_dir().expect("the child has a home");
+            let home = crate::paths::home_dir();
             assert!(
                 !home.join(".phimint").join("state.json").exists(),
                 "the child starts with no state file"
@@ -258,7 +258,7 @@ mod tests {
     #[test]
     fn a_corrupt_state_file_falls_back_to_the_defaults() {
         if std::env::var_os(CHILD_ENV).is_some() {
-            let home = dirs::home_dir().expect("the child has a home");
+            let home = crate::paths::home_dir();
             let dir = home.join(".phimint");
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("state.json"), b"{ this is not json").unwrap();

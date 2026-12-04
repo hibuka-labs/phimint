@@ -690,31 +690,15 @@ async fn run() -> Result<()> {
 
 /// The user's home directory.
 ///
-/// `HOME` is the unix convention and also what a Git Bash session exports on
-/// Windows, so reading it first keeps existing state where it already is. A
-/// plain Windows shell (PowerShell, cmd) exports only `USERPROFILE`: without
-/// that fallback the base dir collapsed to `./.phimint` beside the current
-/// directory, so the config, history and sessions lived wherever the user
-/// happened to stand — and a protected cwd such as `C:\WINDOWS\system32`
+/// The resolution lives in the repo's home throat ([`phimint::paths::home_dir`]):
+/// `HOME` first, then `USERPROFILE` on Windows, then the platform's own answer.
+/// `USERPROFILE` is the fallback because a plain Windows shell (PowerShell, cmd)
+/// exports only that — without it the base dir collapsed to `./.phimint` beside
+/// the current directory, so the config, history and sessions lived wherever the
+/// user happened to stand — and a protected cwd such as `C:\WINDOWS\system32`
 /// failed outright.
 fn home_dir() -> Option<PathBuf> {
-    let read = |key: &str| {
-        std::env::var(key)
-            .ok()
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    if let Some(home) = read("HOME") {
-        return Some(home);
-    }
-    // Windows names the home directory `USERPROFILE`, and a POSIX-ish shell on
-    // Windows may leave `HOME` set to something that is not the real home — so
-    // `HOME` wins when it resolves, and `USERPROFILE` is the fallback.
-    #[cfg(windows)]
-    if let Some(profile) = read("USERPROFILE") {
-        return Some(profile);
-    }
-    None
+    phimint::paths::home_dir_opt()
 }
 
 /// Base directory for all phimint session data (~/.phimint).

@@ -263,7 +263,7 @@ fn push_char(spans: &mut Vec<BannerSpan>, ch: char, style: BannerStyle) {
 }
 
 /// A path shortened by replacing its `$HOME` prefix with `~`. `home` is the
-/// home directory (normally `dirs::home_dir()`).
+/// home directory (normally [`crate::paths::home_dir`]).
 pub fn shorten_home_with(path: &Path, home: Option<&Path>) -> String {
     let Some(home) = home else {
         return path.display().to_string();
@@ -281,9 +281,9 @@ pub fn shorten_home_with(path: &Path, home: Option<&Path>) -> String {
     s.into_owned()
 }
 
-/// `shorten_home_with` using the home directory from `dirs`.
+/// `shorten_home_with` using the home directory from the repo's home throat.
 pub fn shorten_home(path: &Path) -> String {
-    shorten_home_with(path, dirs::home_dir().as_deref())
+    shorten_home_with(path, crate::paths::home_dir_opt().as_deref())
 }
 
 /// The slogan row: brand voice (emphasis) + `   -   v{version}` tail.

@@ -157,7 +157,7 @@ pub fn mount_desk(builder: ExecutorBuilder, shots_dir: &Path) -> ExecutorBuilder
         shots_dir,
         std::env::var_os(STUB_ENV),
         std::env::var_os(DRIVER_ENV),
-        dirs::home_dir().as_deref(),
+        crate::paths::home_dir_opt().as_deref(),
     )
 }
 

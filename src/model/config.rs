@@ -528,7 +528,7 @@ impl ModelConfig {
                 return Some(path);
             }
         }
-        let home = dirs::home_dir()?;
+        let home = crate::paths::home_dir_opt()?;
         [
             home.join(".phimint").join("config.json"),
             home.join(".config").join("phimint").join("config.json"),

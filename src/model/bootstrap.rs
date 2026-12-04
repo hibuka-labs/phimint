@@ -143,7 +143,7 @@ pub fn skeleton_target_from(llm_config: Option<&str>, home: Option<PathBuf>) -> 
 pub fn skeleton_target() -> PathBuf {
     skeleton_target_from(
         std::env::var("LLM_CONFIG").ok().as_deref(),
-        dirs::home_dir(),
+        crate::paths::home_dir_opt(),
     )
 }
 

@@ -40,7 +40,7 @@ const MAX_TOKEN_LEN: usize = 512;
 /// read. Returns `(filed, unfiled)` — how many were given a home, and how
 /// many were marked as having none.
 pub fn recover_missing_birthplaces(base_dir: &Path) -> (usize, usize) {
-    let Some(home) = dirs::home_dir() else {
+    let Some(home) = crate::paths::home_dir_opt() else {
         return (0, 0);
     };
     recover_in(base_dir, &home)

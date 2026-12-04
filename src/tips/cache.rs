@@ -26,7 +26,7 @@ pub struct TipsCache {
 }
 
 fn cache_path() -> Option<PathBuf> {
-    let home = dirs::home_dir()?;
+    let home = crate::paths::home_dir_opt()?;
     Some(home.join(".phimint").join("tips-cache.json"))
 }
 
@@ -130,7 +130,7 @@ mod tests {
 
     // ── the file I/O path ───────────────────────────────────────────────
     //
-    // `cache_path()` is hard-wired to `dirs::home_dir()`, so the file
+    // `cache_path()` is hard-wired to the home throat, so the file
     // round trip is exercised in a child process whose `HOME` is a
     // throwaway directory: the cache lands there, and the real
     // `~/.phimint` is never touched by the test suite.
@@ -150,7 +150,7 @@ mod tests {
 
     /// Re-runs `test_name` in a child process whose `HOME` is `home`.
     ///
-    /// `dirs::home_dir()` reads `HOME` on unix, so the child sees the
+    /// The home throat reads `HOME` on unix, so the child sees the
     /// throwaway directory as the user's home.
     #[cfg(unix)]
     fn re_exec_in_home(test_name: &str, home: &std::path::Path) -> std::process::Output {
@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn the_cache_file_round_trips_through_the_phimint_directory() {
         if std::env::var_os(CHILD_ENV).is_some() {
-            let home = dirs::home_dir().expect("the child has a home");
+            let home = crate::paths::home_dir();
             let path = home.join(".phimint").join("tips-cache.json");
             assert!(!path.exists(), "the child starts with no cache file");
 
@@ -238,7 +238,7 @@ mod tests {
     #[test]
     fn a_missing_cache_file_loads_as_absent() {
         if std::env::var_os(CHILD_ENV).is_some() {
-            let home = dirs::home_dir().expect("the child has a home");
+            let home = crate::paths::home_dir();
             assert!(
                 !home.join(".phimint").join("tips-cache.json").exists(),
                 "the child starts with no cache file"
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn a_corrupt_cache_file_loads_as_absent() {
         if std::env::var_os(CHILD_ENV).is_some() {
-            let home = dirs::home_dir().expect("the child has a home");
+            let home = crate::paths::home_dir();
             let dir = home.join(".phimint");
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("tips-cache.json"), b"{ this is not json").unwrap();

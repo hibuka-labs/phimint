@@ -42,10 +42,12 @@ Windows (PowerShell): `irm https://github.com/hibuka-labs/phimint/releases/lates
 Uninstall: `phimint uninstall` — removes the binary and `~/.phimint/` in one command.
 
 > [!NOTE]
-> **What's new in v0.15.0** — releases now land on AtomGit alongside GitHub and Gitee
-> (same binaries, manifest and installers; the China mirrors stay in step);
-> `scoop install phimint` joins the install options on Windows; the install page
-> picks the command that matches your platform. Full notes: [CHANGELOG.md](CHANGELOG.md).
+> **What's new in v0.16.0** — `phimint doctor` gives the provider probe a verdict a
+> CI can gate (exit code, not a vibe); a model **fallback chain** takes over when the
+> lane breaks, and the hop is accounted per session; `/model` grows **endpoint
+> presets**; `phimint completion <shell>` gives the shell completion for the CLI it
+> parses; copying works over SSH with no clipboard daemon. Full notes:
+> [CHANGELOG.md](CHANGELOG.md).
 
 ## By the numbers
 
@@ -332,7 +334,7 @@ terminal shell; the layers under it are released as their own crates:
 
 phimint is on **0.x**: every released version installs, runs, and self-updates, but the **public API is not
 guaranteed to be backward compatible**. If you use it as a library, pin the exact version
-(`phimint = "=0.15.0"`); API stability is promised from 1.0 onwards.
+(`phimint = "=0.16.0"`); API stability is promised from 1.0 onwards.
 
 Details: [docs/versioning-policy.md](docs/versioning-policy.md).
 
