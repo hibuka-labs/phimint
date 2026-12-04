@@ -8,7 +8,10 @@ repository = "https://github.com/hibuka-labs/phimint"
 keywords = ["ai", "agent", "tui", "coding-assistant", "llm"]
 categories = ["command-line-interface", "development-tools"]
 # Never ship agent instructions in the crate (crates.io tarballs are immutable).
-exclude = ["CLAUDE.md", "CLAUDE.local.md"]
+# Display-only demo GIFs stay out too: they are README material served from the
+# repo/GitHub URLs, and 4.3MB of them once made the crate unpublishable — the
+# crates.io upload must finish inside a ~30s request window.
+exclude = ["CLAUDE.md", "CLAUDE.local.md", "docs/assets/*.gif"]
 
 [[bin]]
 name = "phimint"
