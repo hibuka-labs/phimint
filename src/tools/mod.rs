@@ -1,6 +1,6 @@
 //! phimint application tools: content search, repository map, and diagnostics.
 //!
-//! `search_content` and `repo_map` are "pull-based" context providers (design
+//! `search` and `repo_map` are "pull-based" context providers (design
 //! §3): rather than pushing the whole repository into the LLM, the agent asks
 //! for a structural map or locates symbols by content on demand.
 //!
@@ -8,7 +8,7 @@
 //! LSP client) live in the `code-intel` crate; these modules are thin
 //! `phi_agent::Tool` adapter shells over them.
 //!
-//! `add_tool` is the tool-socket agent-write entry (human-confirmed): it is
+//! `tool_register` is the tool-socket agent-write entry (human-confirmed): it is
 //! not a context provider but the agent's way to mount a script as a tool.
 //!
 //! `canvas` adapts the phi-canvas design-canvas tools (M3); the click mailbox
@@ -24,7 +24,6 @@
 //! groups are I/O, and `code-intel` stays synchronous and framework-free.
 //! Parsing is the only shared part and lives in `code_intel::verify`.
 
-pub mod add_tool;
 pub mod ask_user;
 pub mod browser;
 pub mod canvas;
@@ -33,4 +32,6 @@ pub mod diagnostics;
 pub mod display_class;
 pub mod repomap;
 pub mod ripgrep;
+pub mod tool_register;
 pub mod verify;
+pub mod web_fetch;

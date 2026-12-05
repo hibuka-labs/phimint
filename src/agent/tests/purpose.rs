@@ -1,20 +1,23 @@
-//! Purpose face at the wire (C 域 §3.1 acceptance): the classification
-//! table's two columns land on the provider request exactly — the captured
-//! wire definitions carry a required `purpose` on every write-class tool and
-//! none on any read-class tool.
+//! Purpose face at the wire (C-domain §3.1 acceptance; re-pinned for B-3
+//! 案一 on 2026-12-04): the classification table's three columns land on the
+//! provider request exactly — the captured wire definitions carry a demanded
+//! `purpose` on exactly the mounted heavy ops, a voluntary `purpose` on the
+//! downgraded writes, and none on any read-class tool.
 
 use super::support::*;
 use phi_agent::llm_trait::LlmProvider;
 use std::sync::{Arc, Mutex};
 
-/// protects: the acceptance count — 写类全注入、读类零注入 — measured over
-/// the definitions a provider actually receives, not over the policy in
-/// isolation. fails_when: the wiring drops the policy somewhere between the
-/// table and the wire (a column silently leaking into the other). why_new=the
-/// mechanism is new. seam=display_class -> builder -> wire request;
-/// no_claim=that models fill purpose well (evals owns that).
+/// protects: the acceptance shape over the definitions a provider actually
+/// receives, not over the policy in isolation — one wire shape per column,
+/// and the demanded column is exactly the mounted heavy ops. fails_when:
+/// the wiring drops or merges a column somewhere between the table and the
+/// wire (a downgraded write silently regaining the demand is the regression
+/// this pins). why_new=the verdict tiers are new. seam=display_class ->
+/// builder -> wire request; no_claim=that models fill purpose well (evals
+/// owns that).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn write_class_injects_and_read_class_never_does() {
+async fn the_three_purpose_columns_land_on_the_wire() {
     let tmp = tempfile::tempdir().unwrap();
     let provider = Arc::new(CapturingMockProvider {
         system_prompts: Mutex::new(Vec::new()),
@@ -42,6 +45,7 @@ async fn write_class_injects_and_read_class_never_does() {
         )
         .await
         .unwrap();
+
     let session = agent.create_session().await;
     agent
         .run_turn(session, "hello", |_ev| Ok(()))
@@ -51,35 +55,44 @@ async fn write_class_injects_and_read_class_never_does() {
     let tools = provider.tools.lock().unwrap().clone();
     let verdicts = crate::tools::display_class::purpose_policy();
 
-    let mut injected = Vec::new();
-    let mut untouched = Vec::new();
+    let mut demanded: Vec<String> = Vec::new();
+    let mut voluntary: Vec<String> = Vec::new();
+    let mut untouched: Vec<String> = Vec::new();
     for def in &tools {
         let name = def["function"]["name"].as_str().unwrap();
         let parameters = &def["function"]["parameters"];
         let purpose = parameters.get("properties").and_then(|p| p.get("purpose"));
-        if purpose.is_some() {
-            injected.push(name.to_string());
+        let rides_required = parameters
+            .get("required")
+            .and_then(|r| r.as_array())
+            .is_some_and(|req| req.iter().any(|v| v.as_str() == Some("purpose")));
+        if let Some(body) = purpose {
             assert_eq!(
-                purpose,
-                Some(&serde_json::json!({ "type": "string" })),
-                "{name}: the injected body must stay the bare type marker"
+                body["type"], "string",
+                "{name}: the injected body must stay the typed marker"
             );
             assert!(
-                parameters["required"]
-                    .as_array()
-                    .is_some_and(|req| req.iter().any(|v| v.as_str() == Some("purpose"))),
-                "{name}: purpose must ride required, got {parameters}"
+                body["description"].is_string(),
+                "{name}: the injected body must carry its one-line guide"
             );
-        } else {
-            untouched.push(name.to_string());
         }
         // Every captured tool agrees with the table verdict, listed or
         // unlisted (the fail-safe default).
         assert_eq!(
             purpose.is_some(),
-            verdicts.requires_purpose(name),
-            "verdict mismatch on {name}"
+            verdicts.declares_purpose(name),
+            "{name}: wire presence must match the declaration verdict"
         );
+        assert_eq!(
+            rides_required,
+            verdicts.requires_purpose(name),
+            "{name}: the required slot must match the demand verdict"
+        );
+        match (purpose.is_some(), rides_required) {
+            (true, true) => demanded.push(name.to_string()),
+            (true, false) => voluntary.push(name.to_string()),
+            (false, _) => untouched.push(name.to_string()),
+        }
     }
 
     let required_on_wire: Vec<&str> = tools
@@ -92,36 +105,50 @@ async fn write_class_injects_and_read_class_never_does() {
         .filter_map(|d| d["function"]["name"].as_str())
         .filter(|n| crate::tools::display_class::PURPOSE_OPTIONAL.contains(n))
         .collect();
+    let exempt_on_wire: Vec<&str> = tools
+        .iter()
+        .filter_map(|d| d["function"]["name"].as_str())
+        .filter(|n| crate::tools::display_class::PURPOSE_EXEMPT.contains(n))
+        .collect();
 
-    // 清单计数断言: write-class fully injected, read-class zero.
-    assert!(
-        !required_on_wire.is_empty(),
-        "no write-class tool on the wire?"
-    );
+    assert!(!required_on_wire.is_empty(), "no heavy op on the wire?");
     assert!(
         !optional_on_wire.is_empty(),
+        "no downgraded write on the wire?"
+    );
+    assert!(
+        !exempt_on_wire.is_empty(),
         "no read-class tool on the wire?"
     );
     for name in &required_on_wire {
         assert!(
-            injected.iter().any(|n| n == *name),
-            "write-class {name} must be injected ({injected:?})"
+            demanded.iter().any(|n| n == *name),
+            "heavy op {name} must demand purpose ({demanded:?})"
         );
     }
     for name in &optional_on_wire {
         assert!(
-            untouched.iter().any(|n| n == *name),
-            "read-class {name} must carry zero injection ({untouched:?})"
+            voluntary.iter().any(|n| n == *name),
+            "downgraded write {name} must ride optional ({voluntary:?})"
         );
     }
-    // Count form: exactly one injection per required verdict on the wire.
-    let expected: usize = tools
-        .iter()
-        .filter(|d| verdicts.requires_purpose(d["function"]["name"].as_str().unwrap()))
-        .count();
+    for name in &exempt_on_wire {
+        assert!(
+            untouched.iter().any(|n| n == *name),
+            "read-class {name} must carry zero purpose ({untouched:?})"
+        );
+    }
+
+    // Count form (B-3 acceptance): the demanded wire column is exactly the
+    // mounted subset of the four heavy ops — no more (a light op regaining
+    // the demand), no less (a heavy op losing it), and no unlisted tool
+    // leaking in through the fail-safe.
+    let mut got: Vec<&str> = demanded.iter().map(String::as_str).collect();
+    got.sort();
+    let mut want: Vec<&str> = required_on_wire.clone();
+    want.sort();
     assert_eq!(
-        injected.len(),
-        expected,
-        "one injection per required verdict, no more"
+        got, want,
+        "the demanded wire column must be exactly the mounted heavy ops"
     );
 }

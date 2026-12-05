@@ -528,16 +528,18 @@ async fn run() -> Result<()> {
             ));
         }
     }
-    // `add_tool`: the human-review entry point for tools the agent writes on
+    // `tool_register`: the human-review entry point for tools the agent writes on
     // the user's behalf. **post-build registration = root-only** — a
     // multi-agent's business_tools is a build-time snapshot, so a child
     // agent's tool face never sees it (a child must not grow tools for
     // itself). The registration hook holds a Weak to avoid a cycle.
     {
         let registry = agent.runtime().tools_mut();
-        let add_tool =
-            tools::add_tool::AddTool::new(Arc::clone(&external), Arc::downgrade(&registry));
-        registry.write().await.register_arc(Arc::new(add_tool));
+        let tool_register = tools::tool_register::ToolRegister::new(
+            Arc::clone(&external),
+            Arc::downgrade(&registry),
+        );
+        registry.write().await.register_arc(Arc::new(tool_register));
     }
 
     // The consent bridge's cancel token is the *run's* live one — the runtime

@@ -127,7 +127,7 @@ fn classify_sees_writing_forms_of_reading_utilities() {
 fn classify_request_auto_approves_read_tools() {
     // Reads and safe shell never reach the handler — no prompt, ever.
     assert!(classify_request("read_file", &serde_json::json!({})).is_none());
-    assert!(classify_request("search_content", &serde_json::json!({})).is_none());
+    assert!(classify_request("search", &serde_json::json!({})).is_none());
     assert!(
         classify_request(
             "execute_command",

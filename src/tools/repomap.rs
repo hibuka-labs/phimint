@@ -32,7 +32,7 @@ impl Tool for RepoMapTool {
         your way around a repository — where the entry point is, which modules \
         touch a thing, what a directory holds — one call here replaces a dozen \
         reads, and it tells you which files are worth opening at all.\n\n\
-        Do NOT use it to find specific text — `search_content` answers \"where \
+        Do NOT use it to find specific text — `search` answers \"where \
         does this string appear\" in one call. Do NOT use it to read: a symbol \
         list tells you a function exists and where it starts, never what it \
         does. Once you know which file matters, `read_file` that file.\n\n\

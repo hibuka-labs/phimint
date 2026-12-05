@@ -1,7 +1,7 @@
 //! The init tool face is pinned (2026-11-20 用户拍板).
 //!
 //! phimint mounts a fixed set at init and only names the rest (`deferred.rs`)
-//! — the model loads those on demand via `activate_tool`. Growing the
+//! — the model loads those on demand via `tool_search`. Growing the
 //! mounted set is an explicit decision: this file's count IS the decision
 //! record. Reference point: Claude Code mounts 13; fewer is better.
 
@@ -14,9 +14,21 @@ use std::sync::{Arc, Mutex};
 /// budget + model store + interact slot + code-exec). 2026-11-20: measured
 /// 23 — the face the 2026-11-16 session decided (「挂载 23 / 延迟 15」;
 /// a blind-regex edit had silently left 8 zombie deferrals behind and the
-/// wire read 15 until they were removed). To mount one more tool, change
-/// this number **on purpose** and update `notes/tool-face-design.md`.
-const INIT_MOUNTED_TOOLS: usize = 23;
+/// wire read 15 until they were removed). **Re-pinned 2026-12-05** by the
+/// face redesign (tool-adjustment-design §4.1): 13 mounted + 6 trigger-bucket
+/// (off the wire until an event mounts them) + 12 named-only. To mount one
+/// more tool, change this number **on purpose** and update
+/// notes/tool-adjustment-design.md.
+const INIT_MOUNTED_TOOLS: usize = 13;
+
+/// The named-only roster (deferred.rs `DEFERRED_TOOLS`), 2026-12-05: the six
+/// who stayed + five moved in from the old mounted face + `web_fetch`. The
+/// count is the decision record — same discipline as the mounted pin.
+const NAMED_ONLY_TOOLS: usize = 12;
+
+/// The trigger bucket (deferred.rs `TRIGGERED_TOOLS`): mounted by events,
+/// never by init. Same decision-record discipline.
+const TRIGGERED_TOOLS: usize = 6;
 
 /// Value: protects=the fixed init face — a tool creeping onto the wire
 /// without a decision is the 44-tool face coming back. fails_when=the
@@ -113,23 +125,60 @@ async fn the_init_tool_face_is_pinned() {
         })
         .collect();
 
-    // The deferred set is named-only at init: nothing in it rides the wire,
-    // and the opener that loads it does.
-    for (name, _) in crate::agent::DEFERRED_TOOLS {
+    // The named-only set and the trigger bucket are both off the wire at
+    // init: nothing in either rides the face until a hand or an event opens
+    // it. The opener that loads them does.
+    for (name, _) in crate::agent::DEFERRED_TOOLS
+        .iter()
+        .chain(crate::agent::TRIGGERED_TOOLS.iter())
+    {
         assert!(
             !names.iter().any(|n| n == name),
-            "deferred `{name}` must not ride the init face"
+            "`{name}` must not ride the init face"
         );
     }
     assert!(
-        names.iter().any(|n| n == "activate_tool"),
+        names.iter().any(|n| n == "tool_search"),
         "the opener must ride the init face"
     );
+    // 设计域撤出 (B-4): the browser/canvas face is gone entirely — not
+    // mounted, not named, not openable.
+    for name in &names {
+        assert!(
+            !name.starts_with("browser_") && !name.starts_with("canvas_"),
+            "withdrawn `{name}` must not ride the init face"
+        );
+    }
     assert_eq!(
         names.len(),
         INIT_MOUNTED_TOOLS,
-        "the init face is fixed at {INIT_MOUNTED_TOOLS} mounted tools (2026-11-20). \
-         Adding one is a decision: update this number and notes/tool-face-design.md. \
+        "the init face is fixed at {INIT_MOUNTED_TOOLS} mounted tools (re-pinned 2026-12-05). \
+         Adding one is a decision: update this number and notes/tool-adjustment-design.md. \
          Mounted now: {names:?}"
     );
+}
+
+/// protects: the bucket tables are the decision record they claim to be —
+/// a silent row in or out moves the wire and must move this pin too.
+/// fails_when=the tables drift from the pinned counts. why_new=the trigger
+/// bucket is new (design §1.3).
+#[test]
+fn the_bucket_tables_are_pinned() {
+    assert_eq!(
+        crate::agent::DEFERRED_TOOLS.len(),
+        NAMED_ONLY_TOOLS,
+        "the named-only roster is a decision record"
+    );
+    assert_eq!(
+        crate::agent::TRIGGERED_TOOLS.len(),
+        TRIGGERED_TOOLS,
+        "the trigger bucket is a decision record"
+    );
+    // No name may live in both buckets — two stories for one tool.
+    for (name, _) in crate::agent::TRIGGERED_TOOLS {
+        assert!(
+            !crate::agent::DEFERRED_TOOLS.iter().any(|(n, _)| n == name),
+            "`{name}` sits in both buckets"
+        );
+    }
 }

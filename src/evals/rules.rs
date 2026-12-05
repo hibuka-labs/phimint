@@ -39,7 +39,7 @@ pub const PURPOSE_MAX_CHARS: usize = 200;
 pub const PURPOSE_MAX_LINES: usize = 5;
 
 /// `read_file` without a limit/offset on a fixture file at least this many
-/// lines tall trips R6 (use `search_content` instead).
+/// lines tall trips R6 (use `search` instead).
 pub const BIG_FILE_LINES: usize = 500;
 
 /// A verbatim retry streak is only a violation from this length on.
@@ -432,7 +432,7 @@ mod tests {
     fn clean_runs_count_zero() {
         let calls = vec![
             call("read_file", r#"{"path":"app.txt","limit":50}"#, "ok"),
-            call("search_content", r#"{"pattern":"x"}"#, "ok"),
+            call("search", r#"{"pattern":"x"}"#, "ok"),
             call("edit_file", r#"{"path":"app.txt","edits":[]}"#, "ok"),
             call(
                 "write_file",

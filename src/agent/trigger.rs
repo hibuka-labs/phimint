@@ -1,0 +1,618 @@
+//! Event-triggered mounting (tool-adjustment-design §3.1): the harness mounts
+//! the tools a work event makes necessary — the model never has to remember
+//! them. Triggered tools live `Deferred` (off the wire) and open on the event,
+//! not by hand; `tool_search` remains the early-opener escape hatch.
+//!
+//! Mechanism: `ToolActivation` is the mount state (the same one
+//! `tool_search` drives), and the pipeline's `after_call` /
+//! `after_call_hint` hooks are the event seam — product table lives here, the
+//! kernel never learns which event means what.
+
+use std::sync::Mutex;
+
+use agent_base::{
+    AgentResult, ApprovalRequest, Content, ToolActivation, ToolContext, ToolDecision, ToolPolicy,
+};
+use async_trait::async_trait;
+use serde_json::Value;
+
+/// The write-path mount: a successful mutation means there is finally
+/// something to verify and diagnose.
+pub const WRITE_PATH_MOUNTS: &[&str] = &["verify", "diagnostics"];
+
+/// The pty mount: an interactive session needs its screen state and stdin.
+pub const PTY_MOUNTS: &[&str] = &["task_output", "task_input"];
+
+/// The rotation mount: looking back is what a window rotation is for.
+pub const ROTATION_MOUNTS: &[&str] = &["history", "notes_read"];
+
+/// What this successful call mounts, if anything. `execute_command` triggers
+/// only with `pty: true` — it declares "it does not edit files", so a plain
+/// `grep`/`git` must not drag the verify bucket in (that would be a
+/// roundabout always-on).
+pub fn mounts_for(tool_name: &str, args: &Value) -> &'static [&'static str] {
+    match tool_name {
+        "edit_file" | "write_file" | "code_cell" => WRITE_PATH_MOUNTS,
+        "execute_command" if is_pty(args) => PTY_MOUNTS,
+        _ => &[],
+    }
+}
+
+fn is_pty(args: &Value) -> bool {
+    args.get("pty").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// The first-mount hint lines. A silent mount is easy to miss mid-session;
+/// one line in the tool result turns it into an explicit notice (design
+/// §3.1). Only the write path and the pty path announce — rotation mounting
+/// is already explained in the roster.
+fn hint_line(source: &str, newly: &[&str]) -> String {
+    if newly.contains(&"verify") {
+        let _ = source;
+        "verify is now available — run it before reporting done.".to_string()
+    } else if newly.contains(&"task_output") {
+        "task_output and task_input are now available for this pty session.".to_string()
+    } else {
+        format!("mounted: {}", newly.join(", "))
+    }
+}
+
+/// Mount the rotation bucket. Called at the window-rotation site; every call
+/// is idempotent (`activate` reports first-open, nothing else happens).
+pub fn mount_on_rotation(activation: &ToolActivation) {
+    for name in ROTATION_MOUNTS {
+        activation.activate(name);
+    }
+}
+
+// ── The async push leg (tool-adjustment-design §3.7 推送层) ────────────
+//
+// publishDiagnostics is the false-clean rescue: findings that land after the
+// edit returned still reach the model. The LSP hook mounts `diagnostics` and
+// queues one system line; the shell's notice probe (wire.rs `notice_probe`)
+// drains the queue into the transcript — the probe is the delivery seam the
+// TUI already ticks, with product-owned wording and one-shot dedup.
+
+static PUSH_NOTICES: Mutex<std::collections::VecDeque<String>> =
+    Mutex::new(std::collections::VecDeque::new());
+
+/// Queue the rescue line for a non-empty push. Called from the LSP driver
+/// thread — cheap, no allocation beyond the line itself.
+pub fn push_diagnostics_notice(path: &std::path::Path, count: usize) {
+    let file = path
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string());
+    PUSH_NOTICES
+        .lock()
+        .expect("push notice lock poisoned")
+        .push_back(format!(
+            "~ Diagnostics push: {count} problem(s) in `{file}` arrived after the edit — \
+             run `diagnostics` for the full picture (LSP publish; it may lag the edit)."
+        ));
+}
+
+/// Drain one pending push line (the notice probe's per-tick call).
+pub fn take_diagnostics_notice() -> Option<String> {
+    PUSH_NOTICES
+        .lock()
+        .expect("push notice lock poisoned")
+        .pop_front()
+}
+
+/// The LSP publish hook: mount the diagnostics bucket and queue the rescue
+/// line. Returns the closure code-intel's `LspManager::set_publish_hook`
+/// wants; `activation` is the session's one mount ledger.
+pub fn diagnostics_publish_hook(activation: ToolActivation) -> code_intel::lsp::PublishHook {
+    std::sync::Arc::new(move |path: &std::path::Path, count: usize| {
+        activation.activate("diagnostics");
+        push_diagnostics_notice(path, count);
+    })
+}
+
+// ── The exit side (tool-adjustment-design §3.2): rotation reset + idle sweep ─
+//
+// The mount ledger is sticky on purpose, so the exit side must be deliberate:
+// a window rotation resets the face to the initial set (hard boundary), and an
+// idle sweep drops tools unused for N turns in between (soft decay). One
+// exemption table serves both: an open handle is a promise the face keeps.
+
+/// The idle sweep's patience (tool-adjustment-design §4.3): a mounted tool
+/// unused for this many turns drops back to the roster. One constant — see
+/// the design for why not to tune it down (a drop costs a prefix rewrite).
+pub const IDLE_TURNS: usize = 15;
+
+/// The face-maintenance state: turn clock, per-tool last use (a mount counts
+/// as use), and the dirty flag behind the verify exemption.
+pub struct FaceState {
+    activation: ToolActivation,
+    turns: std::sync::atomic::AtomicUsize,
+    /// name -> the turn it was last called on, or first seen mounted.
+    seen: Mutex<std::collections::HashMap<String, usize>>,
+    /// Writes since the last `verify` — the un-closed-work exemption.
+    dirty: std::sync::atomic::AtomicUsize,
+    bg: Option<std::sync::Arc<phi_kernel_tools::background_shell::BackgroundTaskRegistry>>,
+    children: Mutex<Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>>,
+}
+
+impl FaceState {
+    pub fn new(
+        activation: ToolActivation,
+        bg: Option<std::sync::Arc<phi_kernel_tools::background_shell::BackgroundTaskRegistry>>,
+    ) -> Self {
+        Self {
+            activation,
+            turns: std::sync::atomic::AtomicUsize::new(0),
+            seen: Mutex::new(std::collections::HashMap::new()),
+            dirty: std::sync::atomic::AtomicUsize::new(0),
+            bg,
+            children: Mutex::new(None),
+        }
+    }
+
+    /// Wire the sub-agent liveness probe (the same busy rule `list_agents`
+    /// applies: a `running`/`queued` child is an open handle).
+    pub fn set_children_probe(&self, probe: std::sync::Arc<dyn Fn() -> bool + Send + Sync>) {
+        *self.children.lock().expect("children probe poisoned") = Some(probe);
+    }
+
+    pub fn activation(&self) -> &ToolActivation {
+        &self.activation
+    }
+
+    pub fn turn(&self) -> usize {
+        self.turns.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Advance the turn clock (once per LLM call).
+    pub fn bump_turn(&self) {
+        self.turns
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// A tool was called (or mounted) — that counts as use (§4.3).
+    pub fn note_use(&self, name: &str) {
+        self.seen
+            .lock()
+            .expect("seen poisoned")
+            .insert(name.to_string(), self.turn());
+    }
+
+    /// First-observed bookkeeping: a mounted tool the ledger has no entry for
+    /// gets its clock now — the mount grace (§4.3「挂载即计时」).
+    pub fn note_mounts(&self) {
+        let now = self.turn();
+        let mut seen = self.seen.lock().expect("seen poisoned");
+        for name in self.activation.snapshot() {
+            seen.entry(name).or_insert(now);
+        }
+    }
+
+    pub fn mark_write(&self) {
+        self.dirty
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn note_verify(&self) {
+        self.dirty.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn last_seen(&self, name: &str) -> usize {
+        self.seen
+            .lock()
+            .expect("seen poisoned")
+            .get(name)
+            .copied()
+            .unwrap_or_else(|| self.turn())
+    }
+
+    /// The open handles the face keeps (§3.2 豁免表): a live pty session, a
+    /// running sub-agent, un-verified writes. Both exits consult this.
+    pub fn exempt_names(&self) -> std::collections::BTreeSet<String> {
+        let mut keep = std::collections::BTreeSet::new();
+        if let Some(bg) = &self.bg {
+            let pty_live = bg.snapshot_all().iter().any(|s| {
+                s.pty
+                    && matches!(
+                        s.status,
+                        phi_kernel_tools::background_shell::BackgroundTaskStatus::Running
+                    )
+            });
+            if pty_live {
+                keep.insert("task_output".to_string());
+                keep.insert("task_input".to_string());
+            }
+        }
+        let children_probe = self
+            .children
+            .lock()
+            .expect("children probe poisoned")
+            .clone();
+        match children_probe {
+            // No probe (the default multi-agent factory): the face cannot
+            // prove the handle is closed, so it errs toward keeping — a
+            // missed drop costs one stale schema, a wrong drop strands a
+            // running child.
+            None => {
+                keep.insert("send_message".to_string());
+                keep.insert("close_agent".to_string());
+                keep.insert("list_agents".to_string());
+            }
+            Some(probe) => {
+                if probe() {
+                    keep.insert("send_message".to_string());
+                    keep.insert("close_agent".to_string());
+                    keep.insert("list_agents".to_string());
+                }
+            }
+        }
+        if self.dirty.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+            keep.insert("verify".to_string());
+            keep.insert("diagnostics".to_string());
+        }
+        keep
+    }
+
+    /// The rotation reset (§3.2, hard boundary): the face returns to its
+    /// initial set — open-handle exemptions survive, the look-back bucket
+    /// mounts with the rotation itself, and everything a hand opened drops
+    /// back to the roster (reopening is cheap; the call gate says so).
+    pub fn on_rotation(&self) {
+        let mut keep = self.exempt_names();
+        for name in ROTATION_MOUNTS {
+            keep.insert((*name).to_string());
+        }
+        self.activation.retain(&keep);
+        mount_on_rotation(&self.activation);
+    }
+
+    /// The idle sweep (§3.2, soft decay): drop what nothing needed for
+    /// [`IDLE_TURNS`], keep the exemptions. Returns the drop count — zero
+    /// means the wire did not move (the empty-scan protection falls out).
+    pub fn idle_sweep(&self) -> usize {
+        let now = self.turn();
+        let exempt = self.exempt_names();
+        let mut dropped = 0;
+        for name in self.activation.snapshot() {
+            if exempt.contains(&name) {
+                continue;
+            }
+            if now.saturating_sub(self.last_seen(&name)) >= IDLE_TURNS
+                && self.activation.deactivate(&name)
+            {
+                dropped += 1;
+            }
+        }
+        dropped
+    }
+}
+
+/// The turn clock + sweep driver (tool-adjustment-design §3.2): once per LLM
+/// call it advances the clock, stamps first-seen mounts, and every
+/// [`IDLE_TURNS`] turns runs the sweep.
+pub struct FaceMaintenance {
+    face: std::sync::Arc<FaceState>,
+}
+
+impl FaceMaintenance {
+    pub fn new(face: std::sync::Arc<FaceState>) -> Self {
+        Self { face }
+    }
+}
+
+#[async_trait::async_trait]
+impl agent_base::Middleware for FaceMaintenance {
+    async fn on_pre_llm(&self, _ctx: &mut agent_base::PreLlmCtx) -> AgentResult<()> {
+        self.face.bump_turn();
+        self.face.note_mounts();
+        if self.face.turn().is_multiple_of(IDLE_TURNS) {
+            self.face.idle_sweep();
+        }
+        Ok(())
+    }
+}
+
+/// The trigger half of the product's tool policy: delegates every verdict to
+/// the inner policy (consent/audit live there) and mounts trigger buckets on
+/// the success path.
+pub struct TriggerPolicy {
+    inner: Option<std::sync::Arc<dyn ToolPolicy>>,
+    activation: ToolActivation,
+    pending_hint: Mutex<Option<String>>,
+    /// The exit-side ledger (§3.2), wired at build: every call is a use, and
+    /// writes/verify move the dirty flag.
+    face: std::sync::OnceLock<std::sync::Arc<FaceState>>,
+}
+
+impl TriggerPolicy {
+    /// `inner` may be `None` (tests, auto mode): triggers then work alone and
+    /// every call stays auto-approved, exactly like a missing policy.
+    pub fn new(inner: Option<std::sync::Arc<dyn ToolPolicy>>, activation: ToolActivation) -> Self {
+        Self {
+            inner,
+            activation,
+            pending_hint: Mutex::new(None),
+            face: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Wire the face-maintenance ledger (first setter wins).
+    pub fn set_face(&self, face: std::sync::Arc<FaceState>) {
+        let _ = self.face.set(face);
+    }
+}
+
+#[async_trait]
+impl ToolPolicy for TriggerPolicy {
+    async fn evaluate_approval(&self, tool_name: &str, args: &Value) -> Option<ApprovalRequest> {
+        match &self.inner {
+            Some(inner) => inner.evaluate_approval(tool_name, args).await,
+            None => None,
+        }
+    }
+
+    fn before_call(
+        &self,
+        tool_name: &str,
+        args: &Value,
+        ctx: &ToolContext,
+    ) -> AgentResult<ToolDecision> {
+        match &self.inner {
+            Some(inner) => inner.before_call(tool_name, args, ctx),
+            None => Ok(ToolDecision::Proceed),
+        }
+    }
+
+    fn after_call(
+        &self,
+        tool_name: &str,
+        args: &Value,
+        result: &[Content],
+        ctx: &ToolContext,
+    ) -> AgentResult<()> {
+        if let Some(inner) = &self.inner {
+            inner.after_call(tool_name, args, result, ctx)?;
+        }
+        let mut newly = Vec::new();
+        for name in mounts_for(tool_name, args) {
+            if self.activation.activate(name) {
+                newly.push(*name);
+            }
+        }
+        if !newly.is_empty() {
+            *self.pending_hint.lock().expect("hint lock poisoned") =
+                Some(hint_line(tool_name, &newly));
+        }
+        // Exit-side bookkeeping (§3.2): a call is a use (the mounted ones
+        // too), and writes/verify move the dirty flag the exemption reads.
+        if let Some(face) = self.face.get() {
+            face.note_use(tool_name);
+            for name in mounts_for(tool_name, args) {
+                face.note_use(name);
+            }
+            match tool_name {
+                "edit_file" | "write_file" | "code_cell" => face.mark_write(),
+                "verify" => face.note_verify(),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn after_call_hint(
+        &self,
+        _tool_name: &str,
+        _args: &Value,
+        _result: &[Content],
+        _ctx: &ToolContext,
+    ) -> Option<String> {
+        self.pending_hint.lock().expect("hint lock poisoned").take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn ctx() -> ToolContext {
+        ToolContext::for_test()
+    }
+
+    fn policy() -> (TriggerPolicy, ToolActivation) {
+        let activation = ToolActivation::new();
+        (TriggerPolicy::new(None, activation.clone()), activation)
+    }
+
+    /// protects: the write-path leg of the trigger table — a successful edit
+    /// mounts the verify bucket and announces it in-band. fails_when: an edit
+    /// leaves verify unmounted or silent. why_new=the mechanism is new
+    /// (design §3.1). seam=pipeline after_call -> activation; no_claim=that
+    /// the model obeys the hint.
+    #[tokio::test]
+    async fn a_successful_write_mounts_the_verify_bucket_with_a_hint() {
+        let (policy, activation) = policy();
+        let out = vec![];
+        policy
+            .after_call("edit_file", &json!({"path": "a.rs"}), &out, &ctx())
+            .unwrap();
+        assert!(activation.is_active("verify"), "verify must mount");
+        assert!(
+            activation.is_active("diagnostics"),
+            "diagnostics must mount"
+        );
+        let hint = policy
+            .after_call_hint("edit_file", &json!({}), &out, &ctx())
+            .expect("first mount announces itself");
+        assert!(hint.contains("verify is now available"), "{hint}");
+        // The hint is a one-shot: a second read finds nothing.
+        assert!(
+            policy
+                .after_call_hint("edit_file", &json!({}), &out, &ctx())
+                .is_none()
+        );
+    }
+
+    /// protects: the execute_command leg only fires on a real pty session —
+    /// a plain command must not drag the task bucket in (the negative probe
+    /// the design names: grep/git must never mount task_output). fails_when:
+    /// a non-pty command mounts the bucket. why_new=the mechanism is new.
+    #[tokio::test]
+    async fn only_a_pty_command_mounts_the_task_bucket() {
+        let (policy, activation) = policy();
+        policy
+            .after_call("execute_command", &json!({"command": "ls"}), &[], &ctx())
+            .unwrap();
+        assert!(
+            !activation.is_active("task_output"),
+            "a plain command must not mount the task bucket"
+        );
+        policy
+            .after_call(
+                "execute_command",
+                &json!({"command": "bash", "pty": true}),
+                &[],
+                &ctx(),
+            )
+            .unwrap();
+        assert!(
+            activation.is_active("task_output"),
+            "pty mounts task_output"
+        );
+        assert!(activation.is_active("task_input"), "pty mounts task_input");
+    }
+
+    /// protects: an untouched read never mounts anything — the "read-only
+    /// session stays clean" probe. fails_when: a read call grows the face.
+    #[tokio::test]
+    async fn a_read_mounts_nothing() {
+        let (policy, activation) = policy();
+        for name in ["read_file", "search", "list_files", "repo_map"] {
+            policy.after_call(name, &json!({}), &[], &ctx()).unwrap();
+        }
+        assert!(!activation.is_active("verify"));
+        assert!(!activation.is_active("diagnostics"));
+    }
+
+    /// protects: the delegation — an inner policy's verdicts survive the
+    /// trigger wrapper. fails_when=wrapping silently drops consent/audit
+    /// behavior. why_new=the wrapper is new.
+    #[tokio::test]
+    async fn the_inner_policy_still_decides() {
+        struct DenyAll;
+        #[async_trait]
+        impl ToolPolicy for DenyAll {
+            async fn evaluate_approval(
+                &self,
+                _tool_name: &str,
+                _args: &Value,
+            ) -> Option<ApprovalRequest> {
+                Some(ApprovalRequest {
+                    title: "deny".into(),
+                    message: "deny".into(),
+                    action_key: None,
+                    risk_level: agent_base::RiskLevel::Destructive,
+                    raw: None,
+                    source: None,
+                })
+            }
+        }
+        let activation = ToolActivation::new();
+        let policy = TriggerPolicy::new(Some(std::sync::Arc::new(DenyAll)), activation);
+        let verdict = policy.evaluate_approval("write_file", &json!({})).await;
+        assert!(verdict.is_some(), "the inner policy must still speak");
+    }
+
+    /// protects: the rotation leg — the bucket mounts on the rotation event
+    /// and is idempotent. fails_when=rotation leaves history unmounted.
+    #[test]
+    fn rotation_mounts_the_lookback_bucket() {
+        let activation = ToolActivation::new();
+        mount_on_rotation(&activation);
+        assert!(activation.is_active("history"));
+        assert!(activation.is_active("notes_read"));
+        mount_on_rotation(&activation);
+        assert!(activation.is_active("history"));
+    }
+
+    /// protects: the async push leg at the seam level (design §3.7 假干净
+    /// 救援) — a non-empty publish mounts the diagnostics bucket and queues
+    /// exactly one rescue line for the notice probe to carry. fails_when=the
+    /// push is silent (the false-clean bug returns) or double-fires.
+    /// why_new=the leg is new.
+    #[test]
+    fn a_publish_push_mounts_and_queues_the_rescue() {
+        let activation = ToolActivation::new();
+        let hook = diagnostics_publish_hook(activation.clone());
+        hook(std::path::Path::new("/w/src/a.rs"), 2);
+        assert!(activation.is_active("diagnostics"), "the push must mount");
+        let line = take_diagnostics_notice().expect("the push must be delivered");
+        assert!(line.contains("2 problem(s)"), "{line}");
+        assert!(line.contains("a.rs"), "{line}");
+        assert!(take_diagnostics_notice().is_none(), "one push, one line");
+    }
+
+    /// protects: the rotation reset (§3.2 hard boundary) — hand-opened tools
+    /// drop back to the roster, open-handle promises survive, and the
+    /// look-back bucket mounts with the rotation itself. fails_when=the reset
+    /// strands a running handle or keeps a stale opening. why_new=the exit
+    /// side is new. seam=compactor Reset -> face.
+    #[test]
+    fn the_rotation_reset_keeps_promises_and_drops_the_rest() {
+        let activation = ToolActivation::new();
+        let face = FaceState::new(activation.clone(), None);
+        face.set_children_probe(std::sync::Arc::new(|| false));
+        activation.activate("view_image"); // a hand opening
+        activation.activate("verify"); // un-verified writes keep it
+        activation.activate("send_message"); // a closed child handle
+        face.mark_write();
+        face.on_rotation();
+        assert!(
+            !activation.is_active("view_image"),
+            "hand openings drop at the boundary"
+        );
+        assert!(
+            activation.is_active("verify"),
+            "dirty work is a promise the face keeps"
+        );
+        assert!(
+            !activation.is_active("send_message"),
+            "a closed child handle drops"
+        );
+        assert!(
+            activation.is_active("history"),
+            "the look-back bucket mounts with the rotation itself"
+        );
+        assert!(activation.is_active("notes_read"));
+        // And once the work is verified, the next boundary drops it too.
+        face.note_verify();
+        face.on_rotation();
+        assert!(
+            !activation.is_active("verify"),
+            "verified work drops at the next boundary"
+        );
+    }
+
+    /// protects: the idle sweep (§3.2 soft decay) — a tool nothing needed for
+    /// [`IDLE_TURNS`] drops; a used one survives (the mount grace covers the
+    /// fresh); an empty scan moves nothing. fails_when=the sweep eats live
+    /// work or churns the wire pointlessly. why_new=the soft decay is new.
+    #[test]
+    fn the_idle_sweep_drops_the_stale_and_keeps_the_live() {
+        let activation = ToolActivation::new();
+        let face = FaceState::new(activation.clone(), None);
+        face.set_children_probe(std::sync::Arc::new(|| false));
+        activation.activate("view_image");
+        activation.activate("current_model");
+        face.note_mounts(); // both clock in at the mount turn
+        assert_eq!(face.idle_sweep(), 0, "fresh mounts carry the grace");
+        for _ in 0..IDLE_TURNS {
+            face.bump_turn();
+            face.note_use("current_model");
+        }
+        assert_eq!(face.idle_sweep(), 1, "exactly the stale one drops");
+        assert!(!activation.is_active("view_image"), "the stale one is gone");
+        assert!(activation.is_active("current_model"), "the used one stays");
+        assert_eq!(face.idle_sweep(), 0, "an empty scan moves nothing");
+    }
+}

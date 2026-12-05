@@ -379,17 +379,19 @@ async fn every_wire_tool_name_matches_llm_pattern() {
         .chain(phi_kernel_tools::context_rotation::create_notes_tools(
             notes_store,
         ));
-    // A declared tool reaches the model one of two ways: mounted on the wire,
-    // or named in the roster so `activate_tool` can open it. Neither is a gap;
-    // a name in neither place is.
+    // A declared tool reaches the model one of three ways: mounted on the
+    // wire, named in the roster so `tool_search` can open it, or in the
+    // trigger bucket where an event mounts it (tool-adjustment-design §1.3).
+    // None is a gap; a name in none of them is.
     let roster: std::collections::HashSet<&str> = crate::agent::DEFERRED_TOOLS
         .iter()
+        .chain(crate::agent::TRIGGERED_TOOLS.iter())
         .map(|(n, _)| *n)
         .collect();
     for tool in declared {
         assert!(
             wire_names.contains(tool.name()) || roster.contains(tool.name()),
-            "declared tool {} is neither on the wire nor in the roster ({:?})",
+            "declared tool {} is on the wire, the roster, nor the trigger bucket ({:?})",
             tool.name(),
             wire_names
         );
@@ -478,8 +480,8 @@ fn tool_road_prompt_is_the_base_prompt_under_the_child_kit_rewrite() {
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
     let expected = SYSTEM_PROMPT
         .replace(
-            "the default kit carries the read set `read_file` on the files the task needs — have it orient with `repo_map`/`search_content` and read only the files the task needs.",
-            "the default kit carries the read set (`repo_map`, `search_content`, `read_file`, `list_files`, `code_cell`) — have it orient with `repo_map`/`search_content` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `write_file`/`edit_file` and the approval gate. Pass the file-work dispatch rule down too: several files to read → one `read_file` with `paths: [...]`, a chain of file operations → one cell.",
+            "the default kit carries the read set `read_file` on the files the task needs — have it orient with `repo_map`/`search` and read only the files the task needs.",
+            "the default kit carries the read set (`repo_map`, `search`, `read_file`, `list_files`, `code_cell`) — have it orient with `repo_map`/`search` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `write_file`/`edit_file` and the approval gate. Pass the file-work dispatch rule down too: several files to read → one `read_file` with `paths: [...]`, a chain of file operations → one cell.",
         );
     assert_eq!(
         compose_system_prompt_for(&resolver, CodeExecMode::Tool, ""),
@@ -683,11 +685,11 @@ fn the_memory_index_does_not_ride_the_system_prompt() {
     );
 }
 
-/// protects: C 域 §3.1 layer ① — the injected `purpose` schema carries no
-/// description (each one would ride every request), so the prompt is the
-/// only place the model learns what to write: a short phrase. fails_when=
-/// the guidance lands in a dead copy instead of the composed prompt (the
-/// session 20260903_9255c25e lesson).
+/// protects: C 域 §3.1 layer ① — the prompt is where the model learns the
+/// demand tier (B-3 案一: which four calls must state purpose) and the
+/// length tier; the schema body carries only a one-line guide since
+/// 2026-12-04. fails_when=the guidance lands in a dead copy instead of the
+/// composed prompt (the session 20260903_9255c25e lesson).
 #[test]
 fn the_composed_prompt_teaches_the_purpose_rule() {
     let tmp = tempfile::tempdir().unwrap();
@@ -702,6 +704,18 @@ fn the_composed_prompt_teaches_the_purpose_rule() {
         prompt.contains("3-10 words"),
         "the length tier must reach the model"
     );
+    assert!(
+        prompt.contains("must carry a `purpose` argument"),
+        "the demanded tier (four heavy ops) must reach the model"
+    );
+    for tool in [
+        "`execute_command`",
+        "`spawn_agent`",
+        "`tool_register`",
+        "`task_cancel`",
+    ] {
+        assert!(prompt.contains(tool), "the demanded tier must name {tool}");
+    }
 }
 
 /// protects: goal continuity across a window rotation — the runaway of

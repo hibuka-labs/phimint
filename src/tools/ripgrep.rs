@@ -23,7 +23,7 @@ impl RipgrepTool {
 #[async_trait]
 impl Tool for RipgrepTool {
     fn name(&self) -> &'static str {
-        "search_content"
+        "search"
     }
 
     fn description(&self) -> &'static str {
@@ -99,7 +99,7 @@ impl Tool for RipgrepTool {
             .and_then(Value::as_u64)
             .unwrap_or(DEFAULT_MAX_MATCHES as u64) as usize;
 
-        tracing::info!(pattern = %pattern, path = ?path, "search_content");
+        tracing::info!(pattern = %pattern, path = ?path, "search");
 
         // `search` does blocking subprocess I/O; keep it off the async runtime.
         let root = self.workspace_root.clone();
@@ -138,10 +138,10 @@ mod tests {
     #[test]
     fn metadata_carries_identity() {
         let tool = RipgrepTool::new(std::env::temp_dir());
-        assert_eq!(tool.name(), "search_content");
+        assert_eq!(tool.name(), "search");
         assert!(!tool.description().is_empty());
         let md = tool.metadata();
-        assert_eq!(md.name, "search_content");
+        assert_eq!(md.name, "search");
         assert_eq!(md.origin, "phimint");
         // Schema names the required argument.
         assert_eq!(tool.schema()["required"][0], "pattern");

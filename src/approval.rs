@@ -285,7 +285,7 @@ fn verify_approval_request(args: &Value, workspace_root: &Path) -> Option<Approv
 fn classify_request(tool_name: &str, args: &Value) -> Option<ApprovalRequest> {
     match tool_name {
         // Read-only context tools — always auto-approved.
-        "read_file" | "list_files" | "search_content" | "repo_map" => None,
+        "read_file" | "list_files" | "search" | "repo_map" => None,
 
         // File mutations — prompt (Sensitive). `action_key` is scoped to the
         // path so `AllowAlways` grants a narrow standing approval (this file

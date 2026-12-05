@@ -1,7 +1,7 @@
-//! tool-socket P3 command-level integration tests (`add_tool` end-to-end + the
+//! tool-socket P3 command-level integration tests (`tool_register` end-to-end + the
 //! command face driving the socket board).
 //!
-//! These take the real product path: `AddTool::call` → `ExternalState::add_tool_from_agent` →
+//! These take the real product path: `ToolRegister::call` → `ExternalState::add_tool_from_agent` →
 //! **the TUI queue behind [`LiveApprovalGate::confirm_always`]** (the test plays
 //! the UI: it receives [`ApprovalItem`] and answers on `decision_tx`) → persist +
 //! register. The assertions pin three product promises:
@@ -27,7 +27,7 @@ use phimint::approval::build_live_approval;
 use phimint::external::commands::{self, ExternalCommand};
 use phimint::external::state::{Confirm, ExternalState, ToolHost};
 use phimint::testutil::abs_program;
-use phimint::tools::add_tool::AddTool;
+use phimint::tools::tool_register::ToolRegister;
 
 // ── Test fakes ────────────────────────────────────────────────────────────────
 
@@ -93,7 +93,7 @@ impl ToolHost for FakeHost {
 }
 
 /// Always allows (the command-face `/tools` path never prompts; the real prompt
-/// goes through the queue, see the two add_tool tests).
+/// goes through the queue, see the two tool_register tests).
 struct NoConfirm;
 
 #[async_trait::async_trait]
@@ -113,7 +113,7 @@ fn text_of(out: Vec<Content>) -> String {
         .join("\n")
 }
 
-// ── 1. add_tool end-to-end: full-picture confirm → persist + register ──────────────────────────────
+// ── 1. tool_register end-to-end: full-picture confirm → persist + register ──────────────────────────────
 
 /// Automated form of UX acceptance checklist item 3: the confirm box shows
 /// **the complete argv + absolute path + timeout**; after the nod tools.json is
@@ -128,7 +128,7 @@ async fn add_tool_end_to_end_registers_and_persists() {
         gate,
     )));
     let registry = Arc::new(RwLock::new(ToolRegistry::default()));
-    let tool = AddTool::new(Arc::clone(&state), Arc::downgrade(&registry));
+    let tool = ToolRegister::new(Arc::clone(&state), Arc::downgrade(&registry));
 
     // The test plays the UI: receive the approval item, record the copy, answer
     // allow. A recv timeout = the product never showed the box → fail loudly
@@ -140,11 +140,11 @@ async fn add_tool_end_to_end_registers_and_persists() {
             let item = tokio::time::timeout(std::time::Duration::from_secs(5), approval_rx.recv())
                 .await
                 .expect("timed out waiting for the confirm box")
-                .expect("add_tool must ask the human");
+                .expect("tool_register must ask the human");
             seen.lock().unwrap().push(item.request);
             item.decision_tx
                 .send(ApprovalDecision::AllowOnce)
-                .expect("add_tool is waiting on the decision");
+                .expect("tool_register is waiting on the decision");
         })
     };
 
@@ -224,20 +224,20 @@ async fn add_tool_denied_writes_nothing() {
         gate,
     )));
     let registry = Arc::new(RwLock::new(ToolRegistry::default()));
-    let tool = AddTool::new(Arc::clone(&state), Arc::downgrade(&registry));
+    let tool = ToolRegister::new(Arc::clone(&state), Arc::downgrade(&registry));
 
     let ui = tokio::spawn(async move {
         let item = tokio::time::timeout(std::time::Duration::from_secs(5), approval_rx.recv())
             .await
             .expect("timed out waiting for the confirm box")
-            .expect("add_tool must ask the human");
+            .expect("tool_register must ask the human");
         assert!(
             item.request.message.contains("argv"),
             "full facts before the decision"
         );
         item.decision_tx
             .send(ApprovalDecision::Deny)
-            .expect("add_tool is waiting on the decision");
+            .expect("tool_register is waiting on the decision");
     });
 
     let args = serde_json::json!({
@@ -273,7 +273,7 @@ async fn add_tool_literal_secret_refused_before_prompt() {
         gate,
     )));
     let registry = Arc::new(RwLock::new(ToolRegistry::default()));
-    let tool = AddTool::new(Arc::clone(&state), Arc::downgrade(&registry));
+    let tool = ToolRegister::new(Arc::clone(&state), Arc::downgrade(&registry));
 
     let args = serde_json::json!({
         "name": "leaky",
@@ -368,7 +368,7 @@ async fn add_tool_relative_program_refused_before_prompt() {
         gate,
     )));
     let registry = Arc::new(RwLock::new(ToolRegistry::default()));
-    let tool = AddTool::new(Arc::clone(&state), Arc::downgrade(&registry));
+    let tool = ToolRegister::new(Arc::clone(&state), Arc::downgrade(&registry));
 
     // `ScriptToolEntry::new` already runs `check_laws` — the relative path is
     // bounced here with `ToolArgsInvalid`, never reaching ExternalState.
@@ -394,7 +394,7 @@ async fn add_tool_relative_program_refused_before_prompt() {
 /// "Illegal entries never prompt" holds for the shape laws too: each malformed
 /// field is bounced as `ToolArgsInvalid` naming the field, and nothing reaches
 /// the confirm box, the registry, or tools.json. The table is the field→effect
-/// sweep over `AddTool::call`'s front door.
+/// sweep over `ToolRegister::call`'s front door.
 #[tokio::test]
 async fn add_tool_malformed_fields_are_bounced_naming_the_field() {
     let dir = tempfile::tempdir().unwrap();
@@ -405,7 +405,7 @@ async fn add_tool_malformed_fields_are_bounced_naming_the_field() {
         gate,
     )));
     let registry = Arc::new(RwLock::new(ToolRegistry::default()));
-    let tool = AddTool::new(Arc::clone(&state), Arc::downgrade(&registry));
+    let tool = ToolRegister::new(Arc::clone(&state), Arc::downgrade(&registry));
     let program = abs_program();
 
     let cases: Vec<(serde_json::Value, &str)> = vec![
@@ -459,7 +459,7 @@ async fn add_tool_malformed_fields_are_bounced_naming_the_field() {
         let err = outcome.expect_err(&format!("{args} must bounce"));
         match err {
             AgentError::ToolArgsInvalid { name, raw } => {
-                assert_eq!(name, "add_tool", "{args}");
+                assert_eq!(name, "tool_register", "{args}");
                 assert!(raw.contains(want), "{want} not named in: {raw}");
             }
             other => panic!("{args}: expected ToolArgsInvalid, got {other:?}"),
@@ -485,7 +485,7 @@ async fn add_tool_a_gone_registry_answers_with_a_named_error() {
         gate,
     )));
     let registry = Arc::new(RwLock::new(ToolRegistry::default()));
-    let tool = AddTool::new(Arc::clone(&state), Arc::downgrade(&registry));
+    let tool = ToolRegister::new(Arc::clone(&state), Arc::downgrade(&registry));
     drop(registry); // the port is gone before the call
 
     let args = serde_json::json!({

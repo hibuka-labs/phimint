@@ -9,4 +9,5 @@ mod prompt;
 mod purpose;
 mod support;
 mod tool_face;
+mod trigger_face;
 mod wiring;

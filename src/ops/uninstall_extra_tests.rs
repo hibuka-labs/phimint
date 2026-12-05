@@ -2,7 +2,7 @@
 //!
 //! `ops/uninstall.rs` is the product's own removal path — the plan it shows
 //! the user, the gates it puts in front of a destructive step, and the
-//! package-manager hand-off. `tools/current_model.rs`, `tools/add_tool.rs`,
+//! package-manager hand-off. `tools/current_model.rs`, `tools/tool_register.rs`,
 //! `tools/diagnostics.rs` and `shell/file_face.rs` are the small tool faces
 //! the agent sees.
 //!
@@ -430,7 +430,7 @@ fn external_state(dir: &Path) -> crate::external::state::ExternalState {
     crate::external::state::ExternalState::load(dir, dir, ledger)
 }
 
-/// protects: the `add_tool` face is the human-review entry point — it must
+/// protects: the `tool_register` face is the human-review entry point — it must
 /// declare the full entry in its schema (name, description, run, timeout,
 /// env, parameters) and mark the first three as REQUIRED. A schema that
 /// accepted a tool without a `run` would let the model mount something that
@@ -439,16 +439,16 @@ fn external_state(dir: &Path) -> crate::external::state::ExternalState {
 /// no_claim: that the confirmation popup shows the entry.
 #[test]
 fn the_add_tool_face_declares_the_whole_entry() {
-    use crate::tools::add_tool::AddTool;
+    use crate::tools::tool_register::ToolRegister;
     use phi_agent::Tool;
 
     let dir = tempfile::tempdir().expect("tmpdir");
-    let tool = AddTool::new(
+    let tool = ToolRegister::new(
         std::sync::Arc::new(tokio::sync::Mutex::new(external_state(dir.path()))),
         std::sync::Weak::new(),
     );
 
-    assert_eq!(tool.name(), "add_tool");
+    assert_eq!(tool.name(), "tool_register");
     let schema = tool.schema();
     let required = schema["required"]
         .as_array()
@@ -483,7 +483,7 @@ fn the_add_tool_face_declares_the_whole_entry() {
     }
 }
 
-/// protects: the `add_tool` description must name the human-confirmation
+/// protects: the `tool_register` description must name the human-confirmation
 /// boundary — the whole point of the tool is that a human sees the full
 /// argv, the absolute path, the timeout and the env references before
 /// anything is mounted. A description that dropped that would let the model
@@ -492,11 +492,11 @@ fn the_add_tool_face_declares_the_whole_entry() {
 /// no_claim: the confirmation popup's own wording.
 #[test]
 fn the_add_tool_face_names_the_confirmation_boundary() {
-    use crate::tools::add_tool::AddTool;
+    use crate::tools::tool_register::ToolRegister;
     use phi_agent::Tool;
 
     let dir = tempfile::tempdir().expect("tmpdir");
-    let tool = AddTool::new(
+    let tool = ToolRegister::new(
         std::sync::Arc::new(tokio::sync::Mutex::new(external_state(dir.path()))),
         std::sync::Weak::new(),
     );

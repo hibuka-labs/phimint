@@ -211,12 +211,12 @@ fn frame_reel() {
     snap(&mut app);
 
     app.handle_event(TuiEvent::Runtime(reel_tool_started(
-        "search_content",
+        "search",
         r#"{"query":"bg_wake|BG_WAKE_QUIET"}"#,
     )));
     snap(&mut app);
     app.handle_event(TuiEvent::Runtime(reel_tool_finished(
-        "search_content",
+        "search",
         "12 matches in 3 files",
     )));
     snap(&mut app);

@@ -25,12 +25,12 @@ use phi_agent_tui::ToolDisplay;
 pub const HIDE_CALLS: &[&str] = &[
     // 只reads/search/structure/diagnostics: the call is process
     "read_file",
-    "search_content",
+    "search",
     "repo_map",
     "diagnostics",
     "memory_read",
-    "notes_read_file",
-    "read_image",
+    "notes_read",
+    "view_image",
     "task_output",
     "history",
     "history_read_item",
@@ -50,7 +50,7 @@ pub const HIDE_CALLS: &[&str] = &[
     "browser_read_links",
     "browser_tab_list",
     // plumbing bookkeeping
-    "activate_tool",
+    "tool_search",
     // fan-out dispatch (task panel and ledger rows are separate)
     "spawn_agent",
     "send_message",
@@ -81,40 +81,58 @@ pub const VERBOSE: ToolDisplay = ToolDisplay {
 
 // ── Purpose column (C 域 §3.1): does a call declare `purpose`? ─────────
 //
-// 判刀：写/执行类（改仓库 / 动机器 / 改自用状态 / 派单）的调用先说目的——
-// 降乱调、可判责；只读/琐碎查询不注（成本减半，覆盖面取 Claude Code 形态）。
+// Three verdicts (B-3 案一, 2026-12-04 — this column was two lists before):
+// 判刀：purpose 是给「看不见意图」的操作用的——shell/委派/装代码/杀活先说
+// 目的（降乱调、可判责）；文件写类的意图在 diff 与 consent 弹窗里本可见，
+// purpose 只作自愿通道（缺省记 "unstated"，不罚不拦）；只读/琐碎查询不注。
 // The kernel injects at the definition throat (agent-base
-// `render_tool_definition`); this column is the verdict.
+// `render_tool_definition`); this table is the verdict.
 //
-// The desktop-class surfaces (phi-ns) are deliberately absent from both
+// The desktop-class surfaces (phi-ns) are deliberately absent from all
 // lists: unlisted tools fail safe to required (I 域 §3.6「新工具默认全显 +
 // purpose 必填」), which is exactly the verdict for 动机器 tools — and for
-// MCP / plugin tools whose names arrive at runtime.
+// MCP / plugin tools whose names arrive at runtime. `decompose` /
+// `followup_task` ride that fail-safe too (delegation class, non-wire).
 
-/// Writes/execution/state mutations — the call must say why.
+/// Heavy calls whose intent is invisible before they run — the call must
+/// say why. Exactly the four wire heavy ops (B-3 案一): shell (largest blast
+/// radius), delegation (costs money), plugin mount (installs executable
+/// code), kill (someone else's work).
 pub const PURPOSE_REQUIRED: &[&str] = &[
-    // execution / code
+    // execution — a command could do anything
     "execute_command",
-    "code_cell",
-    "verify",
-    // file mutation
+    // delegation — dispatched work spends money and time
+    "spawn_agent",
+    // plugin mount — installs executable code
+    "tool_register",
+    // kill — ends someone else's work
+    "task_cancel",
+];
+
+/// Writes whose intent is already visible (the diff, the cell code, the
+/// consent dialog) — `purpose` rides as a voluntary channel (optional
+/// property, never demanded). A call that skips it audits as "unstated".
+pub const PURPOSE_OPTIONAL: &[&str] = &[
+    // file mutation — the diff is the intent
     "write_file",
     "edit_file",
-    // self-notes are still writes (I 域 §3.6: 写记忆 → 必填)
+    // self-notes are still writes
     "memory_write",
     "memory_delete",
-    "notes_write_file",
+    "notes_write",
     "notes_append_to_file",
+    // planning / task panel
     "update_plan",
-    // sub-agent lifecycle — dispatched work changes the world
-    "spawn_agent",
+    "task_input",
+    // execution whose payload IS the intent (the cell code, the check)
+    "code_cell",
+    "verify",
+    // sub-agent lifecycle — the message content is the intent; closing
+    // tidies up (`task_cancel` is the killer, and it stays required)
     "send_message",
-    "followup_task",
     "close_agent",
-    "decompose",
-    // plugin mount (插件安装类)
-    "add_tool",
-    // browser: everything that drives the session (reads live across)
+    // browser driving (light ops; the face is being withdrawn to the
+    // plugin layer — tool-adjustment-design §2.6)
     "browser_navigate",
     "browser_click",
     "browser_hover",
@@ -131,26 +149,23 @@ pub const PURPOSE_REQUIRED: &[&str] = &[
     "browser_close",
     "browser_restart",
     "browser_evaluate",
-    // canvas renders machine-side state
+    // canvas renders machine-side state — the render is the intent
     "canvas_open",
     "canvas_push",
     "canvas_close",
-    // task panel mutations
-    "task_input",
-    "task_cancel",
 ];
 
 /// Reads / trivial queries — zero injection (the model already says what it
 /// is looking for, and these ride every other turn).
-pub const PURPOSE_OPTIONAL: &[&str] = &[
+pub const PURPOSE_EXEMPT: &[&str] = &[
     // reads / searches / structure
     "read_file",
-    "search_content",
+    "search",
     "repo_map",
     "diagnostics",
-    "read_image",
+    "view_image",
     "memory_read",
-    "notes_read_file",
+    "notes_read",
     // history reads
     "history",
     "history_read_item",
@@ -171,16 +186,16 @@ pub const PURPOSE_OPTIONAL: &[&str] = &[
     "browser_read_links",
     "browser_tab_list",
     // plumbing / interaction
-    "activate_tool",
+    "tool_search",
     "skill",
     "ask_user",
 ];
 
-/// The verdict carrier for the kernel's injection throat: optional = the
-/// read column above, unlisted = fail-safe required (a new tool mutates
-/// until it is explicitly downgraded in this table).
+/// The verdict carrier for the kernel's injection throat: three explicit
+/// columns, unlisted = fail-safe required (a new tool mutates until it is
+/// explicitly downgraded in this table).
 pub fn purpose_policy() -> PurposePolicy {
-    PurposePolicy::new(PURPOSE_OPTIONAL.iter().copied(), true)
+    PurposePolicy::new(PURPOSE_REQUIRED, PURPOSE_OPTIONAL, PURPOSE_EXEMPT, true)
 }
 
 #[cfg(test)]
@@ -201,7 +216,7 @@ mod tests {
             "write_file",
             "edit_file",
             "memory_write",
-            "notes_write_file",
+            "notes_write",
             "memory_delete",
             "close_agent",
             "verify",
@@ -213,7 +228,7 @@ mod tests {
         // findings: both rows hide too (the evidence layer lives behind
         // /audit; the screen keeps the conclusion layer)
         for tool in [
-            "search_content",
+            "search",
             "history_search_contents",
             "repo_map",
             "diagnostics",
@@ -230,7 +245,7 @@ mod tests {
             "task_output",
             "browser_snapshot",
             "current_model",
-            "activate_tool",
+            "tool_search",
         ] {
             assert!(TOOL_DISPLAY.hides_call(tool), "{tool} call hides");
             assert!(TOOL_DISPLAY.hides_result(tool), "{tool} result hides");
@@ -255,10 +270,10 @@ mod tests {
     fn verbose_mode_hides_nothing() {
         for tool in [
             "read_file",
-            "search_content",
+            "search",
             "repo_map",
             "spawn_agent",
-            "activate_tool",
+            "tool_search",
             "task_output",
         ] {
             assert!(!VERBOSE.hides_call(tool), "{tool} call shows in verbose");
@@ -289,58 +304,72 @@ mod tests {
     #[test]
     fn the_purpose_column_is_clean_data() {
         let mut seen = std::collections::HashSet::new();
-        for tool in PURPOSE_REQUIRED.iter().chain(PURPOSE_OPTIONAL.iter()) {
+        for tool in PURPOSE_REQUIRED
+            .iter()
+            .chain(PURPOSE_OPTIONAL.iter())
+            .chain(PURPOSE_EXEMPT.iter())
+        {
             assert!(seen.insert(*tool), "duplicate purpose verdict: {tool}");
         }
     }
 
-    /// protects: the write-class verdicts are pinned (C 域 §3.1: edit /
-    /// write / bash / code_cell / 插件安装类 declare purpose). fails_when:
-    /// a write tool silently drops off the required column. no_claim: that
-    /// these are all the writes there are (unlisted tools fail safe).
+    /// protects: the required tier is exactly the four heavy ops (B-3 case
+    /// one, 2026-12-04): shell / delegation / plugin mount / kill declare
+    /// AND demand purpose. fails_when: a light op sneaks back into the
+    /// demanded column (the over-required state this regrade exists to end).
+    /// no_claim: that these are all the heavy ops there are (unlisted tools
+    /// fail safe).
     #[test]
-    fn write_class_verdicts_are_pinned() {
+    fn the_required_tier_is_the_four_heavy_ops() {
         let policy = purpose_policy();
         for tool in [
             "execute_command",
-            "code_cell",
-            "write_file",
-            "edit_file",
-            "memory_write",
-            "notes_write_file",
-            "add_tool",
             "spawn_agent",
-            "browser_navigate",
-            "verify",
+            "tool_register",
+            "task_cancel",
         ] {
             assert!(
                 PURPOSE_REQUIRED.contains(&tool),
                 "{tool} must be listed as required"
             );
-            assert!(policy.requires_purpose(tool), "{tool} must declare purpose");
+            assert!(policy.requires_purpose(tool), "{tool} must demand purpose");
         }
+        assert_eq!(
+            PURPOSE_REQUIRED.len(),
+            4,
+            "B-3 case one pins the demanded column at four"
+        );
     }
 
-    /// protects: the read-class verdicts are pinned — zero injection on the
-    /// read column (the cost half of the Claude Code shape). fails_when: a
-    /// read tool starts demanding purpose. no_claim: which reads exist.
+    /// protects: the optional tier declares without demanding -- the write
+    /// whose intent is visible keeps the voluntary channel (property on the
+    /// wire) but a purposeless call stays schema-legal. fails_when: a
+    /// downgraded write silently loses its channel (it would be the exempt
+    /// tier) or regains the demand (it would be the required tier).
     #[test]
-    fn read_class_verdicts_are_pinned() {
+    fn the_optional_tier_declares_without_demanding() {
         let policy = purpose_policy();
         for tool in [
-            "read_file",
-            "search_content",
-            "repo_map",
-            "diagnostics",
-            "memory_read",
-            "list_files",
-            "browser_snapshot",
-            "activate_tool",
-            "ask_user",
+            "write_file",
+            "edit_file",
+            "code_cell",
+            "verify",
+            "memory_write",
+            "notes_write",
+            "update_plan",
+            "task_input",
+            "send_message",
+            "close_agent",
+            "browser_navigate",
+            "canvas_push",
         ] {
             assert!(
                 PURPOSE_OPTIONAL.contains(&tool),
                 "{tool} must be listed as optional"
+            );
+            assert!(
+                policy.declares_purpose(tool),
+                "{tool} must keep the voluntary channel"
             );
             assert!(
                 !policy.requires_purpose(tool),
@@ -349,14 +378,48 @@ mod tests {
         }
     }
 
-    /// protects: the fail-safe (I 域 §3.6) — a tool this table has never
-    /// seen (a new plugin, an MCP proxy, the desktop-class surfaces) is a
-    /// write until explicitly downgraded: 宁多不静默漏. fails_when: an
-    /// unlisted tool escapes the purpose requirement.
+    /// protects: the exempt tier is pinned -- zero injection on the read
+    /// column (the cost half of the Claude Code shape). fails_when: a read
+    /// tool starts carrying purpose. no_claim: which reads exist.
+    #[test]
+    fn read_class_verdicts_are_pinned() {
+        let policy = purpose_policy();
+        for tool in [
+            "read_file",
+            "search",
+            "repo_map",
+            "diagnostics",
+            "memory_read",
+            "list_files",
+            "browser_snapshot",
+            "tool_search",
+            "ask_user",
+        ] {
+            assert!(
+                PURPOSE_EXEMPT.contains(&tool),
+                "{tool} must be listed as exempt"
+            );
+            assert!(
+                !policy.declares_purpose(tool),
+                "{tool} must not carry purpose at all"
+            );
+        }
+    }
+
+    /// protects: the fail-safe (I domain 3.6) -- a tool this table has never
+    /// seen (a new plugin, an MCP proxy, the desktop-class surfaces, and the
+    /// non-wire delegation tools `decompose`/`followup_task`) is a write
+    /// until explicitly downgraded: over-cover rather than silently miss.
+    /// fails_when: an unlisted tool escapes the purpose requirement.
     #[test]
     fn unlisted_tools_fail_safe_to_required() {
         let policy = purpose_policy();
-        for tool in ["some_plugin_from_the_socket", "desk_move_pointer"] {
+        for tool in [
+            "some_plugin_from_the_socket",
+            "desk_move_pointer",
+            "decompose",
+            "followup_task",
+        ] {
             assert!(policy.requires_purpose(tool), "{tool} must fail safe");
         }
     }

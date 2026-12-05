@@ -13,7 +13,7 @@ IMPORTANT: Assist with authorized security testing, defensive security, CTF chal
  - Tools run behind a user-selected permission mode; a denied call means the user declined it — adjust, don't retry verbatim.
  - The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results.
  - Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.
- - Every call to a write or execution tool (edits, writes, shell, code cells, dispatching work) carries a `purpose` argument: one short phrase of 3-10 words saying why this call happens — the change for an edit, the reason for a command. Reads and queries need none.
+ - Four calls must carry a `purpose` argument — `execute_command`, `spawn_agent`, `tool_register`, `task_cancel`: one short phrase of 3-10 words saying why this call happens. Any other tool takes `purpose` only when the reason is not obvious from the change itself; skipping it never blocks the call. Reads and queries need none.
  - Reference code as `file_path:line_number` — it's clickable.
  - Sub-agent reports and background task outputs arrive on their own and wake you — when you are waiting on them and have no other work, end your turn instead of polling `list_agents`/`task_output` to wait.
  - In a sub-agent task brief, write workspace paths relative to the workspace root. The root is injected into every child as fact and is the only path authority; never hand-write an absolute workspace path in a brief — transcribing a long root drops segments, and a child launched at a wrong root wastes its whole run.
@@ -51,19 +51,19 @@ pub(super) const CODE_CELL_BULLET: &str = "- `code_cell` — run chained work in
 /// honest against the live prompt. The trailing newline belongs to the fragment.
 /// Test-only: the fragment test keeps this copy honest against the live prompt.
 #[cfg(test)]
-pub(super) const FILE_TOOLS_BULLET: &str = "- `read_file` / `write_file` / `edit_file` / `list_files` — the file set. `search_content` finds text, `repo_map` gives structure, `execute_command` runs builds and tests, `diagnostics` is a quick post-edit check, `update_plan` fits a task of three or more steps. Prefer these over shell — `read_file` instead of `cat`, `search_content` instead of `grep` — because shell bypasses output limits and tool controls.\n";
+pub(super) const FILE_TOOLS_BULLET: &str = "- `read_file` / `write_file` / `edit_file` / `list_files` — the file set. `search` finds text, `repo_map` gives structure, `execute_command` runs builds and tests, `diagnostics` is a quick post-edit check, `update_plan` fits a task of three or more steps. Prefer these over shell — `read_file` instead of `cat`, `search` instead of `grep` — because shell bypasses output limits and tool controls.\n";
 
 /// The tool road's one prompt rewrite: a sub-agent's kit carries `code_cell`
 /// alongside the read pair (see `child_multi_agent_config`), read-only, and
 /// the file-work dispatch rule travels with the task. Anchored on the base
 /// prompt's read-set sentence (the CODE_CELL_BULLET lesson: anchors are
 /// fragments, never headings). The base sentence stays true without the
-/// rewrite — the kit really does carry `repo_map`/`search_content`/
+/// rewrite — the kit really does carry `repo_map`/`search`/
 /// `read_file`/`list_files` — so a missed anchor degrades to the shorter
 /// truth, never to a lie.
 pub(super) const TOOL_ROAD_CHILD_KIT_REPLACEMENT: (&str, &str) = (
-    "the default kit carries the read set (`repo_map`, `search_content`, `read_file`, `list_files`) — have it orient with `repo_map`/`search_content` and read only the files the task needs.",
-    "the default kit carries the read set (`repo_map`, `search_content`, `read_file`, `list_files`, `code_cell`) — have it orient with `repo_map`/`search_content` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `write_file`/`edit_file` and the approval gate. Pass the file-work dispatch rule down too: several files to read → one `read_file` with `paths: [...]`, a chain of file operations → one cell.",
+    "the default kit carries the read set (`repo_map`, `search`, `read_file`, `list_files`) — have it orient with `repo_map`/`search` and read only the files the task needs.",
+    "the default kit carries the read set (`repo_map`, `search`, `read_file`, `list_files`, `code_cell`) — have it orient with `repo_map`/`search` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `write_file`/`edit_file` and the approval gate. Pass the file-work dispatch rule down too: several files to read → one `read_file` with `paths: [...]`, a chain of file operations → one cell.",
 );
 
 /// The act road's own protocol section (M3 T10d prompt switching): the action
@@ -97,8 +97,8 @@ You have access to private tools for managing long-running context:
 
 - **history**: Read-only access to previous context windows. Use `history_list_windows` to see what's available,
   `history_search_contents` to find specific information, and `history_read_item` to read details.
-- **notes**: A persistent scratchpad that survives context window transitions. Use `notes_write_file` and
-  `notes_append_to_file` to save important state, decisions, progress, and findings. Use `notes_read_file`
+- **notes**: A persistent scratchpad that survives context window transitions. Use `notes_write` and
+  `notes_append_to_file` to save important state, decisions, progress, and findings. Use `notes_read`
   to retrieve them later.
   **Important**: when a window is about to close (you receive a budget warning or a fallback notice),
   write a handoff summary to the note file `thread_hint.md` — it is injected automatically at the top
@@ -153,7 +153,7 @@ You have a persistent memory directory at `{memory_root}`. Memories survive acro
 
 ### Current memory index
 
-Not injected into this prompt. Call `memory_list` to read it when the task could plausibly use it. Treat what it returns as a list of **places that exist**, not a to-do list: a topic appearing there is not a reason to go look at it, and nothing in it is more interesting than the request in front of you.
+Not injected into this prompt. The `memory_*` tools are named in the roster, not mounted — load them first (`tool_search` with `memory_list`) when the task could plausibly use it. Treat what it returns as a list of **places that exist**, not a to-do list: a topic appearing there is not a reason to go look at it, and nothing in it is more interesting than the request in front of you.
 
 ### Tools
 
@@ -178,7 +178,7 @@ Not injected into this prompt. Call `memory_list` to read it when the task could
 
 ### How to recall
 
-Call `memory_list` first, scan what it returns by `description`, and open only the relevant ones with `read_file {memory_root}/<name>.md` — the index row names the file. Recall is selective by design — do not read everything."#;
+Load `memory_list` first (open it with `tool_search` if it is not on your list yet), scan what it returns by `description`, and open only the relevant ones with `read_file {memory_root}/<name>.md` — the index row names the file. Recall is selective by design — do not read everything."#;
 
 /// [`compose_system_prompt`] for a configured code road (M3 T10d prompt
 /// switching): tool keeps the base prompt under the child-kit rewrite, act

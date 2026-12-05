@@ -688,7 +688,7 @@ async fn remove_script_tool_takes_the_displayed_key() {
     assert!(report.contains("no script tools installed"), "{report}");
 }
 
-// ── agent-written tools (add_tool) ───────────────────────────────
+// ── agent-written tools (tool_register) ───────────────────────────────
 
 #[tokio::test]
 async fn agent_add_tool_writes_registers_after_full_facts_allow() {

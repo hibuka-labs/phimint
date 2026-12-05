@@ -1,4 +1,4 @@
-//! `add_tool` — the human-review entry point for agent-written tools
+//! `tool_register` — the human-review entry point for agent-written tools
 //! (tool-socket P3).
 //!
 //! "Hook up my deploy.sh as a tool" → this tool writes the entry → **full
@@ -25,12 +25,12 @@ use tokio::sync::{Mutex, RwLock};
 use crate::external::state::ExternalState;
 
 /// Agent's self-written tool entry point (see module docs).
-pub struct AddTool {
+pub struct ToolRegister {
     external: Arc<Mutex<ExternalState>>,
     registry: Weak<RwLock<phi_agent::ToolRegistry>>,
 }
 
-impl AddTool {
+impl ToolRegister {
     /// `external` = the patch panel; `registry` = the registry port (Weak,
     /// cycle-proof).
     pub fn new(
@@ -42,9 +42,9 @@ impl AddTool {
 }
 
 #[async_trait]
-impl Tool for AddTool {
+impl Tool for ToolRegister {
     fn name(&self) -> &'static str {
-        "add_tool"
+        "tool_register"
     }
 
     fn description(&self) -> &'static str {
@@ -97,7 +97,7 @@ impl Tool for AddTool {
 
     async fn call(&self, args: &Value, ctx: &ToolContext) -> AgentResult<Vec<Content>> {
         let invalid = |raw: String| AgentError::ToolArgsInvalid {
-            name: "add_tool".to_string(),
+            name: "tool_register".to_string(),
             raw,
         };
 

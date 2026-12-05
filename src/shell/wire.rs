@@ -37,7 +37,7 @@ use crate::shell::skills::{
     ActiveSkillEntry, SkillResolver, SkillScope, SkillTelemetry, append_active_skills,
     load_active_skills, save_active_skills, sync_active_set,
 };
-use crate::tools::canvas::{CanvasActivity, canvas_tool_adapters, new_canvas_tools};
+use crate::tools::canvas::{CanvasActivity, new_canvas_tools};
 
 // ── Update slot ─────────────────────────────────────────────────────────
 
@@ -152,6 +152,13 @@ pub fn notice_probe() -> NoticeProbe {
         // user fixes the config without leaving the transcript.
         if let Some(notice) = crate::model::auth_watch::take_notice() {
             out.push(notice);
+        }
+        // The diagnostics push leg (tool-adjustment-design §3.7 推送层): one
+        // system line per non-empty publishDiagnostics — the false-clean
+        // rescue. The queue is drained one line per tick, matching the
+        // probe's one-shot contract.
+        while let Some(line) = crate::agent::trigger::take_diagnostics_notice() {
+            out.push(line);
         }
         out
     })
@@ -555,15 +562,12 @@ impl Wire {
                     &session_id,
                     Arc::new(ConsentLauncher(canvas_host.clone())),
                 );
-                // Browser tool-face loading: the tool-face middleware asks
-                // this probe before every LLM call, so bind this session's
-                // canvas here — open / close / crash need no separate
-                // notification (it reads the live canvas each turn).
+                // 设计域撤出 (tool-adjustment-design §2.6, B-4, 2026-12-05):
+                // the `canvas_*` LLM tools no longer register — the face is
+                // withdrawn. The host/kit plumbing below stays bound so the
+                // library code keeps its runtime for the plugin-layer return.
                 wire.activity.bind(canvas_tools.clone()).await;
-                let mut tools: Vec<Arc<dyn Tool>> = canvas_tool_adapters(canvas_tools.clone())
-                    .into_iter()
-                    .map(|tool| Arc::new(tool) as Arc<dyn Tool>)
-                    .collect();
+                let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
                 // `ask_user` — the text half of the design routing: a concept
                 // choice answered in a terminal picker instead of on the
                 // canvas. Root-only like `canvas_*`. The run loop services the

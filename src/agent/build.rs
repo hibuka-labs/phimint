@@ -127,9 +127,22 @@ pub async fn build_with_code_exec(
     // every LLM call. See `browser_face`.
     let canvas_activity = Arc::new(crate::tools::canvas::CanvasActivity::new());
 
+    // The session's tool-mount state (tool-adjustment-design §3.1): shared by
+    // the trigger policy, the rotation hook below and `tool_search` — one
+    // activation ledger for all three openers.
+    let activation = phi_agent::ToolActivation::new();
+
     // Background task registry: shared between LocalShellTool, TaskOutputTool,
     // TaskCancelTool, and the TUI tick loop.
     let bg_registry = BackgroundTaskRegistry::new(4); // max 4 concurrent bg tasks
+
+    // The face-maintenance ledger (tool-adjustment-design §3.2): turn clock,
+    // per-tool last use, the dirty flag — the exit side's one state. Owns a
+    // clone of the mount ledger and the bg registry for its exemption table.
+    let face_state = Arc::new(crate::agent::trigger::FaceState::new(
+        activation.clone(),
+        Some(Arc::clone(&bg_registry)),
+    ));
     // Shell-output overflow sink (G3): mounted with the code-exec engine's
     // artifact store below — registration runs first, so the sink starts
     // unmounted and every spill before (or without) a mount keeps the plain
@@ -270,7 +283,7 @@ pub async fn build_with_code_exec(
 
     let mut system_prompt = compose_system_prompt_for(&skill_resolver, code_road, &ns_face);
     // The roster: which capabilities are named but not mounted. Same split as
-    // Claude Code — the prompt says what exists, `activate_tool` says how to
+    // Claude Code — the prompt says what exists, `tool_search` says how to
     // open it. Rendered from the table `defer_tool` walks below.
     system_prompt.push_str(&super::deferred::roster());
 
@@ -382,6 +395,7 @@ pub async fn build_with_code_exec(
             Arc::clone(&scope),
             "main".to_string(),
         ));
+        compactor.set_rotation_face(Arc::clone(&face_state));
 
         // Store globally so the TUI can check reset_count
         crate::shell::context_rotation::set_global_compactor(Arc::clone(&compactor));
@@ -482,6 +496,9 @@ pub async fn build_with_code_exec(
         })
         .register_tool(RipgrepTool::new(workspace_root.clone()))
         .register_tool(RepoMapTool::new(workspace_root.clone()))
+        // web_fetch (D2, tool-adjustment-design §2.6): the reading half of the
+        // web trio — deferred like the rest of the web family.
+        .register_tool(crate::tools::web_fetch::WebFetchTool::new())
         // verify gate, mechanism half (design §5.2): spawn the project's
         // compile-level check directly and record the real exit code in the
         // shared ledger. It is the only component that can mint a green light,
@@ -500,14 +517,6 @@ pub async fn build_with_code_exec(
         // at build time, this middleware keeps it current without duplication.
         .middleware(crate::shell::skills::SkillCatalogRefreshMiddleware::new(
             Arc::clone(&skill_resolver),
-        ))
-        // Browser tool-face loading: the 22 browser tools register below, this
-        // middleware narrows the face to the canvas minimum while the design
-        // canvas is live and announces the change in the system prompt. The
-        // canvas opens mid-session, so the composition is per-turn — the
-        // activity is bound per session by `run` (see `browser_face`).
-        .middleware(crate::shell::browser_face::BrowserToolFaceMiddleware::new(
-            Arc::clone(&canvas_activity),
         ))
         // File-op faces (file_face): a dead code road drops `code_cell` from
         // the wire, and the `PHIMINT_FILE_TOOL_FACE=code` rollback drops the
@@ -557,10 +566,14 @@ pub async fn build_with_code_exec(
         // (20 silent turns), so this stays a backstop against a runaway loop.
         .execution_max_turns(256);
 
-    builder = register_diagnostics(builder, &workspace_root);
+    builder = register_diagnostics(builder, &workspace_root, activation.clone());
 
-    let (next, browser_tool_names) = register_browser_tools(builder);
-    builder = next;
+    // 设计域撤出 (tool-adjustment-design §2.6, B-4, 2026-12-05): browser_* and
+    // canvas_* leave the core tool face — not mounted, not named, not gone
+    // (the phi-tools/CDP code stays in the library for the plugin-layer
+    // return). The child exclusion list stays as a parameter for the day a
+    // non-core face comes back.
+    let browser_tool_names: Vec<String> = Vec::new();
 
     // Code road attachment: the engine was assembled above (its face already
     // seeded the act prompt); here it lands on the agent builder — the
@@ -630,6 +643,16 @@ pub async fn build_with_code_exec(
     // `policy` is consumed by the approval wiring below.
     let has_policy = policy.is_some();
 
+    // Event-triggered mounting (tool-adjustment-design §3.1): the trigger
+    // half rides the same policy seam the consent gate uses — `after_call` is
+    // the only hook that sees "a tool just succeeded" with its args (the pty
+    // leg needs them). Composed, not replaced: every verdict still delegates
+    // inward, and `has_policy` above keeps its original meaning. The face
+    // ledger rides along: every call is a use (§3.2).
+    let trigger_policy = crate::agent::trigger::TriggerPolicy::new(policy, activation.clone());
+    trigger_policy.set_face(Arc::clone(&face_state));
+    let policy: Option<Arc<dyn ToolPolicy>> = Some(Arc::new(trigger_policy));
+
     // Spawn model-route seam (multi-model routing decision 1): with the live
     // model store and the scene table in hand, replace the default
     // multi-agent factory so the spawn tool's `model` argument is resolved at
@@ -649,7 +672,18 @@ pub async fn build_with_code_exec(
         // Children share this process's cwd — the same base fact the
         // default factory injects into each child's prompt.
         let child_cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let face_for_probe = Arc::clone(&face_state);
         builder = builder.with_multi_agent_tool_factory(Arc::new(move |runtime| {
+            // The children-liveness probe for the face exemptions (§3.2):
+            // the same busy rule `list_agents` applies. Wired here because
+            // the runtime handle exists exactly at this seam.
+            let probe_src = runtime.clone();
+            face_for_probe.set_children_probe(Arc::new(move || {
+                probe_src
+                    .list_agents()
+                    .iter()
+                    .any(|a| a.status == "running" || a.status == "queued")
+            }));
             crate::agent::spawn_resolve::wrap_multi_agent_tools(
                 phi_kernel_tools::multi_agent::create_all_tools(runtime, child_cwd.clone()),
                 Arc::clone(&source),
@@ -659,8 +693,9 @@ pub async fn build_with_code_exec(
     }
 
     // A policy is what makes approval meaningful (see approval.rs). Only `ask`
-    // and `deny` modes carry one; `auto` leaves it unset, so every call is
-    // approved without consulting the handler.
+    // and `deny` modes carry a consent policy; `auto` carries the trigger half
+    // alone (inner `None` = every call approved without consulting the
+    // handler — same as unset, plus event mounting).
     if let Some(p) = policy {
         builder = builder.tool_policy(p);
     }
@@ -682,6 +717,11 @@ pub async fn build_with_code_exec(
         DefaultGuard::with_llm_client(guard_config, judge_client),
     )));
 
+    // Face maintenance (tool-adjustment-design §3.2): the turn clock and the
+    // idle sweep. BEFORE the nudges on purpose — it only touches mount state.
+    builder = builder.middleware(crate::agent::trigger::FaceMaintenance::new(Arc::clone(
+        &face_state,
+    )));
     // Max turns nudge: firm message on the last 3 turns before the hard limit.
     builder = builder.middleware(MaxTurnsNudgeMiddleware::new(MaxTurnsNudgeConfig {
         threshold: 3,
@@ -711,44 +751,61 @@ pub async fn build_with_code_exec(
         builder = builder.middleware(crate::model::identity::ModelIdentityStamp::new(store));
     }
 
-    // Tool face (notes/tool-face-design.md): the init face is fixed — mount
-    // what this shape of work reaches for, name the rest. The candidates are
-    // rendered here because this is the only place that holds the tool
-    // instances. Growing the mounted set takes an explicit decision: the
-    // pinned count lives in `src/agent/tests/tool_face.rs`.
-    let activation = phi_agent::ToolActivation::new();
+    // Tool face (tool-adjustment-design §1.3): the init face is fixed — mount
+    // what this shape of work reaches for, name the rest, and let events mount
+    // the six trigger-bucket tools. The candidates are rendered here because
+    // this is the only place that holds the tool instances. Growing the
+    // mounted set takes an explicit decision: the pinned count lives in
+    // `src/agent/tests/tool_face.rs`.
     let mut candidates = Vec::new();
-    for (name, _) in super::deferred::DEFERRED_TOOLS {
+    for (name, _) in super::deferred::DEFERRED_TOOLS
+        .iter()
+        .chain(super::deferred::TRIGGERED_TOOLS.iter())
+    {
         match builder.defer_tool(name) {
             Some(definition) => candidates.push((
                 (*name).to_string(),
                 phi_agent::ToolExposure::Deferred,
                 definition,
             )),
-            // A roster entry with no tool behind it is a lie the model pays a
-            // turn to discover.
-            None => tracing::warn!(tool = name, "roster names a tool that is not registered"),
+            // Not registered *yet* is fine — the mark holds and the shared
+            // catalog below fills in when a late registration lands (the
+            // memory tools register inside `PhiAgent::build`). A roster entry
+            // that never registers is a lie the pin tests catch, not this warn.
+            None => tracing::debug!(tool = name, "deferred tool not registered yet"),
         }
     }
-    let activate_tool = phi_agent::ActivateTool::new(activation.clone(), candidates);
+    let tool_search = phi_agent::ToolSearch::new(activation.clone(), candidates);
     builder = builder
         .with_tool_activation(activation)
-        .register_tool_arc(activate_tool.clone());
+        // The rename batch's migration story (tool-adjustment-design §3.8):
+        // a call to a retired name fails naming its replacement.
+        .with_renames(
+            [
+                ("activate_tool", "tool_search"),
+                ("add_tool", "tool_register"),
+                ("read_image", "view_image"),
+                ("search_content", "search"),
+                ("notes_read_file", "notes_read"),
+                ("notes_write_file", "notes_write"),
+            ]
+            .into_iter()
+            .map(|(old, new)| (old.to_string(), new.to_string()))
+            .collect(),
+        )
+        .register_tool_arc(tool_search.clone());
 
     // Single construction point for the child multi-agent config (the
     // has_policy argument picks the permission mode; the write switch is
-    // fully open since T11 — see the function docs). It sits here, after the
-    // last registration, because the per-kind whitelist manifest (D 域 #17)
-    // is computed from `business_tool_names()` — exactly the roster children
-    // inherit, so the manifest can neither name a phantom nor miss a
-    // resident.
-    let child_roster = builder.business_tool_names();
+    // fully open since T11 — see the function docs). The child roster is the
+    // explicit `CHILD_ROSTER` table (tool-adjustment-design §3.6) — no longer
+    // derived from live registration, so a bucket move can never silently
+    // strip a child face.
     builder = builder.with_multi_agent(child_multi_agent_config(
         has_policy,
         &browser_tool_names,
         tool_output_cap,
         tool_output_cap / 2,
-        &child_roster,
     ));
 
     let effort = reasoning_effort_from(reasoning_effort);
@@ -765,12 +822,12 @@ pub async fn build_with_code_exec(
     )?;
 
     // Late-registered tools (the multi-agent tools register inside
-    // `PhiAgent::build`; `add_tool` and the canvas trio mount even later) were
+    // `PhiAgent::build`; `tool_register` and the canvas trio mount even later) were
     // not among the candidates the opener was built with. Hand it the
     // registry's shared deferred-definition catalog so every roster name stays
     // openable — session 20261121_f984398e had `close_agent` come back
     // "not mountable". The catalog keeps filling as later registrations land.
-    activate_tool.set_deferred_defs(agent.runtime().tools_mut().read().await.deferred_defs());
+    tool_search.set_deferred_defs(agent.runtime().tools_mut().read().await.deferred_defs());
 
     Ok((
         agent,
@@ -860,7 +917,11 @@ fn load_agent_instructions(workspace_root: &Path) -> Option<String> {
 }
 
 /// Register the LSP-backed `diagnostics` tool.
-fn register_diagnostics(builder: AgentBuilder, workspace_root: &Path) -> AgentBuilder {
+fn register_diagnostics(
+    builder: AgentBuilder,
+    workspace_root: &Path,
+    activation: phi_agent::ToolActivation,
+) -> AgentBuilder {
     let lsp_manager = LspManager::new(
         workspace_root.to_path_buf(),
         ClientInfo {
@@ -874,28 +935,14 @@ fn register_diagnostics(builder: AgentBuilder, workspace_root: &Path) -> AgentBu
             })
         },
     );
+    // The async push leg (tool-adjustment-design §3.7): a non-empty
+    // publishDiagnostics mounts `diagnostics` and queues the false-clean
+    // rescue line; the shell's notice probe carries it into the transcript.
+    lsp_manager.set_publish_hook(crate::agent::trigger::diagnostics_publish_hook(activation));
     builder.register_tool(DiagnosticsTool::new(
         Arc::new(lsp_manager),
         workspace_root.to_path_buf(),
     ))
-}
-
-/// Register the canvas self-check browser tool group; returns its names for the
-/// sub-agent exclusion list.
-fn register_browser_tools(builder: AgentBuilder) -> (AgentBuilder, Vec<String>) {
-    let browser_tools = phi_tools::browser_tools_groups(
-        &BrowserToolset::lazy(BrowserLaunchOptions::default()),
-        &[phi_tools::BrowserToolGroup::Canvas],
-    );
-    let names: Vec<String> = browser_tools
-        .iter()
-        .map(|tool| tool.name().to_string())
-        .collect();
-    let mut builder = builder;
-    for tool in browser_tools {
-        builder = builder.register_tool_arc(tool);
-    }
-    (builder, names)
 }
 
 /// phimint's product overrides for the memory write-path limits (design §12:

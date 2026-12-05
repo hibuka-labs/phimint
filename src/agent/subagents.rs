@@ -57,8 +57,61 @@ pub(crate) fn mutating_tools() -> Vec<String> {
     .collect()
 }
 
+/// The child-visible roster — **explicit** (tool-adjustment-design §3.6,
+/// 2026-12-05). A child has no `tool_search`, so every name it may hold
+/// must be mounted for it; deriving that list from the root's live face made
+/// the buckets a silent trap (the moment `history`/`notes_read`/`task_output`
+/// moved into trigger/deferred buckets, exec children would have lost them).
+/// The four look-back/verify tools are named here on purpose — they ride the
+/// exec face even though the root mounts them on events.
+///
+/// The per-kind filter below still carves this source (the write-exemption
+/// 对表 with `ControlConfig::write_tools` lives there and must not fork);
+/// this table answers only "what may a child ever hold".
+pub(crate) const CHILD_ROSTER: &[&str] = &[
+    // read set
+    "read_file",
+    "list_files",
+    "search",
+    "repo_map",
+    "view_image",
+    // file mutation (write kinds only)
+    "write_file",
+    "edit_file",
+    // execution (write kinds only, via the mutating set)
+    "execute_command",
+    "code_cell",
+    // verify bucket — explicit (§3.6): children have no loader
+    "verify",
+    "diagnostics",
+    // look-back and task I/O — explicit (§3.6)
+    "history",
+    "notes_read",
+    "task_input",
+    // notes + memory (read keeps the read half through the filter below)
+    "notes_write",
+    "memory_write",
+    "memory_list",
+    "memory_delete",
+    // planning + self-description + delegation
+    "update_plan",
+    "current_model",
+    "skill",
+    "ask_user",
+    "spawn_agent",
+    "send_message",
+    "close_agent",
+    "list_agents",
+    // tool surface (the loader itself stays always-excluded below)
+    "tool_register",
+    "task_cancel",
+    "task_output",
+    "tool_search",
+    "web_fetch",
+];
+
 /// The per-kind positive face (claw-code `allowed_tools_for_subagent` form):
-/// everything the child's spawn kind may hold out of the live roster.
+/// everything the child's spawn kind may hold out of [`CHILD_ROSTER`].
 ///
 /// - 探查型 (`ReadOnly`/`Researcher`/`Reviewer`): roster minus the
 ///   always-excluded table minus the whole mutating set — 只读 with teeth.
@@ -111,7 +164,7 @@ pub(crate) fn allowed_tools_for_subagent(
 /// framework's per-child rule (write sub-agents are no longer fed read-only
 /// discipline; read-only ones are nudged via the resolved exclusion set).
 ///
-/// eng-review finding 1: `notes_write_file` / `notes_append_to_file` are
+/// eng-review finding 1: `notes_write` / `notes_append_to_file` are
 /// mutating tools in business_tools and must be excluded explicitly (a
 /// sub-agent must not pollute parent notes). `history.*` is read-only: kept.
 ///
@@ -125,11 +178,11 @@ pub(super) fn child_multi_agent_config(
     browser_tools: &[String],
     tool_output_cap: usize,
     withhold_threshold: usize,
-    roster: &[String],
 ) -> MultiAgentConfig {
     // One table, two consumers (the design's 对表): the registration gate and
     // the per-kind face manifest below both derive from it.
     let always_excluded = always_excluded_tools(browser_tools);
+    let roster: Vec<String> = CHILD_ROSTER.iter().map(|s| (*s).to_string()).collect();
     let child_tool_whitelist = {
         let mut map = std::collections::BTreeMap::new();
         for kind in [
@@ -142,7 +195,7 @@ pub(super) fn child_multi_agent_config(
         ] {
             map.insert(
                 kind.label().to_string(),
-                allowed_tools_for_subagent(kind, roster, &always_excluded),
+                allowed_tools_for_subagent(kind, &roster, &always_excluded),
             );
         }
         map
@@ -202,7 +255,7 @@ pub(super) fn child_multi_agent_config(
 /// outright, and the write exemption never brings them back. Everything here
 /// either mutates parent state (notes) or is a host seam.
 ///
-/// `activate_tool` joined in the 2026-12-02 对表 audit: its `ToolActivation`
+/// `tool_search` joined in the 2026-12-02 对表 audit: its `ToolActivation`
 /// instance is SHARED with the host's registry, so a child's "load this
 /// deferred tool" call flips the host's tool face — a mutation of the parent
 /// from a leaf agent. The child's own engine mounts nothing on activation, so
@@ -227,9 +280,9 @@ fn always_excluded_tools(browser_tools: &[String]) -> Vec<String> {
         "execute_command".to_string(),
         "task_output".to_string(),
         "task_cancel".to_string(),
-        "notes_write_file".to_string(),
+        "notes_write".to_string(),
         "notes_append_to_file".to_string(),
-        "activate_tool".to_string(),
+        "tool_search".to_string(),
     ];
     excluded.extend(browser_tools.iter().cloned());
     excluded
@@ -249,15 +302,15 @@ mod kind_face_tests {
         [
             "read_file",
             "list_files",
-            "search_content",
+            "search",
             "code_cell",
             "write_file",
             "edit_file",
             "execute_command",
             "task_input",
             "verify",
-            "notes_write_file",
-            "activate_tool",
+            "notes_write",
+            "tool_search",
             "browser_click",
         ]
         .iter()
@@ -270,9 +323,9 @@ mod kind_face_tests {
             "write_file",
             "edit_file",
             "execute_command",
-            "notes_write_file",
+            "notes_write",
             "notes_append_to_file",
-            "activate_tool",
+            "tool_search",
             "browser_click",
         ]
         .iter()
@@ -330,7 +383,7 @@ mod kind_face_tests {
                 );
             }
             // The exemption is the write set — nothing else crosses.
-            for tool in ["notes_write_file", "activate_tool", "browser_click"] {
+            for tool in ["notes_write", "tool_search", "browser_click"] {
                 assert!(
                     !face.contains(tool),
                     "{} must not hold the always-excluded `{tool}`: {face:?}",
@@ -342,7 +395,7 @@ mod kind_face_tests {
 
     /// Value: protects=对表 — the manifest is derived from the deployment's
     /// exclusion table, so the two can never disagree about a resident the
-    /// table already bars (the `activate_tool` host seam is the audit
+    /// table already bars (the `tool_search` host seam is the audit
     /// finding this encodes). fails_when=a face leaks a table entry outside
     /// the write exemption. why_new=对表 is the design's instruction.
     /// seam=face ∩ table.
@@ -410,7 +463,7 @@ mod kind_face_tests {
     /// seam=none.
     #[test]
     fn mutating_set_is_the_write_tools_source() {
-        let cfg = child_multi_agent_config(true, &browser_names(), 16_000, 8_000, &roster());
+        let cfg = child_multi_agent_config(true, &browser_names(), 16_000, 8_000);
         assert_eq!(cfg.control.write_tools, mutating_tools());
         assert!(mutating_tools().contains(&"execute_command".to_string()));
         assert!(mutating_tools().contains(&"task_input".to_string()));
@@ -424,7 +477,7 @@ mod kind_face_tests {
     /// seam=config field.
     #[test]
     fn the_config_ships_a_face_for_every_kind() {
-        let cfg = child_multi_agent_config(true, &browser_names(), 16_000, 8_000, &roster());
+        let cfg = child_multi_agent_config(true, &browser_names(), 16_000, 8_000);
         for label in [
             "read_only",
             "write",
@@ -437,6 +490,49 @@ mod kind_face_tests {
                 cfg.child_tool_whitelist.contains_key(label),
                 "the config must ship a face for `{label}`: {:?}",
                 cfg.child_tool_whitelist.keys().collect::<Vec<_>>()
+            );
+        }
+    }
+
+    /// Value: protects=the explicit child roster (tool-adjustment-design
+    /// §3.6, 2026-12-05) — the four look-back/verify tools ride the exec face
+    /// even though the root mounts them on events, and a child face is a
+    /// pinned shape, not a runtime accident. fails_when=bucket moves strip
+    /// the exec face or a face silently changes size. why_new=the roster is
+    /// now an explicit table. seam=CHILD_ROSTER -> per-kind face.
+    #[test]
+    fn the_explicit_roster_pins_the_faces() {
+        let exec = allowed_tools_for_subagent(
+            ChildKind::Write,
+            &CHILD_ROSTER
+                .iter()
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+            &always_excluded_tools(&[]),
+        );
+        for must in ["history", "notes_read", "verify", "diagnostics"] {
+            assert!(
+                exec.contains(must),
+                "the exec face must explicitly hold `{must}`: {exec:?}"
+            );
+        }
+        // The loader never crosses into a child (it has no meaning there) and
+        // the look-back/verify four are pinned as a group.
+        assert!(!exec.contains("tool_search"));
+        assert_eq!(exec.len(), 27, "the exec face is a pinned shape: {exec:?}");
+        let read = allowed_tools_for_subagent(
+            ChildKind::ReadOnly,
+            &CHILD_ROSTER
+                .iter()
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+            &always_excluded_tools(&[]),
+        );
+        assert_eq!(read.len(), 22, "the read face is a pinned shape: {read:?}");
+        for must in ["history", "notes_read"] {
+            assert!(
+                read.contains(must),
+                "the read face keeps look-back: `{must}` in {read:?}"
             );
         }
     }

@@ -32,7 +32,6 @@ use phi_kernel_tools::background_shell::{BackgroundTaskRegistry, TaskCancelTool,
 use phi_kernel_tools::context_rotation::{
     HistoryStore, NotesStore, SessionScope, create_history_tools, create_notes_tools,
 };
-use phi_tools::{BrowserToolset, LaunchOptions as BrowserLaunchOptions};
 
 // The code-exec engine's assembly vocabulary (M3 T10d) — one resident engine
 // per runtime, mounted as either the `code_cell` tool or the CodeAct backend.
@@ -56,11 +55,12 @@ mod prompt;
 pub mod spawn_resolve;
 mod spill;
 mod subagents;
+pub mod trigger;
 pub mod wrap_up;
 
 pub use budget::TokenBudgetOptions;
 pub use build::{BuildOutput, build, build_with_code_exec};
-pub use deferred::DEFERRED_TOOLS;
+pub use deferred::{DEFERRED_TOOLS, TRIGGERED_TOOLS};
 pub use gate::{VerifyGateConfig, VerifyGateMiddleware};
 pub use prompt::compose_system_prompt;
 

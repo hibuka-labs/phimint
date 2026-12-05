@@ -31,7 +31,7 @@
 //!
 //! - **Carriers are the code road's own surfaces** — a `code_cell` tool
 //!   result (tool road) or an `[observation]` line (act road). A
-//!   `search_content` hit on this very file's marker strings is not the road
+//!   `search` hit on this very file's marker strings is not the road
 //!   dying and cuts nothing.
 //! - **A fresh user turn is a fresh look.** The engine respawns its worker
 //!   on every call, so re-offering `code_cell` is how a transient death
@@ -83,7 +83,7 @@ pub(crate) fn code_owns_file_tools() -> bool {
 }
 
 /// Drop the named tools from the wire tools. Everything else — `edit_file`,
-/// `search_content`, a future tool from another source — is untouched. The
+/// `search`, a future tool from another source — is untouched. The
 /// tool definitions stay registered: a face is not an uninstall.
 pub(crate) fn drop_tools(tools: &mut Vec<Value>, names: &[&str]) {
     tools.retain(|def| {
@@ -338,7 +338,7 @@ mod tests {
             .chain([
                 tool_def(CODE_CELL_TOOL),
                 tool_def("edit_file"),
-                tool_def("search_content"),
+                tool_def("search"),
                 tool_def("execute_command"),
             ])
             .collect()
@@ -390,12 +390,7 @@ mod tests {
         drop_tools(&mut tools, &FILE_TRIAD);
         assert_eq!(
             names_of(&tools),
-            vec![
-                CODE_CELL_TOOL,
-                "edit_file",
-                "search_content",
-                "execute_command"
-            ],
+            vec![CODE_CELL_TOOL, "edit_file", "search", "execute_command"],
             "the triad goes, everything else stays"
         );
     }
@@ -411,7 +406,7 @@ mod tests {
                 "list_files",
                 "write_file",
                 "edit_file",
-                "search_content",
+                "search",
                 "execute_command"
             ],
             "the file floor never rides the code cell's cut"
@@ -465,7 +460,7 @@ mod tests {
         // strings show up in ripgrep output all the time in dogfooding.
         let hit = ChatMessage::Tool {
             tool_call_id: "c1".into(),
-            name: Some("search_content".into()),
+            name: Some("search".into()),
             content: "file_face.rs:54: could not spawn python worker".into(),
             images: Vec::new(),
         };
@@ -536,7 +531,7 @@ mod tests {
                 "list_files",
                 "write_file",
                 "edit_file",
-                "search_content",
+                "search",
                 "execute_command"
             ],
             "code cell dead: it leaves, the file tools stay"
@@ -553,12 +548,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             names_of(&ctx.tools),
-            vec![
-                CODE_CELL_TOOL,
-                "edit_file",
-                "search_content",
-                "execute_command"
-            ],
+            vec![CODE_CELL_TOOL, "edit_file", "search", "execute_command"],
             "code alive: the triad is off the wire"
         );
 
@@ -578,7 +568,7 @@ mod tests {
                 "list_files",
                 "write_file",
                 "edit_file",
-                "search_content",
+                "search",
                 "execute_command"
             ],
             "code dead: the file tools load back and the dead cell leaves"

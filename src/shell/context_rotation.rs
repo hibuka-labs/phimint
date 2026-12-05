@@ -141,6 +141,11 @@ pub struct TokenBudgetCompactor {
     agent_name: String,
     /// Number of window resets that have occurred (TUI notification).
     reset_count: AtomicUsize,
+    /// Event mount for the trigger bucket (tool-adjustment-design §3.1/§3.2):
+    /// a rotation resets the face to its initial set (open handles survive)
+    /// and mounts the look-back bucket. Set at build; a compactor without one
+    /// (tests) simply leaves the face alone.
+    rotation_face: std::sync::OnceLock<std::sync::Arc<crate::agent::trigger::FaceState>>,
 }
 
 impl TokenBudgetCompactor {
@@ -150,12 +155,19 @@ impl TokenBudgetCompactor {
             scope,
             agent_name,
             reset_count: AtomicUsize::new(0),
+            rotation_face: std::sync::OnceLock::new(),
         };
         // Seed the rotation counter from the target's archive: a resumed
         // session may already hold windows 001..N, and a counter restarting
         // at 1 would truncate `windows/001.jsonl` on the next rotation.
         this.reseed_window_id();
         this
+    }
+
+    /// Wire the face-maintenance ledger (tool-adjustment-design §3.2). Called
+    /// at build, once — the first setter wins and a second call is ignored.
+    pub fn set_rotation_face(&self, face: std::sync::Arc<crate::agent::trigger::FaceState>) {
+        let _ = self.rotation_face.set(face);
     }
 
     /// Serve a different session — the `/resume` switch. Every store sharing
@@ -255,6 +267,14 @@ impl ContextCompaction for TokenBudgetCompactor {
             TokenBudgetAction::Reset {
                 previous_window, ..
             } => {
+                // A rotation is the look-back moment AND the face's hard
+                // boundary (tool-adjustment-design §3.2): reset the mounted
+                // face to its initial set — open handles survive, everything
+                // a hand opened drops back to the roster — and open the
+                // history/notes_read bucket with the rotation itself.
+                if let Some(face) = self.rotation_face.get() {
+                    face.on_rotation();
+                }
                 // 1. Archive the outgoing window (best effort — a failed
                 //    archive is logged and the rotation proceeds; the data
                 //    is lost from history but the session stays healthy).

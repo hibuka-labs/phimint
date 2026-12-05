@@ -781,7 +781,7 @@ impl ModelConfig {
 }
 
 /// The variable name of a whole-value `${ENV:VAR}` secret reference — the
-/// same whole-value rule `add_tool` enforces. A partial form
+/// same whole-value rule `tool_register` enforces. A partial form
 /// ("sk-${ENV:X}") is a literal, not a reference.
 pub(crate) fn env_ref(raw: &str) -> Option<&str> {
     let inner = raw.strip_prefix("${ENV:")?.strip_suffix('}')?;
