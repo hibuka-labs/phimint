@@ -77,6 +77,13 @@ pub struct Cli {
     #[arg(long, default_value = "info")]
     pub log_level: String,
 
+    /// Frame-log instrument trio (`frames.txt` offscreen flipbook, `perf.log`
+    /// per-frame render CSV, `composer.log` composer state) — one instrument,
+    /// switched together. Default `off`: the trio is large and only useful when
+    /// debugging the TUI itself; pass `on` to capture it for this run.
+    #[arg(long, default_value = "off")]
+    pub frame_log: String,
+
     /// Color scheme for the startup banner: `auto` (default, detects terminal
     /// background), `dark` or `light` (override).
     #[arg(long, default_value = "auto")]
@@ -427,5 +434,20 @@ mod tests {
         assert!(cli.verbose);
         let cli = Cli::try_parse_from(["phimint", "-v"]).unwrap();
         assert!(cli.verbose);
+    }
+
+    /// protects: the frame-log instrument trio is off unless asked for —
+    /// `--frame-log` defaults to `off` and `on` opts back in. fails_when: the
+    /// default flips to `on` (every session pays for the flushbook again) or
+    /// the flag stops parsing. no_claim: what the shell does with the value
+    /// (main.rs maps `!= "off"` to the trio paths).
+    #[test]
+    fn the_frame_log_flag_defaults_off_and_opts_in_with_on() {
+        let cli = Cli::try_parse_from(["phimint"]).unwrap();
+        assert_eq!(cli.frame_log, "off");
+        let cli = Cli::try_parse_from(["phimint", "--frame-log", "on"]).unwrap();
+        assert_eq!(cli.frame_log, "on");
+        let cli = Cli::try_parse_from(["phimint", "--frame-log", "off"]).unwrap();
+        assert_eq!(cli.frame_log, "off");
     }
 }

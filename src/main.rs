@@ -615,9 +615,11 @@ async fn run() -> Result<()> {
         // clipboard (OSC 52) when there is none.
         osc52: osc52_mode,
         data_dir: base_dir,
-        // Frame-log instrument trio on, phimint's file names (T11 seam;
-        // `None` would turn the whole trio off).
-        paths: Some(phi_agent_tui::FrameLogPaths::default()),
+        // Frame-log instrument trio (frames.txt / perf.log / composer.log),
+        // phimint's file names (T11 seam). Off unless `--frame-log on` — the
+        // trio is the largest thing a session writes and only earns its keep
+        // when debugging the TUI; `None` turns the whole trio off.
+        paths: (cli.frame_log != "off").then(phi_agent_tui::FrameLogPaths::default),
         workspace,
         name: "Phimint",
         version: version.to_string(),

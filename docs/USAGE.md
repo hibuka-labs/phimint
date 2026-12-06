@@ -167,6 +167,10 @@ Every run lands a session directory under `~/.phimint/sessions/<id>/`:
 | `perf.log` | per-frame render-time CSV (performance regression hunting) |
 | `session_metrics.json` | per-turn token usage and session totals (phi-telemetry) |
 
+The frame-log trio (`frames.txt`, `perf.log`, `composer.log`) is **off by
+default** — it is the largest thing a session writes and only earns its keep
+when debugging the TUI. Pass `--frame-log on` to capture it for a run.
+
 Re-running with `--session <id>` appends new turns to the same directory; `--resume` picks one interactively.
 
 Composer history lives in `~/.phimint/input-history.jsonl`, next to the
