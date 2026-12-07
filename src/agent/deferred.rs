@@ -43,6 +43,10 @@ pub const TRIGGERED_TOOLS: &[(&str, &str)] = &[
     ("diagnostics", "after a file edit (write path)"),
     ("history", "at a window rotation"),
     ("notes_read", "at a window rotation"),
+    (
+        "write_handoff",
+        "at a window rotation (when the closing reminder fires)",
+    ),
     ("task_output", "when a pty session starts"),
     ("task_input", "when a pty session starts"),
 ];
@@ -75,9 +79,9 @@ pub fn roster() -> String {
     out.push_str(
         "\nSome tools mount themselves when the work needs them and you never have to \
          open them: `verify` and `diagnostics` after a file edit, `task_output` and \
-         `task_input` when a pty session starts, `history` and `notes_read` at a \
-         window rotation. They arrive on their own — `tool_search` can still open \
-         one early if you need it sooner.\n",
+         `task_input` when a pty session starts, `history`, `notes_read` and \
+         `write_handoff` at a window rotation. They arrive on their own — `tool_search` \
+         can still open one early if you need it sooner.\n",
     );
     out
 }

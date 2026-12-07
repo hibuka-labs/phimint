@@ -27,21 +27,17 @@ const INIT_MOUNTED_TOOLS: usize = 13;
 const NAMED_ONLY_TOOLS: usize = 12;
 
 /// The trigger bucket (deferred.rs `TRIGGERED_TOOLS`): mounted by events,
-/// never by init. Same decision-record discipline.
-const TRIGGERED_TOOLS: usize = 6;
+/// never by init. Same decision-record discipline. **Re-pinned 2026-12-07**:
+/// +`write_handoff` (the structured window-handoff writer, review F2/D3 —
+/// trigger bucket, mounts at rotation with the look-back tools).
+const TRIGGERED_TOOLS: usize = 7;
 
-/// Value: protects=the fixed init face — a tool creeping onto the wire
-/// without a decision is the 44-tool face coming back. fails_when=the
-/// mounted count moves without this number moving. why_new=the face is a
-/// product decision (2026-11-20), not an accident of registration order.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_init_tool_face_is_pinned() {
-    // Token-budget builds install the process-global compactor; hold the
-    // lock so no concurrent test swaps the handle underneath us.
-    let _guard = crate::shell::context_rotation::global_compactor_test_lock()
-        .lock()
-        .await;
-    let tmp = tempfile::tempdir().unwrap();
+/// The production-shaped default build (token budget + model store + interact
+/// slot + code-exec) driven through one turn, so the mock provider captures
+/// exactly what rides the wire at init: the system prompt and the mounted
+/// tool definitions. Shared by the face pin and the wire-budget pin — one
+/// build shape, two decision records.
+async fn capture_init_wire(tmp: &tempfile::TempDir) -> (Vec<String>, Vec<serde_json::Value>) {
     let provider = Arc::new(CapturingMockProvider {
         system_prompts: Mutex::new(Vec::new()),
         tools: Mutex::new(Vec::new()),
@@ -114,7 +110,25 @@ async fn the_init_tool_face_is_pinned() {
         .await
         .unwrap();
 
-    let tools = provider.tools.lock().unwrap().clone();
+    (
+        provider.system_prompts.lock().unwrap().clone(),
+        provider.tools.lock().unwrap().clone(),
+    )
+}
+
+/// Value: protects=the fixed init face — a tool creeping onto the wire
+/// without a decision is the 44-tool face coming back. fails_when=the
+/// mounted count moves without this number moving. why_new=the face is a
+/// product decision (2026-11-20), not an accident of registration order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_init_tool_face_is_pinned() {
+    // Token-budget builds install the process-global compactor; hold the
+    // lock so no concurrent test swaps the handle underneath us.
+    let _guard = crate::shell::context_rotation::global_compactor_test_lock()
+        .lock()
+        .await;
+    let tmp = tempfile::tempdir().unwrap();
+    let (_system_prompts, tools) = capture_init_wire(&tmp).await;
     let names: Vec<String> = tools
         .iter()
         .map(|d| {
@@ -181,4 +195,37 @@ fn the_bucket_tables_are_pinned() {
             "`{name}` sits in both buckets"
         );
     }
+}
+
+/// The wire-budget pin (review F11, design §3.7 起手预算表): the system
+/// prompt size and the mounted tool-schema JSON bytes are measured facts the
+/// rotation budget rests on — the "记账盲点" delta is exactly these bytes,
+/// which `estimate_messages_tokens` never sees. They drift silently when a
+/// prompt section or a schema grows; this pin makes the move a decision.
+/// Measured 2026-12-07 on the production-shaped default build (skills dir
+/// empty) — the same capture the budget table cites.
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 11871;
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 28346;
+
+/// Value: protects=the §3.7 budget table's wire totals (system prompt +
+/// tool schema bytes); fails_when=the captured totals drift without this
+/// pin moving; why_new=review F11 — the named capture had no assertion;
+/// seam=capture_init_wire; no_claim=token estimates (byte/char counts only).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wire_budget_totals_pinned() {
+    let _guard = crate::shell::context_rotation::global_compactor_test_lock()
+        .lock()
+        .await;
+    let tmp = tempfile::tempdir().unwrap();
+    let (system_prompts, tools) = capture_init_wire(&tmp).await;
+    let system_chars: usize = system_prompts.iter().map(|s| s.chars().count()).sum();
+    let tools_bytes = serde_json::to_vec(&tools).unwrap().len();
+    assert_eq!(
+        system_chars, WIRE_SYSTEM_PROMPT_CHARS,
+        "system prompt chars drifted — update the §3.7 budget table on purpose"
+    );
+    assert_eq!(
+        tools_bytes, WIRE_TOOLS_SCHEMA_BYTES,
+        "tool schema bytes drifted — update the §3.7 budget table on purpose"
+    );
 }

@@ -408,9 +408,16 @@ pub async fn build_with_code_exec(
         for tool in create_history_tools(history_store) {
             builder = builder.register_tool_arc(Arc::from(tool));
         }
-        for tool in create_notes_tools(notes_store) {
+        for tool in create_notes_tools(Arc::clone(&notes_store)) {
             builder = builder.register_tool_arc(Arc::from(tool));
         }
+        // `write_handoff` — the structured window-handoff writer (the ONE
+        // structured write path, review F1). Trigger bucket: off the wire at
+        // init, mounted at rotation with the look-back tools
+        // (deferred.rs TRIGGERED_TOOLS — re-pinned 2026-12-07).
+        builder = builder.register_tool_arc(Arc::new(
+            phi_kernel_tools::context_rotation::WriteHandoffTool::new(notes_store),
+        ));
         builder
     } else {
         base_agent_builder_with_excludes(

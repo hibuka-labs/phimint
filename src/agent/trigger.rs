@@ -23,8 +23,10 @@ pub const WRITE_PATH_MOUNTS: &[&str] = &["verify", "diagnostics"];
 /// The pty mount: an interactive session needs its screen state and stdin.
 pub const PTY_MOUNTS: &[&str] = &["task_output", "task_input"];
 
-/// The rotation mount: looking back is what a window rotation is for.
-pub const ROTATION_MOUNTS: &[&str] = &["history", "notes_read"];
+/// The rotation mount: looking back is what a window rotation is for, and
+/// the handoff writer is its write half (`write_handoff` — the structured
+/// closing report, mounted when the reminder says the window is closing).
+pub const ROTATION_MOUNTS: &[&str] = &["history", "notes_read", "write_handoff"];
 
 /// What this successful call mounts, if anything. `execute_command` triggers
 /// only with `pty: true` — it declares "it does not edit files", so a plain
