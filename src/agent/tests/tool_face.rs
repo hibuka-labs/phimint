@@ -204,8 +204,8 @@ fn the_bucket_tables_are_pinned() {
 /// prompt section or a schema grows; this pin makes the move a decision.
 /// Measured 2026-12-07 on the production-shaped default build (skills dir
 /// empty) — the same capture the budget table cites.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 11871;
-const WIRE_TOOLS_SCHEMA_BYTES: usize = 28346;
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 12334;
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 28275;
 
 /// Value: protects=the §3.7 budget table's wire totals (system prompt +
 /// tool schema bytes); fails_when=the captured totals drift without this

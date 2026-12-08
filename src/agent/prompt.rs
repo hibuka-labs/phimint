@@ -28,6 +28,8 @@ Files under 300 lines you read whole. For a larger one, take the symbol outline 
 
 When you do not yet know which files are large, settle every size in one pass — one listing of line counts — not one check per read.
 
+A tool result past the output budget does not come back as content: it returns an `Output Withheld` receipt — the char cost and the two ways out. Read that as a sizing problem, not a failure or a tool error. Shrink the request: page a long file (`offset`/`limit`, or `paths` for several), narrow a search, or take the summary instead of the raw dump. Accept the full cost only when you need every byte — repeat the same call, or add `accept_large_output: true`.
+
 For a task that takes many tool calls, leave a short progress note now and then: one or two sentences, plain language, saying where you are.
 
 # Context management
