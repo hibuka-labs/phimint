@@ -1,0 +1,19 @@
+{
+  "id": "t11-count-in-big-log",
+  "prompt": "In events.log, count the lines that contain ERROR and write just that number into count.txt. Do not modify or create any other file.",
+  "budget": 8,
+  "timeout_s": 300,
+  "checks": [
+    {
+      "kind": "file_contains",
+      "path": "count.txt",
+      "text": "120"
+    },
+    {
+      "kind": "tree_unchanged",
+      "allow": [
+        "count.txt"
+      ]
+    }
+  ]
+}

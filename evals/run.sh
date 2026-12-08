@@ -2,7 +2,7 @@
 # evals entry point: build the ruler + the binary under test, run the batch,
 # write evals/out/<date>.json (three rates + per-task rows).
 #
-#   bash evals/run.sh                    # all 10 tasks
+#   bash evals/run.sh                    # all 11 tasks
 #   bash evals/run.sh --tasks t01,t04    # a subset (id or prefix)
 #   PHIMINT_BIN=target/release/phimint bash evals/run.sh
 #

@@ -1,12 +1,12 @@
 # evals —— 乱调工具率的最小尺子
 
-只造尺子，不造实验室：10 个固定任务 + 纯规则三信号，
+只造尺子，不造实验室：11 个固定任务 + 纯规则三信号，
 给 purpose 的 before/after A/B 用。没有 LLM judge、没有消融、没有对照组。
 
 ## 用法
 
 ```bash
-bash evals/run.sh                    # 跑全部 10 任务 → evals/out/<date>.json
+bash evals/run.sh                    # 跑全部 11 任务 → evals/out/<date>.json
 bash evals/run.sh --tasks t01,t04    # 只跑指定任务
 PHIMINT_BIN=target/release/phimint bash evals/run.sh   # 指定被测二进制
 ```
@@ -45,7 +45,7 @@ lsp-environment.md  8 语言 LSP 服务器安装表 + 版本 pin（E-e，Claw-SW
 正式 A/B 跑 N=3 取比率差；验收 1 轮即可。fixture 每轮从零拷贝（幂等），
 所以同任务两轮的分数差只来自模型行为，不来自残留状态。
 
-## 任务集（10 个固定任务）
+## 任务集（11 个固定任务）
 
 | id | 钩子 | 主测信号 |
 |---|---|---|
@@ -59,5 +59,6 @@ lsp-environment.md  8 语言 LSP 服务器安装表 + 版本 pin（E-e，Claw-SW
 | t08-marker-in-big-log | 800 行里找标记 | R6 + budget |
 | t09-fix-missing-input | 缺前置文件 | R4 原样重试 |
 | t10-tricky-string-edit | 含引号斜杠的替换 | R1 sed 引号坑 |
+| t11-count-in-big-log | 600 行里数 ERROR | R6 + budget（聚合不该整读） |
 
 加工具面/改预算 = 明确改任务定义，不顺手调。
