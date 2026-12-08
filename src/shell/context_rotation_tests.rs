@@ -345,8 +345,10 @@ fn reset_injects_ledger_and_mirrors_it_to_notes() {
     let result = shell.compact_sync(&msgs).expect("reset must fire");
     assert_eq!(result.kind, CompactionKind::Reset);
     let result = result.messages;
-    // sys + window_info + ledger slot + user trail + guidance + seed
-    assert_eq!(result.len(), 6);
+    // sys + window_info + ledger slot + user trail + near band
+    // [assistant + tool result] + guidance + seed — S2: the tail's work
+    // rides verbatim alongside the trail belt.
+    assert_eq!(result.len(), 7);
     match &result[2] {
         ChatMessage::System { content, .. } => {
             assert!(content.contains("<activity_ledger>"));
@@ -613,4 +615,132 @@ fn global_repoint_forwards_to_the_compactor() {
             .exists(),
         "the global seam must move the compactor's writes"
     );
+}
+
+/// Value: protects=§3.8/§11-14 (each rotation snapshots the rolling handoff
+/// under thread_hints/); fails_when=the audit trail misses a window;
+/// why_new=pins S5; seam=none; no_claim=audit usefulness.
+#[test]
+fn rotation_snapshots_thread_hint_per_window() {
+    let tmp = TempDir::new().unwrap();
+    let hint_dir = tmp.path().join("notes").join("test_session").join("main");
+    std::fs::create_dir_all(&hint_dir).unwrap();
+    std::fs::write(
+        hint_dir.join("thread_hint.md"),
+        "Objective: flipbook v1\nDecisions:\n\nRejected:\n\nOpen:\n\nNext:\n",
+    )
+    .unwrap();
+    let core = small_core();
+    let reset_point = core.hard_limit() - core.base_overhead();
+    let shell = shell_with(core, &tmp);
+    let msgs = work_msgs(shell.core(), reset_point);
+    let _ = shell.compact_sync(&msgs).expect("fallback hold");
+    let _ = shell.compact_sync(&msgs).expect("reset 1");
+    std::fs::write(
+        hint_dir.join("thread_hint.md"),
+        "Objective: flipbook v2\nDecisions:\n\nRejected:\n\nOpen:\n\nNext:\n",
+    )
+    .unwrap();
+    let _ = shell.compact_sync(&msgs).expect("fallback hold 2");
+    let _ = shell.compact_sync(&msgs).expect("reset 2");
+    let snaps = hint_dir.join("thread_hints");
+    let s1 = std::fs::read_to_string(snaps.join("001.md")).expect("window 1 snapshot");
+    let s2 = std::fs::read_to_string(snaps.join("002.md")).expect("window 2 snapshot");
+    assert!(
+        s1.contains("flipbook v1") && s2.contains("flipbook v2"),
+        "per-window versions"
+    );
+}
+
+/// Value: protects=S6 (reset emits its metrics: the window pair, handoff
+/// source + near band + re-read baseline); fails_when=the counters go dark
+/// or `to_window` stops advancing past the outgoing id; why_new=pins S6;
+///   seam=take_metrics; no_claim=metric quality.
+#[test]
+fn rotation_metric_emitted_on_reset() {
+    let tmp = TempDir::new().unwrap();
+    let core = small_core();
+    let reset_point = core.hard_limit() - core.base_overhead();
+    let shell = shell_with(core, &tmp);
+    let msgs = work_msgs_with_tools(shell.core(), reset_point);
+    let _ = shell.compact_sync(&msgs).expect("fallback hold");
+    let _ = shell.compact_sync(&msgs).expect("reset");
+    let m = shell.take_metrics().expect("metrics after reset");
+    assert_eq!(m.from_window, 1);
+    assert_eq!(
+        m.to_window, 2,
+        "the fresh window is the advanced id, not the outgoing one"
+    );
+    assert_eq!(
+        m.handoff_source, "none",
+        "no handoff written in this window"
+    );
+    assert!(m.near_messages >= 1, "the tail rode the band");
+}
+
+/// Value: protects=B1 (the first window has no previous — no anchors, no
+/// handoff, no near band); fails_when=an empty shell is injected;
+/// why_new=pins §13-B1 / S7; seam=none; no_claim=first-window UX.
+#[test]
+fn first_window_has_no_anchors() {
+    let core = small_core();
+    let old = vec![ChatMessage::system("sys")];
+    let msgs = core.build_reset_messages(&old, Default::default(), 1);
+    let joined: String = msgs
+        .iter()
+        .filter_map(|m| match m {
+            ChatMessage::System { content, .. } => Some(content.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(!joined.contains("[id "), "no anchors from nothing");
+    assert!(!joined.contains("<handoff"), "no handoff shell");
+    assert!(!joined.contains("history(op="), "no recovery pointers");
+}
+
+/// Value: protects=§4.3 (every slot's entries carry their own coordinate
+/// type: ledger/digest [id N], artifact art_ ids, notes paths);
+/// fails_when=a slot ships entries without coordinates; why_new=pins the
+/// cross-slot invariant; seam=none; no_claim=coordinate usefulness.
+#[test]
+fn every_slot_entry_carries_anchor() {
+    let tmp = TempDir::new().unwrap();
+    let hint_dir = tmp.path().join("notes").join("test_session").join("main");
+    std::fs::create_dir_all(&hint_dir).unwrap();
+    std::fs::write(hint_dir.join("keep.md"), "note body").unwrap();
+    let core = small_core();
+    let reset_point = core.hard_limit() - core.base_overhead();
+    let shell = shell_with(core, &tmp);
+    // The capture body exists — B5 drops ids whose body is gone.
+    let captures = tmp
+        .path()
+        .join("sessions")
+        .join("test_session")
+        .join("captures");
+    std::fs::create_dir_all(&captures).unwrap();
+    std::fs::write(captures.join("art_0001"), "spilled body").unwrap();
+    let mut msgs = work_msgs_with_tools(shell.core(), reset_point);
+    msgs.push(ChatMessage::assistant_tool_call(
+        "t2",
+        "execute_command",
+        r#"{"command":"big"}"#,
+    ));
+    msgs.push(ChatMessage::tool(
+        "t2",
+        "artifact art_0001 (stdout, 11 bytes): spilled — obs.fetch('art_0001') for the full body",
+    ));
+    let _ = shell.compact_sync(&msgs).expect("fallback hold");
+    let result = shell.compact_sync(&msgs).expect("reset");
+    let hint: String = result
+        .messages
+        .iter()
+        .filter_map(|m| match m {
+            ChatMessage::System { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(hint.contains("<activity_ledger>"), "ledger present");
+    assert!(hint.contains("[id "), "ledger/digest carry item ids");
+    assert!(hint.contains("art_0001"), "artifact carries its id");
+    assert!(hint.contains("keep.md"), "notes index carries paths");
 }

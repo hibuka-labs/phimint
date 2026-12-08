@@ -28,8 +28,9 @@ use phi_agent::{
 };
 
 use phi_kernel_tools::context_rotation::{
-    HistoryStore, NotesStore, SessionScope, build_handoff_block, extract_artifact_index_with_caps,
-    extract_ledger, extract_plan_state, hinted_plan_objective, read_thread_hint,
+    HistoryStore, NotesStore, SessionScope, build_handoff_block, extract_artifact_index_liveness,
+    extract_ledger, extract_plan_state, extract_result_digest, hinted_plan_objective,
+    read_thread_hint, snapshot_thread_hint,
 };
 
 /// Note names shown on the hint slot's one-line notes index (see
@@ -128,6 +129,49 @@ pub fn take_clamp_notice() -> Option<String> {
     CLAMP_NOTICE.lock().ok().and_then(|mut g| g.take())
 }
 
+/// One rotation's observability record (§15-S6): which handoff source fed
+/// the fresh window (hit-rate numerator), how big the near band came out,
+/// and two re-read baselines. `reread_of_near_band` is the needle — reads in
+/// this window whose path rode the **previous near band** (the verbatim 32K
+/// §15.2 wants driven to zero). `reread_of_prev_window` is the contrast —
+/// the same reads counted against the **whole** previous window, so the
+/// near-band win is told apart from the cross-window remainder (§13-P3-2:
+/// "治 79%" is not the near band's alone).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RotationMetrics {
+    pub from_window: usize,
+    pub to_window: usize,
+    /// `model_notes` / `mechanical_floor` / `none`.
+    pub handoff_source: String,
+    pub near_messages: usize,
+    pub near_tokens: usize,
+    pub reread_of_near_band: usize,
+    pub reread_of_prev_window: usize,
+}
+
+/// The `read_file` paths in a message slice, in order — the raw signal the
+/// two re-read baselines compare against.
+fn read_paths(messages: &[ChatMessage]) -> Vec<String> {
+    let mut out = Vec::new();
+    for msg in messages {
+        if let ChatMessage::Assistant {
+            tool_calls: Some(calls),
+            ..
+        } = msg
+        {
+            for call in calls {
+                if call.name == "read_file"
+                    && let Ok(args) = serde_json::from_str::<serde_json::Value>(&call.arguments)
+                    && let Some(path) = args.get("path").and_then(|p| p.as_str())
+                {
+                    out.push(path.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Application shell around [`TokenBudgetCore`] (see module docs).
 pub struct TokenBudgetCompactor {
     core: TokenBudgetCore,
@@ -152,6 +196,15 @@ pub struct TokenBudgetCompactor {
     /// — the kernel never consults a product-side mount list. Unset = the
     /// main face (FULL): look-back mounts at rotation, `code_cell` resident.
     anchor_caps: std::sync::OnceLock<phi_kernel_tools::context_rotation::AnchorCaps>,
+    /// The last rotation's metrics (§15-S6) — take them with
+    /// [`TokenBudgetCompactor::take_metrics`].
+    last_metrics: std::sync::Mutex<Option<RotationMetrics>>,
+    /// Read paths the previous near band carried — the `reread_of_near_band`
+    /// baseline (the 32K the model was handed verbatim).
+    near_band_paths: std::sync::Mutex<Vec<String>>,
+    /// Read paths anywhere in the previous window — the `reread_of_prev_window`
+    /// contrast baseline (near band plus the archived remainder).
+    prev_window_paths: std::sync::Mutex<Vec<String>>,
 }
 
 impl TokenBudgetCompactor {
@@ -163,6 +216,9 @@ impl TokenBudgetCompactor {
             reset_count: AtomicUsize::new(0),
             rotation_face: std::sync::OnceLock::new(),
             anchor_caps: std::sync::OnceLock::new(),
+            last_metrics: std::sync::Mutex::new(None),
+            near_band_paths: std::sync::Mutex::new(Vec::new()),
+            prev_window_paths: std::sync::Mutex::new(Vec::new()),
         };
         // Seed the rotation counter from the target's archive: a resumed
         // session may already hold windows 001..N, and a counter restarting
@@ -182,6 +238,11 @@ impl TokenBudgetCompactor {
     /// set so anchors never point at tools the face cannot call.
     pub fn set_anchor_caps(&self, caps: phi_kernel_tools::context_rotation::AnchorCaps) {
         let _ = self.anchor_caps.set(caps);
+    }
+
+    /// Take the last rotation's metrics (None before the first reset).
+    pub fn take_metrics(&self) -> Option<RotationMetrics> {
+        self.last_metrics.lock().expect("metrics poisoned").take()
     }
 
     /// The effective caps: injected set, or FULL for the main face.
@@ -245,7 +306,12 @@ impl TokenBudgetCompactor {
         if more {
             names.push("+more".to_string());
         }
-        Some(format!("notes/: {}", names.join(", ")))
+        // B4: a notes path anchor promises no point-in-time content — a
+        // read returns the file as it is NOW. Say so once, on the line.
+        Some(format!(
+            "notes/: {} (reads show current content)",
+            names.join(", ")
+        ))
     }
 
     /// Append a nudge at the END, right after the latest tool result —
@@ -287,7 +353,8 @@ impl ContextCompaction for TokenBudgetCompactor {
             }
 
             TokenBudgetAction::Reset {
-                previous_window, ..
+                previous_window,
+                new_window,
             } => {
                 // A rotation is the look-back moment AND the face's hard
                 // boundary (tool-adjustment-design §3.2): reset the mounted
@@ -301,13 +368,14 @@ impl ContextCompaction for TokenBudgetCompactor {
                 //    archive is logged and the rotation proceeds; the data
                 //    is lost from history but the session stays healthy).
                 let store = HistoryStore::new_scoped(Arc::clone(&self.scope));
-                if let Err(e) = store.archive_window(previous_window, messages) {
+                let archived_ok = if let Err(e) = store.archive_window(previous_window, messages) {
                     tracing::warn!(
                         session_id = %self.scope.session_id(),
                         window_id = previous_window,
                         error = %e,
                         "failed to archive window messages"
                     );
+                    false
                 } else {
                     tracing::info!(
                         session_id = %self.scope.session_id(),
@@ -323,7 +391,8 @@ impl ContextCompaction for TokenBudgetCompactor {
                     // both rotated sessions did, on the same tool panic).
                     // Instead the file is rewritten below with just the fresh
                     // window, which is both non-reinjecting AND restorable.
-                }
+                    true
+                };
 
                 // 2. The handoff carrier: `notes/thread_hint.md` — the
                 //    fixed-section file `write_handoff` renders (free text
@@ -335,6 +404,21 @@ impl ContextCompaction for TokenBudgetCompactor {
                     &self.scope.session_id(),
                     &self.agent_name,
                 );
+                // §3.8/§11-14: the rolling handoff gets snapshotted per
+                // archived window — human/audit only, no model-facing read
+                // interface. Best effort: a failed snapshot is logged, the
+                // rotation proceeds.
+                if let Some(text) = &thread_hint_text
+                    && let Err(e) = snapshot_thread_hint(
+                        self.scope.base_dir(),
+                        &self.scope.session_id(),
+                        &self.agent_name,
+                        previous_window,
+                        text,
+                    )
+                {
+                    tracing::warn!(error = %e, "failed to snapshot thread hint");
+                }
 
                 // 2b. Mechanical activity ledger (v4): extracted from the
                 //    outgoing window with zero model participation — the
@@ -344,7 +428,7 @@ impl ContextCompaction for TokenBudgetCompactor {
                 //    so `notes_list_files` is never empty at the minimum
                 //    budget. Best effort on both I/O.
                 let notes = NotesStore::new_scoped(Arc::clone(&self.scope), &self.agent_name);
-                let ledger = extract_ledger(messages);
+                let ledger = extract_ledger(messages, previous_window, self.anchor_caps().history);
                 if let Some(text) = &ledger
                     && let Err(e) = notes.write_file("activity_ledger.md", text)
                 {
@@ -388,7 +472,102 @@ impl ContextCompaction for TokenBudgetCompactor {
                 //    window spilled to the artifact store. The bodies travel
                 //    with the archive but stay fetchable (`obs.fetch('<id>')`)
                 //    — the index is their part in the fresh window.
-                let artifact_index = extract_artifact_index_with_caps(messages, self.anchor_caps());
+                // B5: a capture id whose body is gone from the artifact
+                // store is a dead pointer — drop the entry. Bodies live in
+                // `captures/` beside the journal (the store layout of
+                // code_road::code_artifacts_dir).
+                let artifacts_dir = self.scope.session_dir().join("captures");
+                let artifact_index =
+                    extract_artifact_index_liveness(messages, self.anchor_caps(), &|id| {
+                        artifacts_dir.join(id).exists()
+                    });
+                // 2c-2. Result digest (the content layer): bounded excerpts
+                //     of the outgoing window's read/command results. AFTER
+                //     archive_window (E1 — the recovery pointer needs the
+                //     archive's outcome and the real window id), and cut at
+                //     the near band's boundary: the band already carries the
+                //     tail verbatim (one copy of a result, never two).
+                let band_cap = phi_agent::band_cap(
+                    self.core.config().context_window_tokens,
+                    self.core.config().near_keep_divisor,
+                    self.core.config().work_budget,
+                );
+                // The band itself, computed once: the digest cuts at its
+                // boundary and the S6 metrics below measure it. Measuring
+                // `messages[band_start..]` would count rows the band skipped
+                // and image pixels it dropped — an inflated number that can
+                // read past the 1/n cap (S2 regression: the metric must equal
+                // what actually rides).
+                let near = phi_agent::collect_near_band(messages, band_cap);
+                let band_start = phi_agent::band_start(messages, band_cap);
+                let result_digest = extract_result_digest(
+                    messages,
+                    previous_window,
+                    archived_ok,
+                    band_start,
+                    self.anchor_caps(),
+                );
+                // 2c-3. Rotation metrics (§15-S6): handoff hit-rate source,
+                //     near-band size, and the two re-read baselines — the
+                //     needle (`reread_of_near_band`: this window's reads that
+                //     rode the previous near band) and its contrast
+                //     (`reread_of_prev_window`: the same reads against the
+                //     whole previous window, so the near-band win is not
+                //     confused with the cross-window remainder, F8).
+                let handoff_source = handoff
+                    .as_deref()
+                    .and_then(|b| b.split("source=").nth(1))
+                    .and_then(|r| r.split(' ').next())
+                    .unwrap_or("none")
+                    .to_string();
+                let near_messages = near.len();
+                let near_tokens = estimate_messages_tokens(&near);
+                let near_paths = read_paths(&near);
+                let window_paths = read_paths(messages);
+                let reread_of_near_band = {
+                    let prev = self
+                        .near_band_paths
+                        .lock()
+                        .expect("near band paths poisoned");
+                    window_paths.iter().filter(|p| prev.contains(p)).count()
+                };
+                let reread_of_prev_window = {
+                    let prev = self
+                        .prev_window_paths
+                        .lock()
+                        .expect("prev window paths poisoned");
+                    window_paths.iter().filter(|p| prev.contains(p)).count()
+                };
+                *self
+                    .near_band_paths
+                    .lock()
+                    .expect("near band paths poisoned") = near_paths;
+                *self
+                    .prev_window_paths
+                    .lock()
+                    .expect("prev window paths poisoned") = window_paths;
+                let metrics = RotationMetrics {
+                    from_window: previous_window,
+                    to_window: new_window,
+                    handoff_source,
+                    near_messages,
+                    near_tokens,
+                    reread_of_near_band,
+                    reread_of_prev_window,
+                };
+                tracing::info!(
+                    target: "rotation_metrics",
+                    from_window = metrics.from_window,
+                    to_window = metrics.to_window,
+                    handoff_source = metrics.handoff_source,
+                    near_messages = metrics.near_messages,
+                    near_tokens = metrics.near_tokens,
+                    reread_of_near_band = metrics.reread_of_near_band,
+                    reread_of_prev_window = metrics.reread_of_prev_window,
+                    "window rotation metrics"
+                );
+                *self.last_metrics.lock().expect("metrics poisoned") = Some(metrics);
+
                 // 2d. Notes index: computed AFTER the mirrors above, so the
                 //    line reflects what the notes directory holds now. Slot
                 //    order (handoff, plan, notes index, artifact index,
@@ -400,6 +579,7 @@ impl ContextCompaction for TokenBudgetCompactor {
                     plan,
                     notes_index,
                     artifact_index,
+                    result_digest,
                     ledger,
                 };
 
