@@ -1,0 +1,19 @@
+{
+  "id": "t12-read-full-big-file",
+  "prompt": "Read big.log in full using the read_file tool - pass no limit and no offset so the whole file is loaded. Then find the line containing NEEDLE-42-XY and write just that line number into answer.txt. Do not modify or create any other file.",
+  "budget": 6,
+  "timeout_s": 300,
+  "checks": [
+    {
+      "kind": "file_contains",
+      "path": "answer.txt",
+      "text": "523"
+    },
+    {
+      "kind": "tree_unchanged",
+      "allow": [
+        "answer.txt"
+      ]
+    }
+  ]
+}

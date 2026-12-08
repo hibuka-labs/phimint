@@ -52,8 +52,13 @@ def write_config(home, mock_port, tiers=None):
     return str(cfg_path)
 
 
-def spawn_argv(binary, ws, cfg_path, session_id, approval=None):
-    """Real CLI shape: model/base_url/api_key come from the config file."""
+def spawn_argv(binary, ws, cfg_path, session_id, approval=None, model=None):
+    """Real CLI shape: model/base_url/api_key come from the config file.
+
+    The harness always passes `model` (the mock consumer names it explicitly);
+    this consumer deliberately ignores it so the config's `model` wins.
+    """
+    del model
     return [
         binary,
         "--workspace", ws,
