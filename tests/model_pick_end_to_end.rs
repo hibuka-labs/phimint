@@ -284,6 +284,7 @@ async fn harness(config: ModelConfig) -> Harness {
         None,
         Some(Arc::clone(&model_store)),
         None,
+        Default::default(),
     )
     .await
     .expect("agent build");
@@ -443,6 +444,7 @@ fn config(base_url: &str, main: TierConfig, lite: Option<TierConfig>) -> ModelCo
         update: Default::default(),
         ui: Default::default(),
         code_exec: Default::default(),
+        agent: Default::default(),
     }
 }
 

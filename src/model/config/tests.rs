@@ -375,6 +375,7 @@ fn validate_empty_model_fails() {
         update: UpdateConfig::default(),
         ui: Default::default(),
         code_exec: Default::default(),
+        agent: Default::default(),
     };
     assert!(config.validate().is_err());
 }
@@ -510,6 +511,49 @@ fn code_exec_mode_rejects_an_unknown_road() {
     );
 }
 
+// ── agent.wrap_up_nudge (the wrap-up nudge window) ──
+
+/// protects: `agent.wrap_up_nudge` takes both spellings — a turn count and
+/// the off switch (`"off"`, `0`) — and an absent section leaves the
+/// middleware's measured default (20) in force. fails_when: the key is
+/// dropped in silence, `off`/`0` reads as a window of zero nudges every
+/// silent turn, or a typo'd value falls through to the default.
+/// no_claim: what the nudge says or when it fires (wrap_up tests own those).
+#[test]
+fn the_agent_section_carries_the_wrap_up_window() {
+    // json5, not serde_json: the loader's own parser (numbers may arrive
+    // float-shaped through it).
+    let json = r#"{"main": "m"}"#;
+    let config: ModelConfig = json5::from_str(json).unwrap();
+    assert!(
+        config.agent.wrap_up_nudge.is_none(),
+        "absent section: no override, the default rules"
+    );
+
+    for (value, want) in [
+        ("50", WrapUpWindow::Turns(50)),
+        ("\"off\"", WrapUpWindow::Off),
+        ("0", WrapUpWindow::Off),
+    ] {
+        let json = format!(r#"{{"main": "m", "agent": {{"wrap_up_nudge": {value}}}}}"#);
+        let config: ModelConfig = json5::from_str(&json)
+            .unwrap_or_else(|e| panic!("parses with wrap_up_nudge = {value}: {e}"));
+        assert_eq!(
+            config.agent.wrap_up_nudge,
+            Some(want),
+            "wrap_up_nudge = {value}"
+        );
+    }
+
+    // A typo'd spelling is a named parse error, not a silent default
+    // (same teeth as `code_exec.mode` above).
+    let json = r#"{"main": "m", "agent": {"wrap_up_nudge": "twenty"}}"#;
+    assert!(
+        json5::from_str::<ModelConfig>(json).is_err(),
+        "a garbage window must fail loud at parse"
+    );
+}
+
 /// Value: protects=the dotfiles promise — a config that references
 /// `${ENV:VAR}` must never hold the secret itself, and no path that saves or
 /// displays the endpoint may see it either. fails_when=resolution happens
@@ -603,7 +647,8 @@ fn a_typoed_top_level_key_is_named_not_swallowed() {
     let all_known = r#"{
         "base_url": "https://x", "api_key": "sk", "protocol": "openai",
         "main": "m", "lite": "l", "advanced": "a", "model": "m",
-        "scene_tiers": {"code": "main"}, "update": {}, "ui": {}, "code_exec": {}
+        "scene_tiers": {"code": "main"}, "update": {}, "ui": {}, "code_exec": {},
+        "agent": {}
     }"#;
     assert_eq!(unknown_top_keys(all_known), Vec::<String>::new());
     assert_eq!(unknown_top_keys("not an object"), Vec::<String>::new());

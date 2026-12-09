@@ -550,6 +550,7 @@ fn test_model_config() -> crate::model::config::ModelConfig {
         update: Default::default(),
         ui: Default::default(),
         code_exec: Default::default(),
+        agent: Default::default(),
     }
 }
 

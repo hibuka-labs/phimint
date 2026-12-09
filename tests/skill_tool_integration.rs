@@ -131,6 +131,7 @@ async fn build_with_skills(
         None,
         None,
         None,
+        Default::default(),
     )
     .await
     .unwrap();

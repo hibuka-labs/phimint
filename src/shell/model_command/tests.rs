@@ -23,6 +23,7 @@ fn setup() -> (Arc<Mutex<ModelStore>>, Arc<PhimintRouter>) {
         update: Default::default(),
         ui: Default::default(),
         code_exec: Default::default(),
+        agent: Default::default(),
     })
 }
 
@@ -173,6 +174,7 @@ async fn focus_reports_an_unusable_tier_instead_of_claiming_a_switch() {
         update: Default::default(),
         ui: Default::default(),
         code_exec: Default::default(),
+        agent: Default::default(),
     });
     let response = handle_model_command("/focus", &model_store, &router, None, None).await;
     let text = response.expect("focus answers");
@@ -537,6 +539,7 @@ async fn clear_selection_over_an_unchanged_pointer_still_deletes_the_key() {
         update: Default::default(),
         ui: Default::default(),
         code_exec: Default::default(),
+        agent: Default::default(),
     });
     model_store.lock().await.set_config_path(Some(path.clone()));
 
@@ -681,6 +684,7 @@ async fn clear_keeps_a_file_pointer_that_is_not_this_sessions_selection() {
         update: Default::default(),
         ui: Default::default(),
         code_exec: Default::default(),
+        agent: Default::default(),
     });
     model_store.lock().await.set_config_path(Some(path.clone()));
     model_store
@@ -744,6 +748,7 @@ async fn the_clear_sentinel_typed_literally_runs_the_clear_flow() {
         update: Default::default(),
         ui: Default::default(),
         code_exec: Default::default(),
+        agent: Default::default(),
     });
     model_store.lock().await.set_config_path(Some(path.clone()));
 

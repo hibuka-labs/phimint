@@ -310,6 +310,7 @@ async fn every_wire_tool_name_matches_llm_pattern() {
                 update: Default::default(),
                 ui: Default::default(),
                 code_exec: Default::default(),
+                agent: Default::default(),
             },
             provider.clone() as Arc<dyn LlmProvider>,
         ),
@@ -332,6 +333,7 @@ async fn every_wire_tool_name_matches_llm_pattern() {
         }),
         Some(Arc::clone(&model_store)),
         None,
+        Default::default(),
     )
     .await
     .unwrap();

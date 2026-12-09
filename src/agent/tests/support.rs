@@ -137,6 +137,7 @@ pub(super) async fn system_prompts_received_in(
         None,
         None,
         None,
+        Default::default(),
     )
     .await
     .unwrap();

@@ -142,12 +142,13 @@ impl Grid {
                     } else {
                         self.pending.push_str(s);
                     }
-                } else if self.pending.is_empty() {
-                    self.pending.push_str(s);
                 } else {
-                    // A fresh base char closes the previous cluster. Whether
-                    // the two print contiguously or across writes, the
-                    // terminal keeps them in adjacent cells — flush as one put.
+                    // A fresh base char closes the previous cluster: flush it
+                    // as one put, then open a new pending. (Accumulating base
+                    // chars into one run makes a mid-run overwrite — a diff
+                    // that repaints only a run's tail — read as a stale
+                    // glyph; real terminals overwrite cell-by-cell.)
+                    self.flush_pending();
                     self.pending.push_str(s);
                 }
             }
@@ -278,6 +279,28 @@ fn text_delta(text: &str) -> TuiEvent {
         agent_id: None,
         trace_id: None,
     })
+}
+
+/// The grid must model cell-by-cell overwrite: a diff that repaints only the
+/// tail of a previously drawn run replaces those cells (real terminals
+/// overwrite cell-by-cell), it does not leave the old glyphs beside the new.
+/// A combining mark arriving in a later write still joins its base.
+#[test]
+fn grid_overwrites_a_run_tail_without_stale_glyphs() {
+    let mut grid = Grid::new(10, 2);
+    grid.feed("┌─┐".as_bytes());
+    assert_eq!(grid.text()[0], "┌─┐");
+    // Repaint only the middle cell of the run.
+    grid.feed(b"\x1b[1;2H-");
+    assert_eq!(grid.text()[0], "┌-┐");
+    // A mark across writes combines with the base before the cursor.
+    grid.feed(b"\x1b[1;4H1");
+    grid.feed("\u{FE0F}\u{20E3}".as_bytes());
+    assert!(
+        grid.text()[0].contains("1\u{FE0F}\u{20E3}"),
+        "mark did not combine with its base: {:?}",
+        grid.text()[0]
+    );
 }
 
 /// Drive the real app through the streaming events, emitting each frame's

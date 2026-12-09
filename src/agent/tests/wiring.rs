@@ -67,6 +67,7 @@ async fn session_scope_bake_reaches_live_prompt() {
         None,
         None,
         None,
+        Default::default(),
     )
     .await
     .unwrap();

@@ -55,6 +55,7 @@ pub async fn build(
     token_budget_opts: Option<TokenBudgetOptions>,
     model_store: Option<Arc<tokio::sync::Mutex<crate::model::store::ModelStore>>>,
     router: Option<Arc<crate::model::router::PhimintRouter>>,
+    wrap_up: crate::agent::wrap_up::WrapUpNudgeConfig,
 ) -> Result<BuildOutput> {
     build_with_code_exec(
         CodeExecMode::Tool,
@@ -72,6 +73,7 @@ pub async fn build(
         model_store,
         router,
         None,
+        wrap_up,
     )
     .await
 }
@@ -109,6 +111,10 @@ pub async fn build_with_code_exec(
     // re-read every turn. `None` means "writes are always possible" (tests
     // have no switch to consult).
     _writes_possible: Option<crate::agent::gate::WritesProbe>,
+    // The wrap-up nudge's window and off switch — the product's resolved
+    // config (CLI over `config.json` over the measured default, see
+    // `WrapUpNudgeConfig::resolve`). Mounted as-is below.
+    wrap_up: crate::agent::wrap_up::WrapUpNudgeConfig,
 ) -> Result<BuildOutput> {
     // Skills catalog (skill-injection design D1): the resolver must exist
     // BEFORE the builder — the catalog joins the system prompt at build time,
@@ -563,14 +569,15 @@ pub async fn build_with_code_exec(
         // when the model thinks without acting; this one fires when it acts
         // without saying anything — a run of turns whose reply text is empty.
         // Session 20261115_39c267a3 ran 45 of those and never reported. Nudge
-        // once per user message, advisory not a stop order.
-        .middleware(crate::agent::wrap_up::WrapUpNudgeMiddleware::new(
-            crate::agent::wrap_up::WrapUpNudgeConfig::default(),
-        ))
+        // once per user message, advisory not a stop order. The window is the
+        // product's (`wrap_up` — CLI/config), not a hard-coded number: a
+        // one-shot task turns the whole nudge off.
+        .middleware(crate::agent::wrap_up::WrapUpNudgeMiddleware::new(wrap_up))
         // A generous ceiling, not a pacing knob: `execution_max_turns` only
         // drives `MaxTurnsNudgeMiddleware` near the cap, which is a last resort,
         // not the "say something" nudge. That one is `WrapUpNudgeMiddleware`
-        // (20 silent turns), so this stays a backstop against a runaway loop.
+        // (the silent-turn window above), so this stays a backstop against a
+        // runaway loop.
         .execution_max_turns(256);
 
     builder = register_diagnostics(builder, &workspace_root, activation.clone());

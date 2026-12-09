@@ -58,6 +58,8 @@ use std::path::PathBuf;
 use phi_tui::popup_list::{PopupStyle, WidthSpec};
 use serde::Deserialize;
 
+use crate::agent::wrap_up::WrapUpWindow;
+
 /// The resolved endpoint tuple for one model: `(model, base_url, api_key,
 /// protocol)`. One spelling across the family — the resolver, the store's
 /// tier table and persistence all talk in this shape. The `api_key` is the
@@ -192,6 +194,21 @@ pub struct ModelConfig {
     /// defaults to `tool`, today's shipped behavior).
     #[serde(default)]
     pub code_exec: CodeExecConfig,
+
+    /// Agent-runtime tuning (optional, defaults apply if absent).
+    #[serde(default)]
+    pub agent: AgentConfig,
+}
+
+/// `agent` — product knobs for the agent runtime. Today it carries the
+/// wrap-up nudge window; a one-shot task (benchmark / CI / scripted) spells
+/// the off switch as `"off"` or `0`.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct AgentConfig {
+    /// The wrap-up nudge window — a bare turn count or `off`. Absent → the
+    /// middleware's measured default (20).
+    #[serde(default)]
+    pub wrap_up_nudge: Option<WrapUpWindow>,
 }
 
 /// `code_exec` — the runtime switch for the code road (M3 T10d, disable
@@ -478,6 +495,7 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "update",
     "ui",
     "code_exec",
+    "agent",
 ];
 
 /// Unknown top-level keys in a config document (empty when every key is

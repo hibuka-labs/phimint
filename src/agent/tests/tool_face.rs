@@ -59,6 +59,7 @@ async fn capture_init_wire(tmp: &tempfile::TempDir) -> (Vec<String>, Vec<serde_j
                 update: Default::default(),
                 ui: Default::default(),
                 code_exec: Default::default(),
+                agent: Default::default(),
             },
             provider.clone() as Arc<dyn LlmProvider>,
         ),
@@ -90,6 +91,7 @@ async fn capture_init_wire(tmp: &tempfile::TempDir) -> (Vec<String>, Vec<serde_j
             Some(Arc::clone(&model_store)),
             None,
             None,
+            Default::default(),
         )
         .await
         .unwrap();

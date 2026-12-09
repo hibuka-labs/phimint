@@ -266,6 +266,15 @@ async fn run() -> Result<()> {
 
     // Extract update config before model_config is moved into the store.
     let update_config = model_config.update.clone();
+    // The wrap-up nudge for this run: `--wrap-up-nudge` / `--autonomous` over
+    // `config.json`'s `agent.wrap_up_nudge` over the measured default (20) —
+    // resolved before the config moves into the store, mounted by the agent
+    // build below. One-shot tasks pass `--autonomous` and it never speaks.
+    let wrap_up = crate::agent::wrap_up::WrapUpNudgeConfig::resolve(
+        cli.wrap_up_nudge,
+        cli.autonomous,
+        model_config.agent.wrap_up_nudge,
+    );
     let tips_config = model_config.ui.tips.clone();
     let exit_dump_mode = model_config.ui.exit_dump;
     // The clipboard fallback for machines with no local clipboard (headless
@@ -435,6 +444,7 @@ async fn run() -> Result<()> {
             Some(model_store.clone()),
             Some(router.clone()),
             Some(gate_writes),
+            wrap_up,
         )
         .await?;
     // Shared ownership from here on: the shell takes `Arc<PhiAgent>` (T5d —

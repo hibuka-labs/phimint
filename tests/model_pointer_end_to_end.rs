@@ -218,6 +218,7 @@ async fn boot(config_path: &std::path::Path) -> Harness {
         None,
         Some(Arc::clone(&model_store)),
         None,
+        Default::default(),
     )
     .await
     .expect("agent build");

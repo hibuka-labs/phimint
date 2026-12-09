@@ -119,6 +119,7 @@ async fn build_agent(
         None,
         None,
         None,
+        Default::default(),
     )
     .await
     .unwrap();

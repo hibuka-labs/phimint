@@ -175,6 +175,7 @@ mod tests {
                 update: Default::default(),
                 ui: Default::default(),
                 code_exec: Default::default(),
+                agent: Default::default(),
             },
             Arc::new(StubProvider),
         )

@@ -177,6 +177,7 @@ async fn the_model_steps_code_cells_and_the_session_survives_between_them() {
         }),
         None,
         None,
+        Default::default(),
     )
     .await
     .unwrap();

@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
+use crate::agent::wrap_up::WrapUpWindow;
 use crate::model::config_cmd::WRITABLE_MEMBERS;
 use crate::session::scope;
 
@@ -124,6 +125,18 @@ pub struct Cli {
     /// survive a month or the window has nothing to show.
     #[arg(long, default_value_t = scope::RECENT_DAYS as i64)]
     pub session_retention_days: i64,
+
+    /// Wrap-up nudge window: consecutive turns with no reply text before the
+    /// nudge fires (default 20; `config.json`'s `agent.wrap_up_nudge` sets it
+    /// standing). `0` or `off` silences the nudge entirely.
+    #[arg(long, value_name = "N|off")]
+    pub wrap_up_nudge: Option<WrapUpWindow>,
+
+    /// One-shot task mode (benchmark / CI / scripted agent): the wrap-up
+    /// nudge stays quiet — a long silent stretch there is the agent working,
+    /// not a user left hanging. An explicit `--wrap-up-nudge` still wins.
+    #[arg(long)]
+    pub autonomous: bool,
 
     /// Skip the automatic update check on startup.
     #[arg(long)]
@@ -449,5 +462,37 @@ mod tests {
         assert_eq!(cli.frame_log, "on");
         let cli = Cli::try_parse_from(["phimint", "--frame-log", "off"]).unwrap();
         assert_eq!(cli.frame_log, "off");
+    }
+
+    /// protects: the one-shot-task knobs parse as documented —
+    /// `--autonomous` (the wrap-up nudge's blanket off for benchmark / CI /
+    /// scripted runs) and `--wrap-up-nudge <N|off>` (the window override,
+    /// `0`/`off` = off). fails_when: a bare `--autonomous` demands a value,
+    /// a window spelling is accepted unvalidated, or either flag is silently
+    /// dropped. no_claim: what the resolved middleware does (wrap_up tests
+    /// own the behavior).
+    #[test]
+    fn the_autonomous_and_wrap_up_nudge_flags_parse() {
+        let cli = Cli::try_parse_from(["phimint"]).unwrap();
+        assert!(!cli.autonomous);
+        assert_eq!(cli.wrap_up_nudge, None);
+
+        let cli = Cli::try_parse_from(["phimint", "--autonomous"]).unwrap();
+        assert!(cli.autonomous);
+        assert_eq!(cli.wrap_up_nudge, None);
+
+        for (value, want) in [
+            ("3", WrapUpWindow::Turns(3)),
+            ("off", WrapUpWindow::Off),
+            ("0", WrapUpWindow::Off),
+        ] {
+            let cli = Cli::try_parse_from(["phimint", "--wrap-up-nudge", value]).unwrap();
+            assert_eq!(cli.wrap_up_nudge, Some(want), "--wrap-up-nudge {value}");
+        }
+
+        assert!(
+            Cli::try_parse_from(["phimint", "--wrap-up-nudge", "abc"]).is_err(),
+            "a garbage window must fail at parse, not at boot"
+        );
     }
 }

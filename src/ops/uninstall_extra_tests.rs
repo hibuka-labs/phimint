@@ -569,6 +569,7 @@ fn the_current_model_face_asks_to_be_called_first() {
             update: Default::default(),
             ui: Default::default(),
             code_exec: Default::default(),
+            agent: Default::default(),
         },
         std::sync::Arc::new(NeverAnswers),
     )));

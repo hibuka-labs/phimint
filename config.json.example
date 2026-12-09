@@ -78,5 +78,15 @@
   //   // none; "on" always uses the terminal's; "off" never does. Some
   //   // terminals disable OSC 52 — "off" is the way out.
   //   "osc52": "auto"
+  // },
+
+  // Agent runtime (optional)
+  // "agent": {
+  //   // Wrap-up nudge window: after this many turns with no reply text in a
+  //   // row the agent gets one advisory nudge per user message ("give a
+  //   // one-line progress note"). 20 is measured, not guessed. `0` or "off"
+  //   // disables the nudge — the shape a one-shot / CI / benchmark run wants
+  //   // (`--autonomous` is the same switch on the command line).
+  //   "wrap_up_nudge": 20
   // }
 }

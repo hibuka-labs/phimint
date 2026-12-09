@@ -439,6 +439,7 @@ fn vision_store(model: &str, base_url: &str) -> Arc<AsyncMutex<ModelStore>> {
         update: Default::default(),
         ui: Default::default(),
         code_exec: Default::default(),
+        agent: Default::default(),
     };
     Arc::new(AsyncMutex::new(ModelStore::new(config, provider)))
 }

@@ -71,6 +71,12 @@ Commands:
       --reasoning-effort <E>   none/low/medium/high/xhigh (default medium)
       --token-budget <N>       context-window token budget (default 210000)
       --session-retention-days <N>  days to keep session history (default 30)
+      --wrap-up-nudge <N|off>  turns of silence before the wrap-up nudge
+                              (default 20; 0/off disables; overrides
+                              config.json `agent.wrap_up_nudge`)
+      --autonomous             one-shot task mode (benchmark / CI / scripted):
+                              the wrap-up nudge stays quiet — an explicit
+                              --wrap-up-nudge still wins
       --no-update-check        skip the startup update check
 ```
 

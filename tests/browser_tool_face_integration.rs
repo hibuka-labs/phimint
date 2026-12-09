@@ -256,6 +256,7 @@ async fn canvas_open_narrows_the_face_mid_session_and_close_restores_it() {
         None,
         None,
         None,
+        Default::default(),
     )
     .await
     .unwrap();

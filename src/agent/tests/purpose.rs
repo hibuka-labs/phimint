@@ -42,6 +42,7 @@ async fn the_three_purpose_columns_land_on_the_wire() {
             None,
             None,
             None,
+            Default::default(),
         )
         .await
         .unwrap();
