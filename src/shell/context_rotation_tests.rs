@@ -99,8 +99,11 @@ fn reset_archives_and_installs_fresh_window() {
         matches!(&result[0], ChatMessage::System { content, ephemeral: false }
             if content.contains("helpful assistant"))
     );
+    // Window info names the replaced window as previous and the fresh one
+    // as current — 20261209_5cc2e789 shipped "Previous 001 / Current 001".
     assert!(matches!(&result[1], ChatMessage::System { content, .. }
-            if content.contains("context_window")));
+            if content.contains("Previous context window id: 001")
+                && content.contains("Current context window id: 002")));
     // Trail preserves the real user message from the outgoing window.
     assert!(matches!(&result[2], ChatMessage::User { content, .. }
             if content.starts_with("x")));
