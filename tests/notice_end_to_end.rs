@@ -121,6 +121,7 @@ async fn build_agent(
         None,
         Default::default(),
         Default::default(), // face_deny: the shipped face
+        None,               // ttfb_timeout: the shipped default
     )
     .await
     .unwrap();

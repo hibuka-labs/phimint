@@ -47,6 +47,7 @@ use phi_agent::code_cell::{
 
 mod budget;
 mod build;
+mod build_support;
 mod code_road;
 pub mod deferred;
 pub mod face_deny;

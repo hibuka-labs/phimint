@@ -281,6 +281,17 @@ async fn run() -> Result<()> {
     // Resolved before the config moves into the store, like `wrap_up`.
     let face_deny = crate::agent::FaceDeny::new(&model_config.agent.tool_face.deny)
         .context("invalid `agent.tool_face.deny`")?;
+    // The LLM first-byte watchdog (`agent.llm_ttfb_timeout_secs`): how long
+    // one request may wait for the provider's first byte before it is cut
+    // into a retryable error. `None` = the engine's shipped default (600 s).
+    // Raise it for providers whose healthy time-to-first-byte runs long
+    // (session swe-mimo-6690: successful calls ran 52–56 s, a 60 s watchdog
+    // killed the 24th). Resolved before the config moves into the store,
+    // like `wrap_up`.
+    let ttfb_timeout = model_config
+        .agent
+        .llm_ttfb_timeout_secs
+        .map(std::time::Duration::from_secs);
     let tips_config = model_config.ui.tips.clone();
     let exit_dump_mode = model_config.ui.exit_dump;
     // The clipboard fallback for machines with no local clipboard (headless
@@ -452,6 +463,7 @@ async fn run() -> Result<()> {
             Some(gate_writes),
             wrap_up,
             face_deny.clone(),
+            ttfb_timeout,
         )
         .await?;
     // Shared ownership from here on: the shell takes `Arc<PhiAgent>` (T5d —

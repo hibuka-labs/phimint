@@ -192,6 +192,7 @@ async fn the_model_acts_in_code_and_the_session_survives_between_steps() {
         None, // writes_possible: no approval switch in tests, so always writable
         Default::default(),
         Default::default(), // face_deny: the shipped face
+        None,               // ttfb_timeout: the shipped default
     )
     .await
     .unwrap();
@@ -395,6 +396,7 @@ async fn the_file_chain_lands_whole_in_one_step_with_no_code_cell_in_the_menu() 
         None, // writes_possible: no approval switch in tests, so always writable
         Default::default(),
         Default::default(), // face_deny: the shipped face
+        None,               // ttfb_timeout: the shipped default
     )
     .await
     .unwrap();
@@ -521,6 +523,7 @@ async fn the_menu_schema_tax_account_names_the_per_request_bytes() {
         None, // writes_possible
         Default::default(),
         Default::default(), // face_deny: the shipped face
+        None,               // ttfb_timeout: the shipped default
     )
     .await
     .unwrap();
@@ -564,6 +567,7 @@ async fn the_menu_schema_tax_account_names_the_per_request_bytes() {
         None, // writes_possible
         Default::default(),
         Default::default(), // face_deny: the shipped face
+        None,               // ttfb_timeout: the shipped default
     )
     .await
     .unwrap();

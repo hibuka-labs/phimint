@@ -6,9 +6,10 @@ use super::prompt::{compose_system_prompt_for, token_budget_suffix};
 use super::spill::HubSpillSink;
 use super::subagents::child_multi_agent_config;
 use super::*;
-use phi_agent::AgentBuilder;
 use phi_kernel_tools::task_input::TaskInputTool;
-use std::path::Path;
+
+pub use super::build_support::apply_product_memory_limits;
+use super::build_support::{guard_config, reasoning_effort_from, register_diagnostics};
 
 /// Build a phimint agent bound to `workspace_root`.
 ///
@@ -57,6 +58,9 @@ pub async fn build(
     router: Option<Arc<crate::model::router::PhimintRouter>>,
     wrap_up: crate::agent::wrap_up::WrapUpNudgeConfig,
     face_deny: FaceDeny,
+    // The LLM first-byte watchdog — the product's resolved `agent.llm_ttfb_timeout_secs`
+    // (`None` = the engine's shipped default, 600 s).
+    ttfb_timeout: Option<std::time::Duration>,
 ) -> Result<BuildOutput> {
     build_with_code_exec(
         CodeExecMode::Tool,
@@ -76,6 +80,7 @@ pub async fn build(
         None,
         wrap_up,
         face_deny,
+        ttfb_timeout,
     )
     .await
 }
@@ -120,6 +125,10 @@ pub async fn build_with_code_exec(
     // The tool-face deny list (`agent.tool_face.deny`, see `face_deny`):
     // subtractive face control for batch runs. Empty = the shipped face.
     face_deny: FaceDeny,
+    // The LLM first-byte watchdog (`agent.llm_ttfb_timeout_secs`) — how long
+    // one request may wait for the provider's first byte before it is cut
+    // into a retryable error. `None` = the engine's shipped default (600 s).
+    ttfb_timeout: Option<std::time::Duration>,
 ) -> Result<BuildOutput> {
     // Skills catalog (skill-injection design D1): the resolver must exist
     // BEFORE the builder — the catalog joins the system prompt at build time,
@@ -457,6 +466,8 @@ pub async fn build_with_code_exec(
         // one of them a "session 1"), and the host's own sessions carry the
         // `root` mark the code-cell factory reads to pick the right policy.
         .session_id_generator(Arc::new(RootMarkedIds))
+        // The LLM first-byte watchdog (`agent.llm_ttfb_timeout_secs`).
+        .apply_if(ttfb_timeout, |b, timeout| b.llm_ttfb_timeout(timeout))
         // phimint already injects the skill catalog in compose_system_prompt --
         // agent-works' LazySkillPrompter must not append a second "## Available Skills".
         .disable_skill_prompt_injection();
@@ -909,87 +920,4 @@ pub async fn build_with_code_exec(
         bg_registry,
         canvas_activity,
     ))
-}
-
-/// Register the LSP-backed `diagnostics` tool.
-fn register_diagnostics(
-    builder: AgentBuilder,
-    workspace_root: &Path,
-    activation: phi_agent::ToolActivation,
-) -> AgentBuilder {
-    let lsp_manager = LspManager::new(
-        workspace_root.to_path_buf(),
-        ClientInfo {
-            name: "phimint".into(),
-            version: Some(env!("CARGO_PKG_VERSION").into()),
-        },
-        |p| {
-            code_intel::lang::lsp_spec_for_path(&p.to_string_lossy()).map(|spec| LspServerSpec {
-                command: spec.command.iter().map(|s| s.to_string()).collect(),
-                pull_diagnostics: spec.pull_diagnostics,
-            })
-        },
-    );
-    // The async push leg (tool-adjustment-design §3.7): a non-empty
-    // publishDiagnostics mounts `diagnostics` and queues the false-clean
-    // rescue line; the shell's notice probe carries it into the transcript.
-    lsp_manager.set_publish_hook(crate::agent::trigger::diagnostics_publish_hook(activation));
-    builder.register_tool(DiagnosticsTool::new(
-        Arc::new(lsp_manager),
-        workspace_root.to_path_buf(),
-    ))
-}
-
-/// phimint's product overrides for the memory write-path limits (design §12:
-/// defaults live in `agent-works`' `MemoryLimits`; the product tunes them here).
-///
-/// This is the product-controlled entry for the memory limits — the one place a
-/// `[memory]` config section, CLI flag, or env var feeds. Today it sets
-/// phimint's chosen values explicitly (so the numbers are owned by the product,
-/// not inherited invisibly from the framework); the config-file plumbing that
-/// fills these fields is the deferred product surface.
-pub fn apply_product_memory_limits(memory: &mut MemoryConfig) {
-    memory.limits.enabled = true;
-    memory.limits.hook_max_chars = 80;
-    memory.limits.body_max_chars = 3000;
-    memory.limits.index_max_bytes = 10_240;
-    memory.limits.store_hard_entries = 500;
-}
-
-/// The reasoning-loop guard: nudge, then disable thinking, failing open.
-fn guard_config() -> DefaultGuardConfig {
-    DefaultGuardConfig {
-        reasoning_only_nudge:
-            "STOP THINKING. You have been reasoning too long without taking action. \
-            IMMEDIATELY call a tool or provide your final answer. Do NOT produce more reasoning. \
-            Just DO something NOW."
-                .to_string(),
-        reasoning_only_max_strikes: 2,
-        reasoning_only_action: ReasoningOnlyAction::DisableThinking,
-        disable_thinking_nudge: "Thinking has been disabled due to excessive reasoning. \
-            You MUST now either call a tool or write your final answer. \
-            Do NOT attempt to reason further. Just DO something NOW."
-            .to_string(),
-        // Judge failures fail OPEN (session 20260903_0cf95e79): fail-closed
-        // blocked every legitimate turn-end when the judge had no client.
-        judge_fail_open: true,
-        // 32s: production judges exceeded 10s and even 20s (20260930_b81e3aec).
-        judge_timeout_secs: 32,
-        ..DefaultGuardConfig::default()
-    }
-}
-
-/// Parse the CLI's reasoning-effort string; unknown values fall back to Medium.
-fn reasoning_effort_from(name: &str) -> ReasoningEffort {
-    match name.to_lowercase().as_str() {
-        "none" => ReasoningEffort::None,
-        "low" => ReasoningEffort::Low,
-        "medium" => ReasoningEffort::Medium,
-        "high" => ReasoningEffort::High,
-        "xhigh" => ReasoningEffort::XHigh,
-        _ => {
-            tracing::warn!(effort = name, "unknown reasoning effort, using Medium");
-            ReasoningEffort::Medium
-        }
-    }
 }

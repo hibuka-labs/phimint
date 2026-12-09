@@ -335,6 +335,7 @@ async fn every_wire_tool_name_matches_llm_pattern() {
         None,
         Default::default(),
         Default::default(), // face_deny: the shipped face
+        None,               // ttfb_timeout: the shipped default
     )
     .await
     .unwrap();

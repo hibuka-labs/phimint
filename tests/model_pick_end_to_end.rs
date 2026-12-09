@@ -286,6 +286,7 @@ async fn harness(config: ModelConfig) -> Harness {
         None,
         Default::default(),
         Default::default(), // face_deny: the shipped face
+        None,               // ttfb_timeout: the shipped default
     )
     .await
     .expect("agent build");

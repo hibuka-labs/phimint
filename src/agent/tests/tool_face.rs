@@ -98,6 +98,7 @@ async fn capture_init_wire(
             None,
             Default::default(),
             deny.clone(), // face_deny under test
+            None,         // ttfb_timeout: the shipped default
         )
         .await
         .unwrap();

@@ -554,6 +554,29 @@ fn the_agent_section_carries_the_wrap_up_window() {
     );
 }
 
+// ── agent.llm_ttfb_timeout_secs (the LLM first-byte watchdog) ──
+
+/// protects: `agent.llm_ttfb_timeout_secs` overrides the LLM first-byte
+/// deadline (session swe-mimo-6690: a 60 s watchdog killed healthy calls
+/// whose first byte had already run 52–56 s) and an absent key leaves the
+/// engine's shipped default (600 s) in force. fails_when: the key is
+/// dropped in silence so the default can never be raised per deployment.
+/// no_claim: when the watchdog fires — agent-base's llm_engine tests own
+/// the timeout itself.
+#[test]
+fn the_agent_section_carries_the_ttfb_timeout() {
+    let json = r#"{"main": "m"}"#;
+    let config: ModelConfig = json5::from_str(json).unwrap();
+    assert!(
+        config.agent.llm_ttfb_timeout_secs.is_none(),
+        "absent key: no override, the shipped default rules"
+    );
+
+    let json = r#"{"main": "m", "agent": {"llm_ttfb_timeout_secs": 300}}"#;
+    let config: ModelConfig = json5::from_str(json).unwrap();
+    assert_eq!(config.agent.llm_ttfb_timeout_secs, Some(300));
+}
+
 /// Value: protects=the dotfiles promise — a config that references
 /// `${ENV:VAR}` must never hold the secret itself, and no path that saves or
 /// displays the endpoint may see it either. fails_when=resolution happens

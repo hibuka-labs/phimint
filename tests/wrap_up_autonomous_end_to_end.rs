@@ -184,6 +184,7 @@ async fn run_silent_session(args: &[&str], silent_turns: usize) -> Arc<SilentRun
         None,
         wrap_up,
         Default::default(), // face_deny: the shipped face
+        None,               // ttfb_timeout: the shipped default
     )
     .await
     .expect("agent build");

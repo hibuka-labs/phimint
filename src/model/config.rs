@@ -201,9 +201,9 @@ pub struct ModelConfig {
 }
 
 /// `agent` — product knobs for the agent runtime. Today it carries the
-/// wrap-up nudge window and the tool-face deny list; a one-shot task
-/// (benchmark / CI / scripted) spells the wrap-up off switch as `"off"` or
-/// `0`.
+/// wrap-up nudge window, the tool-face deny list and the LLM first-byte
+/// watchdog; a one-shot task (benchmark / CI / scripted) spells the wrap-up
+/// off switch as `"off"` or `0`.
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct AgentConfig {
     /// The wrap-up nudge window — a bare turn count or `off`. Absent → the
@@ -215,6 +215,14 @@ pub struct AgentConfig {
     /// its first customer). See [`crate::agent::face_deny`].
     #[serde(default)]
     pub tool_face: ToolFaceConfig,
+
+    /// The LLM first-byte watchdog, in seconds: how long one request may
+    /// wait for the provider's first byte before it is cut into a retryable
+    /// error. Absent → the engine's shipped default (600). Raise it for
+    /// providers whose healthy time-to-first-byte runs long (slow prefill,
+    /// shared accounts); lower it only when a dead link must surface fast.
+    #[serde(default)]
+    pub llm_ttfb_timeout_secs: Option<u64>,
 }
 
 /// `agent.tool_face` — subtractive tool-face control for unattended runs.

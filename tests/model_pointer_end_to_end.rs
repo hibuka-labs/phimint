@@ -220,6 +220,7 @@ async fn boot(config_path: &std::path::Path) -> Harness {
         None,
         Default::default(),
         Default::default(), // face_deny: the shipped face
+        None,               // ttfb_timeout: the shipped default
     )
     .await
     .expect("agent build");

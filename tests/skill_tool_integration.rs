@@ -133,6 +133,7 @@ async fn build_with_skills(
         None,
         Default::default(),
         Default::default(), // face_deny: the shipped face
+        None,               // ttfb_timeout: the shipped default
     )
     .await
     .unwrap();
