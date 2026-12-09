@@ -362,6 +362,10 @@ pub struct Wire {
     skill: Mutex<SkillState>,
     activity: Arc<CanvasActivity>,
     interact_slot: Arc<phi_agent_tui::InteractSlot>,
+    /// The tool-face deny list (`agent.tool_face.deny`): consulted at the
+    /// `ask_user` birth site in the session boot and by the prompt fallbacks
+    /// (see `crate::agent::face_deny`).
+    face_deny: crate::agent::FaceDeny,
     kit: Mutex<Option<SessionKit>>,
     reopen_gate: AsyncMutex<()>,
     dirty: Arc<AtomicBool>,
@@ -372,12 +376,13 @@ impl Wire {
     /// instances (the `skill` tool and the `/` path consult the same set);
     /// `activity` is the browser tool-face liveness probe; `interact_slot` is
     /// the act road's interaction slot, armed per session with that session's
-    /// `ask_user` picker queue.
+    /// `ask_user` picker queue; `face_deny` is the tool-face deny list.
     pub fn new(
         resolver: Arc<SkillResolver>,
         telemetry: Arc<SkillTelemetry>,
         activity: Arc<CanvasActivity>,
         interact_slot: Arc<phi_agent_tui::InteractSlot>,
+        face_deny: crate::agent::FaceDeny,
     ) -> Arc<Self> {
         Arc::new(Self {
             resolver,
@@ -385,6 +390,7 @@ impl Wire {
             skill: Mutex::new(SkillState::default()),
             activity,
             interact_slot,
+            face_deny,
             kit: Mutex::new(None),
             reopen_gate: AsyncMutex::new(()),
             dirty: Arc::new(AtomicBool::new(false)),
@@ -396,8 +402,9 @@ impl Wire {
     /// index) for the case the runtime holds none.
     pub fn prompt_source(self: &Arc<Self>) -> PromptSource {
         let resolver = Arc::clone(&self.resolver);
+        let face_deny = self.face_deny.clone();
         PromptSource {
-            fallback: Arc::new(move || agent::compose_system_prompt(&resolver)),
+            fallback: Arc::new(move || agent::compose_system_prompt(&resolver, &face_deny)),
         }
     }
 
@@ -444,7 +451,7 @@ impl Wire {
             let base = state
                 .bake_base
                 .clone()
-                .unwrap_or_else(|| agent::compose_system_prompt(&wire.resolver));
+                .unwrap_or_else(|| agent::compose_system_prompt(&wire.resolver, &wire.face_deny));
             let prompt = append_active_skills(&base, &state.active);
             let prompt_len = prompt.len();
             let mut warnings = Vec::new();
@@ -571,10 +578,17 @@ impl Wire {
                 // `ask_user` — the text half of the design routing: a concept
                 // choice answered in a terminal picker instead of on the
                 // canvas. Root-only like `canvas_*`. The run loop services the
-                // receiver one modal picker at a time.
+                // receiver one modal picker at a time. Denied by the tool face
+                // (batch runs)? the tool — the model-facing half — never
+                // registers, but the queue and the interact-slot arm stay:
+                // the slot is also `task_input`'s ask channel and the consent
+                // bridge's, and a denied `ask_user` only means the model
+                // cannot open the picker itself.
                 let (ask_user_tool, ask_rx) = crate::tools::ask_user::new_ask_user_tool();
                 wire.interact_slot.arm(ask_user_tool.ask_sender());
-                tools.push(ask_user_tool);
+                if !wire.face_deny.denies("ask_user") {
+                    tools.push(ask_user_tool);
+                }
                 // Row 18 / resume: a session that ever had a canvas comes
                 // back closed and reopenable (Ctrl+B) — never auto-relaunched.
                 // Sessions with no canvas history show no status at all.

@@ -132,6 +132,7 @@ async fn build_with_skills(
         None,
         None,
         Default::default(),
+        Default::default(), // face_deny: the shipped face
     )
     .await
     .unwrap();

@@ -39,7 +39,13 @@ fn empty_wire() -> Arc<Wire> {
     let activity = Arc::new(CanvasActivity::new());
     let (gate, _policy, _queue_rx, _switch) = build_live_approval("ask", None);
     let interact_slot = Arc::new(InteractSlot::new(gate));
-    Wire::new(Arc::new(resolver), telemetry, activity, interact_slot)
+    Wire::new(
+        Arc::new(resolver),
+        telemetry,
+        activity,
+        interact_slot,
+        Default::default(),
+    )
 }
 
 /// An update config whose endpoints all point at a closed port: the check

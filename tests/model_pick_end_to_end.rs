@@ -285,6 +285,7 @@ async fn harness(config: ModelConfig) -> Harness {
         Some(Arc::clone(&model_store)),
         None,
         Default::default(),
+        Default::default(), // face_deny: the shipped face
     )
     .await
     .expect("agent build");

@@ -275,6 +275,12 @@ async fn run() -> Result<()> {
         cli.autonomous,
         model_config.agent.wrap_up_nudge,
     );
+    // The tool-face deny list (`agent.tool_face.deny`, batch-run seam — the
+    // SWE-testing harness is its first customer): validated at load so a
+    // typo fails startup instead of silently keeping a tool on the wire.
+    // Resolved before the config moves into the store, like `wrap_up`.
+    let face_deny = crate::agent::FaceDeny::new(&model_config.agent.tool_face.deny)
+        .context("invalid `agent.tool_face.deny`")?;
     let tips_config = model_config.ui.tips.clone();
     let exit_dump_mode = model_config.ui.exit_dump;
     // The clipboard fallback for machines with no local clipboard (headless
@@ -445,6 +451,7 @@ async fn run() -> Result<()> {
             Some(router.clone()),
             Some(gate_writes),
             wrap_up,
+            face_deny.clone(),
         )
         .await?;
     // Shared ownership from here on: the shell takes `Arc<PhiAgent>` (T5d —
@@ -543,7 +550,9 @@ async fn run() -> Result<()> {
     // multi-agent's business_tools is a build-time snapshot, so a child
     // agent's tool face never sees it (a child must not grow tools for
     // itself). The registration hook holds a Weak to avoid a cycle.
-    {
+    // Denied by the tool face? it is born here, so this birth site consults
+    // the set (the build-time purge already ran — see `face_deny`).
+    if !face_deny.denies("tool_register") {
         let registry = agent.runtime().tools_mut();
         let tool_register = tools::tool_register::ToolRegister::new(
             Arc::clone(&external),
@@ -585,6 +594,7 @@ async fn run() -> Result<()> {
         skill_telemetry,
         canvas_activity,
         interact_slot,
+        face_deny,
     );
 
     // T2 seam cut: two-stage wire-up — `ShellSpec` (data) + `ShellHandles`

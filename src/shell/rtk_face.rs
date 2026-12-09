@@ -21,9 +21,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use agent_base::{
-    AgentResult, ApprovalRequest, Content, ToolContext, ToolDecision, ToolPolicy,
-};
+use agent_base::{AgentResult, ApprovalRequest, Content, ToolContext, ToolDecision, ToolPolicy};
 use async_trait::async_trait;
 use serde_json::Value;
 
@@ -172,7 +170,11 @@ impl ToolPolicy for RtkRewritePolicy {
             ToolDecision::Proceed => (args.clone(), false),
         };
         let rewritten = (tool_name == SHELL_TOOL)
-            .then(|| base.get("command").and_then(Value::as_str).map(str::to_owned))
+            .then(|| {
+                base.get("command")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
             .flatten()
             .and_then(|command| (self.rewrite)(&command).map(|r| (command, r)));
         match rewritten {
@@ -224,14 +226,21 @@ impl ToolPolicy for RtkRewritePolicy {
         {
             // Drop the note this call would have used, so it does not linger.
             if let Some(command) = args.get("command").and_then(Value::as_str) {
-                self.pending.lock().expect("rtk hint lock poisoned").remove(command);
+                self.pending
+                    .lock()
+                    .expect("rtk hint lock poisoned")
+                    .remove(command);
             }
             return Some(hint);
         }
         // The settled call's own `command` keys the note, so a concurrent
         // sibling's note can never be read here.
         let command = args.get("command").and_then(Value::as_str)?;
-        let original = self.pending.lock().expect("rtk hint lock poisoned").remove(command)?;
+        let original = self
+            .pending
+            .lock()
+            .expect("rtk hint lock poisoned")
+            .remove(command)?;
         Some(format!("[rtk] {original} -> {command}"))
     }
 }
@@ -257,12 +266,7 @@ mod tests {
         async fn evaluate_approval(&self, _t: &str, _a: &Value) -> Option<ApprovalRequest> {
             None
         }
-        fn before_call(
-            &self,
-            _t: &str,
-            _a: &Value,
-            _c: &ToolContext,
-        ) -> AgentResult<ToolDecision> {
+        fn before_call(&self, _t: &str, _a: &Value, _c: &ToolContext) -> AgentResult<ToolDecision> {
             Ok(self.decision.clone())
         }
         fn after_call_hint(
@@ -276,7 +280,9 @@ mod tests {
         }
     }
 
-    fn policy_with(rewriter: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> RtkRewritePolicy {
+    fn policy_with(
+        rewriter: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
+    ) -> RtkRewritePolicy {
         RtkRewritePolicy::with_rewriter(None, Arc::new(rewriter))
     }
 
@@ -318,9 +324,10 @@ mod tests {
             .expect("the swap is announced in-band");
         assert_eq!(hint, "[rtk] git status -> rtk git status", "{hint}");
         // Read once: a replayed hint would mis-attribute the next call.
-        assert!(p
-            .after_call_hint("execute_command", &modified, &[], &ctx())
-            .is_none());
+        assert!(
+            p.after_call_hint("execute_command", &modified, &[], &ctx())
+                .is_none()
+        );
     }
 
     #[test]
@@ -331,11 +338,13 @@ mod tests {
         let p = policy_with(|c| Some(format!("rtk {c}")));
         let a = json!({ "command": "ls -la" });
         let b = json!({ "command": "cat log.txt" });
-        let ToolDecision::Modify(a_modified) = p.before_call("execute_command", &a, &ctx()).unwrap()
+        let ToolDecision::Modify(a_modified) =
+            p.before_call("execute_command", &a, &ctx()).unwrap()
         else {
             panic!("a is rewritten");
         };
-        let ToolDecision::Modify(b_modified) = p.before_call("execute_command", &b, &ctx()).unwrap()
+        let ToolDecision::Modify(b_modified) =
+            p.before_call("execute_command", &b, &ctx()).unwrap()
         else {
             panic!("b is rewritten");
         };
@@ -355,7 +364,8 @@ mod tests {
         // A non-shell call in the same batch must leave the shell note intact.
         let p = policy_with(|c| Some(format!("rtk {c}")));
         let args = json!({ "command": "ls -la" });
-        let ToolDecision::Modify(modified) = p.before_call("execute_command", &args, &ctx()).unwrap()
+        let ToolDecision::Modify(modified) =
+            p.before_call("execute_command", &args, &ctx()).unwrap()
         else {
             panic!("the shell call is rewritten");
         };
@@ -373,9 +383,10 @@ mod tests {
         let args = json!({ "command": "echo hi" });
         let decision = p.before_call("execute_command", &args, &ctx()).unwrap();
         assert!(matches!(decision, ToolDecision::Proceed));
-        assert!(p
-            .after_call_hint("execute_command", &args, &[], &ctx())
-            .is_none());
+        assert!(
+            p.after_call_hint("execute_command", &args, &[], &ctx())
+                .is_none()
+        );
     }
 
     #[test]
@@ -398,7 +409,11 @@ mod tests {
             Arc::new(|c| Some(format!("rtk {c}"))),
         );
         let decision = p
-            .before_call("execute_command", &json!({ "command": "git status" }), &ctx())
+            .before_call(
+                "execute_command",
+                &json!({ "command": "git status" }),
+                &ctx(),
+            )
             .unwrap();
         assert!(
             matches!(decision, ToolDecision::Block(ref m) if m == "denied"),
@@ -416,7 +431,8 @@ mod tests {
             Arc::new(|c| Some(format!("rtk {c}"))),
         );
         let args = json!({ "command": "git status" });
-        let ToolDecision::Modify(modified) = p.before_call("execute_command", &args, &ctx()).unwrap()
+        let ToolDecision::Modify(modified) =
+            p.before_call("execute_command", &args, &ctx()).unwrap()
         else {
             panic!("the command is still rewritten");
         };

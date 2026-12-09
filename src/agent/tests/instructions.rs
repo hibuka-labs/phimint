@@ -4,7 +4,7 @@
 //! section names its source. The fixture runs here go through the real
 //! `build()` — the assertion surface is the system prompt the LLM receives.
 
-use super::super::build::agent_instructions_paths;
+use super::super::instructions::agent_instructions_paths;
 use super::support::system_prompts_received_in;
 
 #[test]

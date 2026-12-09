@@ -7,8 +7,8 @@
 use phi_agent::{RuntimeEvent, SessionId};
 use phi_agent_tui::app::{App, TuiEvent};
 use phi_agent_tui::render;
-use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
 
 fn text_delta(text: &str) -> TuiEvent {
     TuiEvent::Runtime(RuntimeEvent::TextDelta {

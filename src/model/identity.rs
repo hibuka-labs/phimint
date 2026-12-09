@@ -48,12 +48,24 @@ const NEXT_HEADING_MARK: &str = "\n\n## ";
 /// correct on the history-interference replays (2026-11-07 probe): name the
 /// model, route identity questions to the `current_model` tool, and forbid
 /// echoing names from earlier in the conversation.
-fn render_section(model: &str) -> String {
+///
+/// `deny` keeps the route honest (the tool-face deny list): `current_model`
+/// is named-only — its opener is `tool_search` — so with either name denied
+/// the route would aim at a tool that is not there, and the section answers
+/// from the name above instead. An empty deny renders the shipped copy
+/// byte-identical.
+fn render_section(model: &str, deny: &crate::agent::FaceDeny) -> String {
+    let route: String = if deny.denies("current_model") || deny.denies("tool_search") {
+        "answer with the name above".to_string()
+    } else {
+        "call `current_model` (load it with `tool_search` first if it is named but not \
+         mounted) and answer with its result"
+            .to_string()
+    };
     format!(
         "\n\n{STAMP_HEADER}\n\n\
          The model serving this conversation is `{model}`. If asked which model you are, \
-         call `current_model` (load it with `tool_search` first if it is named but not \
-         mounted) and answer with its result. Never repeat a model name from \
+         {route}. Never repeat a model name from \
          earlier in this conversation — the session may have switched away from it.\n"
     )
 }
@@ -84,12 +96,14 @@ fn refresh_stamp_section(content: &str, section: &str) -> String {
 /// Per-turn current-model stamp (see the module docs).
 pub struct ModelIdentityStamp {
     store: Arc<Mutex<ModelStore>>,
+    face_deny: crate::agent::FaceDeny,
 }
 
 impl ModelIdentityStamp {
     /// Stamp the live main model of `store` onto every outgoing request.
-    pub fn new(store: Arc<Mutex<ModelStore>>) -> Self {
-        Self { store }
+    /// `face_deny` keeps the routing sentence honest (see [`render_section`]).
+    pub fn new(store: Arc<Mutex<ModelStore>>, face_deny: crate::agent::FaceDeny) -> Self {
+        Self { store, face_deny }
     }
 }
 
@@ -103,7 +117,7 @@ impl Middleware for ModelIdentityStamp {
         let model = store
             .serving_model()
             .unwrap_or_else(|| store.tier_model("main").to_string());
-        let section = render_section(&model);
+        let section = render_section(&model, &self.face_deny);
         // The system prompt is the first non-ephemeral System message — the
         // same definition `set_system_prompt` uses. Ephemeral systems are
         // per-turn hints and are never rewritten; a request with no system
@@ -201,11 +215,17 @@ mod tests {
     #[test]
     fn the_stamp_replaces_itself_in_place_and_keeps_the_rest() {
         let base = "You are phimint.\n\n## Active Skills\n\n- one\n";
-        let once = refresh_stamp_section(base, &render_section("alpha-model"));
+        let once = refresh_stamp_section(
+            base,
+            &render_section("alpha-model", &crate::agent::FaceDeny::default()),
+        );
         assert!(once.starts_with(base), "the base is preserved: {once}");
         assert!(once.contains("`alpha-model`"), "{once}");
 
-        let twice = refresh_stamp_section(&once, &render_section("beta-model"));
+        let twice = refresh_stamp_section(
+            &once,
+            &render_section("beta-model", &crate::agent::FaceDeny::default()),
+        );
         assert!(twice.starts_with(base), "{twice}");
         assert!(twice.contains("`beta-model`"), "{twice}");
         assert!(!twice.contains("alpha-model"), "{twice}");
@@ -215,7 +235,10 @@ mod tests {
             "one region, never two: {twice}"
         );
         assert_eq!(
-            refresh_stamp_section(&twice, &render_section("beta-model")),
+            refresh_stamp_section(
+                &twice,
+                &render_section("beta-model", &crate::agent::FaceDeny::default())
+            ),
             twice,
             "the steady state is a fixed point"
         );
@@ -223,13 +246,33 @@ mod tests {
         // A section appended after the stamp bounds its region: the swap
         // stays in place and the later section survives byte-for-byte.
         let later = format!("{twice}\n\n## Later\n\nmore\n");
-        let swapped = refresh_stamp_section(&later, &render_section("gamma-model"));
+        let swapped = refresh_stamp_section(
+            &later,
+            &render_section("gamma-model", &crate::agent::FaceDeny::default()),
+        );
         assert!(swapped.contains("`gamma-model`"), "{swapped}");
         assert!(!swapped.contains("beta-model"), "{swapped}");
         assert!(
             swapped.ends_with("\n\n## Later\n\nmore\n"),
             "the later section is untouched: {swapped}"
         );
+    }
+
+    /// Value: protects=the stamp's honesty on a denied face — the routing
+    /// sentence must not aim at `current_model` (or its opener `tool_search`)
+    /// when the face took them away; the name above still answers the
+    /// question. fails_when=the route teaches a denied name. why_new=the deny
+    /// seam is new. seam=render_section; no_claim=the copy beyond routing.
+    #[test]
+    fn a_denied_face_stamps_without_the_dead_route() {
+        let deny = crate::agent::FaceDeny::new(&["current_model".to_string()]).unwrap();
+        let section = render_section("alpha-model", &deny);
+        assert!(
+            !section.contains("current_model") && !section.contains("tool_search"),
+            "{section}"
+        );
+        assert!(section.contains("answer with the name above"), "{section}");
+        assert!(section.contains("`alpha-model`"), "{section}");
     }
 
     /// protects: every request names the store's live main model, routes
@@ -242,7 +285,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn every_request_names_the_live_model() {
         let store = Arc::new(Mutex::new(store("alpha-model")));
-        let stamp = ModelIdentityStamp::new(Arc::clone(&store));
+        let stamp = ModelIdentityStamp::new(Arc::clone(&store), crate::agent::FaceDeny::default());
         let mut ctx = pre_llm_ctx(vec![
             ChatMessage::system("You are phimint."),
             ChatMessage::user("what model are you?"),
@@ -283,7 +326,10 @@ mod tests {
     /// session loses its system message.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_promptless_request_gets_a_stamped_system_message() {
-        let stamp = ModelIdentityStamp::new(Arc::new(Mutex::new(store("alpha-model"))));
+        let stamp = ModelIdentityStamp::new(
+            Arc::new(Mutex::new(store("alpha-model"))),
+            crate::agent::FaceDeny::default(),
+        );
 
         let mut ctx = pre_llm_ctx(vec![ChatMessage::user("hi")]);
         stamp.on_pre_llm(&mut ctx).await.unwrap();
@@ -322,7 +368,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn the_stamp_names_the_serving_model_not_the_tier_selection() {
         let store = Arc::new(Mutex::new(store("selected-model")));
-        let stamp = ModelIdentityStamp::new(Arc::clone(&store));
+        let stamp = ModelIdentityStamp::new(Arc::clone(&store), crate::agent::FaceDeny::default());
         store
             .lock()
             .await

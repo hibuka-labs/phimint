@@ -49,7 +49,9 @@ mod budget;
 mod build;
 mod code_road;
 pub mod deferred;
+pub mod face_deny;
 pub mod gate;
+mod instructions;
 mod language;
 mod prompt;
 pub mod spawn_resolve;
@@ -60,7 +62,8 @@ pub mod wrap_up;
 
 pub use budget::TokenBudgetOptions;
 pub use build::{BuildOutput, build, build_with_code_exec};
-pub use deferred::{DEFERRED_TOOLS, TRIGGERED_TOOLS};
+pub use deferred::{DEFERRED_TOOLS, RESIDENT_TOOLS, TRIGGERED_TOOLS};
+pub use face_deny::FaceDeny;
 pub use gate::{VerifyGateConfig, VerifyGateMiddleware};
 pub use prompt::compose_system_prompt;
 

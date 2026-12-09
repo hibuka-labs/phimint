@@ -43,6 +43,7 @@ async fn the_three_purpose_columns_land_on_the_wire() {
             None,
             None,
             Default::default(),
+            Default::default(), // face_deny: the shipped face
         )
         .await
         .unwrap();

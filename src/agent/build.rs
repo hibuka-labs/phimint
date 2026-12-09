@@ -1,13 +1,13 @@
 use super::code_road::RootMarkedIds;
 #[cfg(feature = "code-exec")]
 use super::code_road::{CellSessions, CodeRoadEngine, code_artifacts_dir, code_exec_journal};
-use super::prompt::{TOKEN_BUDGET_PROMPT_SUFFIX, compose_system_prompt_for};
+use super::face_deny::FaceDeny;
+use super::prompt::{compose_system_prompt_for, token_budget_suffix};
 use super::spill::HubSpillSink;
 use super::subagents::child_multi_agent_config;
 use super::*;
 use phi_agent::AgentBuilder;
 use phi_kernel_tools::task_input::TaskInputTool;
-use std::collections::HashMap;
 use std::path::Path;
 
 /// Build a phimint agent bound to `workspace_root`.
@@ -56,6 +56,7 @@ pub async fn build(
     model_store: Option<Arc<tokio::sync::Mutex<crate::model::store::ModelStore>>>,
     router: Option<Arc<crate::model::router::PhimintRouter>>,
     wrap_up: crate::agent::wrap_up::WrapUpNudgeConfig,
+    face_deny: FaceDeny,
 ) -> Result<BuildOutput> {
     build_with_code_exec(
         CodeExecMode::Tool,
@@ -74,6 +75,7 @@ pub async fn build(
         router,
         None,
         wrap_up,
+        face_deny,
     )
     .await
 }
@@ -115,6 +117,9 @@ pub async fn build_with_code_exec(
     // config (CLI over `config.json` over the measured default, see
     // `WrapUpNudgeConfig::resolve`). Mounted as-is below.
     wrap_up: crate::agent::wrap_up::WrapUpNudgeConfig,
+    // The tool-face deny list (`agent.tool_face.deny`, see `face_deny`):
+    // subtractive face control for batch runs. Empty = the shipped face.
+    face_deny: FaceDeny,
 ) -> Result<BuildOutput> {
     // Skills catalog (skill-injection design D1): the resolver must exist
     // BEFORE the builder — the catalog joins the system prompt at build time,
@@ -287,11 +292,13 @@ pub async fn build_with_code_exec(
     #[cfg(not(feature = "code-exec"))]
     let code_engine_live = false;
 
-    let mut system_prompt = compose_system_prompt_for(&skill_resolver, code_road, &ns_face);
+    let mut system_prompt =
+        compose_system_prompt_for(&skill_resolver, code_road, &ns_face, &face_deny);
     // The roster: which capabilities are named but not mounted. Same split as
     // Claude Code — the prompt says what exists, `tool_search` says how to
-    // open it. Rendered from the table `defer_tool` walks below.
-    system_prompt.push_str(&super::deferred::roster());
+    // open it. Rendered from the table `defer_tool` walks below, minus the
+    // denied names (one list, every reader — `deferred::roster`).
+    system_prompt.push_str(&super::deferred::roster(&face_deny));
 
     // Keep a handle for the guard below — `llm_client` itself is moved into the
     // builder here.
@@ -341,8 +348,9 @@ pub async fn build_with_code_exec(
     // history/notes tools instead of LLM-based summarization.
     let mut tool_output_cap = 16_000usize;
     let builder = if let Some(ref tb_opts) = token_budget_opts {
-        // Append context management instructions to system prompt
-        system_prompt.push_str(TOKEN_BUDGET_PROMPT_SUFFIX);
+        // Append context management instructions to system prompt — the
+        // face-aware render (a denied `notes_write` loses its teaching).
+        system_prompt.push_str(&token_budget_suffix(&face_deny));
 
         let builder = base_agent_builder_no_compression(
             llm_client,
@@ -436,12 +444,12 @@ pub async fn build_with_code_exec(
     // + project-level) into the system prompt. Composed here instead of via
     // the builder's `agent_instructions_paths` so the load can dedup
     // same-content files and label every section with its source file name.
-    let system_prompt = match load_agent_instructions(&workspace_root) {
+    let system_prompt = match super::instructions::load_agent_instructions(&workspace_root) {
         Some(instructions) => format!("{system_prompt}\n\n---\n\n{instructions}"),
         None => system_prompt,
     };
 
-    let mut builder = builder
+    let builder = builder
         .system_prompt(system_prompt)
         .approval_handler(approval)
         // Session numbering is process-global (a host and its sub-agents are
@@ -451,28 +459,38 @@ pub async fn build_with_code_exec(
         .session_id_generator(Arc::new(RootMarkedIds))
         // phimint already injects the skill catalog in compose_system_prompt --
         // agent-works' LazySkillPrompter must not append a second "## Available Skills".
-        .disable_skill_prompt_injection()
-        // Persistent auto-memory (Phase 9c): Claude Code compatible storage at
-        // `~/.claude/projects/<slug>/memory/` (slug = this workspace path), so
-        // phimint and Claude Code share one memory directory. At build time the
-        // framework registers the four `memory_*` tools and appends the memory
-        // guidance after the agent-instructions section.
-        //
-        // The template is ours, not `CLAUDE_COMPATIBLE_TEMPLATE`: upstream
-        // substitutes the whole MEMORY.md index into the always-on prompt, and
-        // a one-line-per-memory list reads as an itinerary. Ours points at
-        // `memory_list` instead. Storage, tools and the rest of the guidance
-        // are unchanged.
-        .memory_config({
-            let mut memory = MemoryConfig::claude_compatible(&workspace_root);
-            memory.prompt_template = crate::agent::prompt::MEMORY_PROMPT_TEMPLATE.to_string();
-            // Product-override entry for the write-path limits (design §12):
-            // the framework owns the mechanism + defaults; phimint tunes the
-            // numbers here. This is the one product-controlled point — a
-            // `[memory]` config section / CLI flag / env feeds these fields.
-            apply_product_memory_limits(&mut memory);
-            memory
-        })
+        .disable_skill_prompt_injection();
+    // The memory block (tools + guidance) is one face: the template teaches
+    // the family as a unit, so any denied `memory_*` turns the whole block
+    // off (`FaceDeny::memory_off`) instead of leaving a prompt that names
+    // tools the face took away.
+    let builder = if face_deny.memory_off() {
+        builder
+    } else {
+        builder
+            // Persistent auto-memory (Phase 9c): Claude Code compatible storage at
+            // `~/.claude/projects/<slug>/memory/` (slug = this workspace path), so
+            // phimint and Claude Code share one memory directory. At build time the
+            // framework registers the four `memory_*` tools and appends the memory
+            // guidance after the agent-instructions section.
+            //
+            // The template is ours, not `CLAUDE_COMPATIBLE_TEMPLATE`: upstream
+            // substitutes the whole MEMORY.md index into the always-on prompt, and
+            // a one-line-per-memory list reads as an itinerary. Ours points at
+            // `memory_list` instead. Storage, tools and the rest of the guidance
+            // are unchanged.
+            .memory_config({
+                let mut memory = MemoryConfig::claude_compatible(&workspace_root);
+                memory.prompt_template = crate::agent::prompt::MEMORY_PROMPT_TEMPLATE.to_string();
+                // Product-override entry for the write-path limits (design §12):
+                // the framework owns the mechanism + defaults; phimint tunes the
+                // numbers here. This is the one product-controlled point — a
+                // `[memory]` config section / CLI flag / env feeds these fields.
+                apply_product_memory_limits(&mut memory);
+                memory
+            })
+    };
+    let builder = builder
         // base_agent_builder caps tool output at 4000 chars and REJECTS (rather
         // than truncates) anything larger. That is too small to read a normal
         // source file — read_file's own default limit is 2000 *lines*, so a
@@ -519,18 +537,26 @@ pub async fn build_with_code_exec(
         .register_tool(crate::tools::verify::VerifyTool::new(
             workspace_root.clone(),
             Arc::clone(&verify_ledger),
-        ))
-        // skill tool (skill-injection D2): model-initiated skill body loader.
-        .register_tool(SkillTool::new(
-            Arc::clone(&skill_resolver),
-            Arc::clone(&skill_telemetry),
-        ))
-        // Per-turn catalog refresh (skill-injection M3a): in-place swap of the
-        // catalog section before each LLM call — the builder injected one copy
-        // at build time, this middleware keeps it current without duplication.
-        .middleware(crate::shell::skills::SkillCatalogRefreshMiddleware::new(
-            Arc::clone(&skill_resolver),
-        ))
+        ));
+    // The skill machinery mounts together: the `skill` tool (skill-injection
+    // D2, model-initiated body loader) plus the per-turn catalog refresh
+    // (M3a — in-place swap of the catalog section before each LLM call). A
+    // denied `skill` gets neither: the tool would be purged below anyway,
+    // but the middleware is not a tool and would keep recomposing a catalog
+    // the face dropped.
+    let builder = if face_deny.denies("skill") {
+        builder
+    } else {
+        builder
+            .register_tool(SkillTool::new(
+                Arc::clone(&skill_resolver),
+                Arc::clone(&skill_telemetry),
+            ))
+            .middleware(crate::shell::skills::SkillCatalogRefreshMiddleware::new(
+                Arc::clone(&skill_resolver),
+            ))
+    };
+    let mut builder = builder
         // File-op faces (file_face): a dead code road drops `code_cell` from
         // the wire, and the `PHIMINT_FILE_TOOL_FACE=code` rollback drops the
         // triad while code owns file work — registered unconditionally, a
@@ -774,7 +800,10 @@ pub async fn build_with_code_exec(
         builder = builder.register_tool(crate::tools::current_model::CurrentModel::new(
             Arc::clone(&store),
         ));
-        builder = builder.middleware(crate::model::identity::ModelIdentityStamp::new(store));
+        builder = builder.middleware(crate::model::identity::ModelIdentityStamp::new(
+            store,
+            face_deny.clone(),
+        ));
     }
 
     // Tool face (tool-adjustment-design §1.3): the init face is fixed — mount
@@ -788,6 +817,11 @@ pub async fn build_with_code_exec(
         .iter()
         .chain(super::deferred::TRIGGERED_TOOLS.iter())
     {
+        // Denied: no mark and no candidate — the opener must not offer what
+        // the face took away (and the purge below removes any registration).
+        if face_deny.denies(name) {
+            continue;
+        }
         match builder.defer_tool(name) {
             Some(definition) => candidates.push((
                 (*name).to_string(),
@@ -826,13 +860,19 @@ pub async fn build_with_code_exec(
     // fully open since T11 — see the function docs). The child roster is the
     // explicit `CHILD_ROSTER` table (tool-adjustment-design §3.6) — no longer
     // derived from live registration, so a bucket move can never silently
-    // strip a child face.
-    builder = builder.with_multi_agent(child_multi_agent_config(
+    // strip a child face. A denied `spawn_agent` disables the whole feature
+    // (`enabled: false` = no multi-agent tools AND no multi-agent prompt
+    // section — the purge below is then belt-and-braces).
+    let mut ma_config = child_multi_agent_config(
         has_policy,
         &browser_tool_names,
         tool_output_cap,
         tool_output_cap / 2,
-    ));
+    );
+    if face_deny.subagents_off() {
+        ma_config.enabled = false;
+    }
+    builder = builder.with_multi_agent(ma_config);
 
     let effort = reasoning_effort_from(reasoning_effort);
 
@@ -846,6 +886,13 @@ pub async fn build_with_code_exec(
             ..PhiAgentConfig::default()
         },
     )?;
+
+    // Tool-face deny (batch-run seam, `face_deny`): one purge after the
+    // build's late registrations — `update_plan`, `view_image`, the `memory_*`
+    // and multi-agent families all land inside `PhiAgent::build`. The two
+    // later birth sites consult the set where their tools are born (`ask_user`
+    // at the session boot in `shell::wire`, `tool_register` in `main`).
+    face_deny.purge(&agent.runtime().tools_mut()).await;
 
     // Late-registered tools (the multi-agent tools register inside
     // `PhiAgent::build`; `tool_register` and the canvas trio mount even later) were
@@ -862,84 +909,6 @@ pub async fn build_with_code_exec(
         bg_registry,
         canvas_activity,
     ))
-}
-
-/// The agent instruction files injected into the system prompt, lowest
-/// priority first: `[CLAUDE.md, AGENTS.md]` at each of the three scan
-/// levels (user-level `~/.claude/`, project-level `.claude/`, the project
-/// root). AGENTS.md rides CLAUDE.md's scan rails exactly (F 域 #2,
-/// notes/competitor-improve/F-ecosystem.md §3.1): same levels, same
-/// weight — when both exist, both load; the names never override each
-/// other (AGENTS.md = cross-tool conventions, CLAUDE.md = product-specific
-/// ones).
-///
-/// Relative paths anchor at the workspace root — the process cwd after
-/// `main`'s `set_current_dir`, so production reads are unchanged while
-/// tests can point a fixture workspace at the scan.
-pub(super) fn agent_instructions_paths(workspace_root: &Path) -> Vec<PathBuf> {
-    let home = crate::paths::home_dir();
-    let levels = [
-        home.join(".claude"),           // user-level (lowest priority)
-        workspace_root.join(".claude"), // project-level (.claude/)
-        workspace_root.to_path_buf(),   // project root (highest priority)
-    ];
-    levels
-        .iter()
-        .flat_map(|dir| [dir.join("CLAUDE.md"), dir.join("AGENTS.md")])
-        .collect()
-}
-
-/// Load the agent instruction files into one prompt section.
-///
-/// Record-keeping rules (both provenance, nothing more):
-///
-/// - **Content-level dedup** — a file whose trimmed content matches one
-///   already collected is skipped, so a symlinked or copied pair cannot
-///   inject the same instructions twice. First occurrence in scan order
-///   wins.
-/// - **Source label** — every section trails a `<!-- source: FILENAME -->`
-///   comment, and every loaded (or skipped) file is logged, so the session
-///   record can answer "who said this rule" (`AGENTS.md` / `CLAUDE.md`).
-fn load_agent_instructions(workspace_root: &Path) -> Option<String> {
-    let mut sections = Vec::new();
-    let mut seen: HashMap<String, String> = HashMap::new();
-
-    for path in agent_instructions_paths(workspace_root) {
-        let Ok(content) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let trimmed = content.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let source = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| path.display().to_string());
-        if let Some(original) = seen.get(trimmed) {
-            tracing::info!(
-                source = %source,
-                duplicate_of = %original,
-                "skipping duplicate agent instruction file"
-            );
-            continue;
-        }
-        seen.insert(trimmed.to_string(), source.clone());
-        tracing::info!(
-            source = %source,
-            chars = trimmed.len(),
-            "loaded agent instruction file"
-        );
-        sections.push(format!("{trimmed}\n\n<!-- source: {source} -->"));
-    }
-
-    if sections.is_empty() {
-        return None;
-    }
-
-    // Later scan entries (higher priority) appear first
-    sections.reverse();
-    Some(sections.join("\n\n---\n\n"))
 }
 
 /// Register the LSP-backed `diagnostics` tool.

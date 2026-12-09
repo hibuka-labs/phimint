@@ -201,14 +201,32 @@ pub struct ModelConfig {
 }
 
 /// `agent` — product knobs for the agent runtime. Today it carries the
-/// wrap-up nudge window; a one-shot task (benchmark / CI / scripted) spells
-/// the off switch as `"off"` or `0`.
+/// wrap-up nudge window and the tool-face deny list; a one-shot task
+/// (benchmark / CI / scripted) spells the wrap-up off switch as `"off"` or
+/// `0`.
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct AgentConfig {
     /// The wrap-up nudge window — a bare turn count or `off`. Absent → the
     /// middleware's measured default (20).
     #[serde(default)]
     pub wrap_up_nudge: Option<WrapUpWindow>,
+
+    /// The tool-face deny list (batch-run seam — the SWE-testing harness is
+    /// its first customer). See [`crate::agent::face_deny`].
+    #[serde(default)]
+    pub tool_face: ToolFaceConfig,
+}
+
+/// `agent.tool_face` — subtractive tool-face control for unattended runs.
+/// `deny` names tools that are never mounted, never named in the roster and
+/// never openable; every name is validated at config load against the known
+/// face (`agent::deferred::known_tool_names`) so a typo fails startup
+/// instead of silently keeping a tool on the wire. Empty (or absent) is the
+/// shipped face.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct ToolFaceConfig {
+    #[serde(default)]
+    pub deny: Vec<String>,
 }
 
 /// `code_exec` — the runtime switch for the code road (M3 T10d, disable

@@ -68,6 +68,7 @@ async fn session_scope_bake_reaches_live_prompt() {
         None,
         None,
         Default::default(),
+        Default::default(), // face_deny: the shipped face
     )
     .await
     .unwrap();
@@ -164,7 +165,7 @@ fn compose_system_prompt_has_exactly_one_skills_heading() {
     )
     .unwrap();
     let resolver = SkillResolver::from_dirs(&[tmp.path().join("skills")]);
-    let prompt = compose_system_prompt(&resolver);
+    let prompt = compose_system_prompt(&resolver, &Default::default());
     assert_eq!(
         prompt.matches("## Skills").count(),
         1,

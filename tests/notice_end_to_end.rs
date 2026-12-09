@@ -120,6 +120,7 @@ async fn build_agent(
         None,
         None,
         Default::default(),
+        Default::default(), // face_deny: the shipped face
     )
     .await
     .unwrap();

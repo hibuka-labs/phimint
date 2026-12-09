@@ -632,7 +632,7 @@ mod tests {
             // one composition point, in production the FULL build prompt
             // (catalog + tb suffix + CLAUDE.md + memory) captured from
             // `runtime().config().system_prompt`.
-            let base = crate::agent::compose_system_prompt(&resolver);
+            let base = crate::agent::compose_system_prompt(&resolver, &Default::default());
             let out = append_active_skills(
                 &base,
                 &[ActiveSkillEntry {
@@ -675,7 +675,7 @@ mod tests {
 
             // agent_loop startup path: load + append to the pristine base.
             let loaded = load_active_skills(tmp.path());
-            let base = crate::agent::compose_system_prompt(&fresh_resolver);
+            let base = crate::agent::compose_system_prompt(&fresh_resolver, &Default::default());
             let prompt = append_active_skills(&base, &loaded);
             assert!(
                 prompt.contains("## Active Skills") && prompt.contains("stored body survives"),

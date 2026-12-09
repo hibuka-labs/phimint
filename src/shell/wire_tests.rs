@@ -26,7 +26,13 @@ fn test_wire(resolver: SkillResolver) -> Arc<Wire> {
     let activity = Arc::new(crate::tools::canvas::CanvasActivity::new());
     let (gate, _policy, _queue_rx, _switch) = build_live_approval("ask", None);
     let interact_slot = Arc::new(InteractSlot::new(gate));
-    Wire::new(Arc::new(resolver), telemetry, activity, interact_slot)
+    Wire::new(
+        Arc::new(resolver),
+        telemetry,
+        activity,
+        interact_slot,
+        Default::default(),
+    )
 }
 
 // ── Skill routing (skill-lifetime v3) ───────────────────────────────────
@@ -97,7 +103,7 @@ fn session_scope_turn_keeps_raw_command_and_activates_skill() {
     );
 
     // Activation side effects: the section rides on the pristine base.
-    let base = agent::compose_system_prompt(&wire.resolver);
+    let base = agent::compose_system_prompt(&wire.resolver, &Default::default());
     assert!(
         prompt.starts_with(&base),
         "base prompt must be preserved verbatim"

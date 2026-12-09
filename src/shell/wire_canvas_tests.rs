@@ -40,7 +40,13 @@ fn empty_wire() -> Arc<Wire> {
     let activity = Arc::new(CanvasActivity::new());
     let (gate, _policy, _queue_rx, _switch) = build_live_approval("ask", None);
     let interact_slot = Arc::new(phi_agent_tui::InteractSlot::new(gate));
-    Wire::new(Arc::new(resolver), telemetry, activity, interact_slot)
+    Wire::new(
+        Arc::new(resolver),
+        telemetry,
+        activity,
+        interact_slot,
+        Default::default(),
+    )
 }
 
 fn idle_facts() -> TickFacts {

@@ -12,8 +12,8 @@ use phi_agent::{RuntimeEvent, SessionId};
 use phi_agent_tui::app::{App, TuiEvent};
 use phi_agent_tui::render;
 use phi_tui::selection::CharPoint;
-use ratatui::backend::TestBackend;
 use ratatui::Terminal;
+use ratatui::backend::TestBackend;
 
 /// The link whose loss marks the mangle. Inside the fixture's fenced block,
 /// so the renderer must carry it verbatim.
