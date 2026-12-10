@@ -39,12 +39,13 @@ fn empty_wire() -> Arc<Wire> {
     let activity = Arc::new(CanvasActivity::new());
     let (gate, _policy, _queue_rx, _switch) = build_live_approval("ask", None);
     let interact_slot = Arc::new(InteractSlot::new(gate));
-    Wire::new(
+    Wire::with_opener(
         Arc::new(resolver),
         telemetry,
         activity,
         interact_slot,
         crate::agent::faces::FaceProfile::face_default(),
+        crate::testutil::RecordingOpener::new().opener(),
     )
 }
 

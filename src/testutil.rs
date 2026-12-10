@@ -8,6 +8,46 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use crate::tools::browser::LaunchOutcome;
+
+/// A browser opener that records instead of spawning.
+///
+/// The design canvas reaches the user's browser through exactly one seam
+/// (`Wire`'s opener). A test that boots a real session and exercises the
+/// Ctrl+B reopen path would otherwise call `open` for real: the developer
+/// gets a `http://127.0.0.1:<port>` tab per test, pointing at a canvas
+/// server the test has already shut down. Wiring this recorder instead keeps
+/// the launch seam exercised (the URL is still produced and routed) while
+/// nothing pops on the developer's screen.
+///
+/// The recorded URLs are handed back so a test can assert what WOULD have
+/// been opened.
+#[derive(Clone, Default)]
+pub struct RecordingOpener {
+    urls: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl RecordingOpener {
+    /// A fresh recorder with nothing recorded yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The opener closure to hand to [`crate::shell::wire::Wire::with_opener`].
+    pub fn opener(&self) -> std::sync::Arc<dyn Fn(&str) -> LaunchOutcome + Send + Sync> {
+        let urls = std::sync::Arc::clone(&self.urls);
+        std::sync::Arc::new(move |url: &str| {
+            urls.lock().unwrap().push(url.to_string());
+            LaunchOutcome::Spawned
+        })
+    }
+
+    /// Every URL the opener was asked to show, in order.
+    pub fn urls(&self) -> Vec<String> {
+        self.urls.lock().unwrap().clone()
+    }
+}
+
 /// A real, absolute path to a program that exists on this platform.
 ///
 /// The program is a plain file with **no extension** and a stem that is not

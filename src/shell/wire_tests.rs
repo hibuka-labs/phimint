@@ -15,9 +15,10 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::approval::build_live_approval;
+use crate::model::store::ModelStore;
 use crate::shell::skills::{refresh_catalog, render_catalog};
 use phi_agent::{resolve_session, save_turn_log};
-use phi_agent_tui::InteractSlot;
+use phi_agent_tui::{InteractSlot, SessionRow};
 
 /// A wire with a throwaway interaction gate (the skill/resume seams never
 /// touch it, but [`Wire::new`] takes the live handle).
@@ -26,12 +27,13 @@ fn test_wire(resolver: SkillResolver) -> Arc<Wire> {
     let activity = Arc::new(crate::tools::canvas::CanvasActivity::new());
     let (gate, _policy, _queue_rx, _switch) = build_live_approval("ask", None);
     let interact_slot = Arc::new(InteractSlot::new(gate));
-    Wire::new(
+    Wire::with_opener(
         Arc::new(resolver),
         telemetry,
         activity,
         interact_slot,
         crate::agent::faces::FaceProfile::face_default(),
+        crate::testutil::RecordingOpener::new().opener(),
     )
 }
 

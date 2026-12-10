@@ -5,8 +5,9 @@
 //! Decision functions are pure and sit at the top (unit-tested without a
 //! browser or a TUI); [`CanvasHost`] is the thin bookkeeper that feeds them.
 //! Side effects stay at the edges: `run.rs` pushes screens and redraws, and
-//! the one spawn site is `tools::browser::launch_browser` behind an
-//! injectable launch fn.
+//! the one spawn site is `tools::browser::launch_browser` — reached through
+//! the injectable launch fn the host is built with (the product's `Wire`
+//! supplies it, so a test never opens a browser).
 //!
 //! Consent is deliberately *not* a tool approval (M3 + negative list #1):
 //! every model-triggered launch — `canvas_open`, or an implicit `canvas_push`
@@ -26,7 +27,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::approval::ApprovalItem;
 use crate::shell::click_mailbox::ANSWER_PREFIX;
-use crate::tools::browser::{LaunchOutcome, launch_browser};
+use crate::tools::browser::LaunchOutcome;
 
 /// The `raw` payload key that marks a consent prompt as a canvas launch (the
 /// approval renderer switches its key legend on this, never on the title).
@@ -393,13 +394,10 @@ pub struct CanvasHost {
 }
 
 impl CanvasHost {
-    /// Real host: prompts flow to the TUI's approval queue, launches go
-    /// through [`launch_browser`].
-    pub fn new(prompts_tx: mpsc::UnboundedSender<ApprovalItem>) -> Arc<Self> {
-        Self::with_launch_fn(prompts_tx, launch_browser)
-    }
-
-    /// Test seam: same policy, a launch fn that records instead of spawning.
+    /// Build the host with the launch fn that reaches the user's browser.
+    ///
+    /// This is the test seam: same policy, a launch fn that records instead
+    /// of spawning. The product's `Wire` supplies the real opener.
     pub fn with_launch_fn(
         prompts_tx: mpsc::UnboundedSender<ApprovalItem>,
         launch: impl Fn(&str) -> LaunchOutcome + Send + Sync + 'static,

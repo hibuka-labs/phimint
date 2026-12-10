@@ -15,8 +15,11 @@
 //! - the reopen hook rebinds the canvas and the URL moves;
 //! - a failed canvas is reported as failed, not as open.
 //!
-//! No browser is ever launched: the consent launcher is the product's own
-//! gate, and these tests never answer it.
+//! No browser is ever launched. The consent launcher is the product's own
+//! gate, and these tests never answer it; the reopen hook DOES answer it
+//! (Ctrl+B is the user's hand by design), so the wire here is built with a
+//! recording opener instead of the real one — otherwise every reopen test
+//! would pop a browser tab at the developer.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -25,6 +28,7 @@ use phi_agent_tui::TickFacts;
 
 use super::*;
 use crate::approval::build_live_approval;
+use crate::testutil::RecordingOpener;
 
 macro_rules! compactor_guard {
     () => {
@@ -35,17 +39,23 @@ macro_rules! compactor_guard {
 }
 
 fn empty_wire() -> Arc<Wire> {
+    empty_wire_with(RecordingOpener::new())
+}
+
+/// A wire whose canvas host launches into the given recorder, never a browser.
+fn empty_wire_with(opener: RecordingOpener) -> Arc<Wire> {
     let resolver = SkillResolver::from_dirs(&[]);
     let telemetry = Arc::new(SkillTelemetry::new());
     let activity = Arc::new(CanvasActivity::new());
     let (gate, _policy, _queue_rx, _switch) = build_live_approval("ask", None);
     let interact_slot = Arc::new(phi_agent_tui::InteractSlot::new(gate));
-    Wire::new(
+    Wire::with_opener(
         Arc::new(resolver),
         telemetry,
         activity,
         interact_slot,
         crate::agent::faces::FaceProfile::face_default(),
+        opener.opener(),
     )
 }
 
@@ -169,6 +179,45 @@ async fn the_reopen_hook_rebinds_the_canvas() {
     assert!(
         !after.is_empty(),
         "the reopen must leave a canvas with a URL, got {after:?}"
+    );
+}
+
+/// protects: the reopen routes its browser launch through the wire's opener —
+/// the ONE seam where the canvas reaches the user's browser. A test wires a
+/// recorder there, so the reopen cannot pop a browser window; production wires
+/// the real opener.
+/// fails_when: the reopen reaches the opener the wire was built with (a test
+/// that recorded nothing would silently spawn a browser instead).
+/// no_claim: that a browser actually opened.
+#[tokio::test]
+async fn the_reopen_launches_through_the_wires_opener() {
+    let _guard = compactor_guard!();
+    let opener = RecordingOpener::new();
+    let wire = empty_wire_with(opener.clone());
+    let base = tempfile::tempdir().expect("tmpdir");
+    let boot = wire.session_boot();
+    let _booted = boot("reopen-opener-session", base.path()).await;
+    let kit = wire
+        .kit
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the boot arms the kit");
+    kit.canvas_tools.open().await.expect("the canvas must open");
+
+    let reopen = wire.on_reopen();
+    reopen().await;
+
+    let urls = opener.urls();
+    assert_eq!(
+        urls.len(),
+        1,
+        "the reopen must launch exactly once, through the opener: {urls:?}"
+    );
+    assert!(
+        urls[0].starts_with("http://127.0.0.1:"),
+        "the reopen must open the canvas URL, got {}",
+        urls[0]
     );
 }
 
