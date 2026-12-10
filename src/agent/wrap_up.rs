@@ -169,12 +169,15 @@ impl<'de> serde::Deserialize<'de> for WrapUpWindow {
 impl WrapUpNudgeConfig {
     /// The product's resolution order — the most specific signal wins: an
     /// explicit `--wrap-up-nudge` over `--autonomous`'s blanket off over
-    /// `config.json`'s `agent.wrap_up_nudge` over the measured default.
-    /// Message and header stay the framework's own copy — products pick
-    /// when the nudge speaks, not what it says.
+    /// the tool-face profile's `behavior.wrap_up_nudge` over
+    /// `config.json`'s `agent.wrap_up_nudge` over the measured default
+    /// (decision 6: CLI > profile > config.json). Message and header stay
+    /// the framework's own copy — products pick when the nudge speaks, not
+    /// what it says.
     pub fn resolve(
         wrap_up_nudge: Option<WrapUpWindow>,
         autonomous: bool,
+        from_profile: Option<WrapUpWindow>,
         from_file: Option<WrapUpWindow>,
     ) -> Self {
         let window = wrap_up_nudge
@@ -183,6 +186,7 @@ impl WrapUpNudgeConfig {
             } else {
                 None
             })
+            .or(from_profile)
             .or(from_file);
         match window {
             Some(WrapUpWindow::Off) => Self {
@@ -479,26 +483,43 @@ mod tests {
     }
 
     /// The product's resolution order: an explicit `--wrap-up-nudge` is the
-    /// most specific signal, then `--autonomous`'s blanket off, then
-    /// `config.json`'s `agent.wrap_up_nudge`, then the measured default.
+    /// most specific signal, then `--autonomous`'s blanket off, then the
+    /// profile's `behavior.wrap_up_nudge`, then `config.json`'s
+    /// `agent.wrap_up_nudge`, then the measured default (decision 6).
     #[test]
     fn the_product_resolution_orders_the_specific_signal_first() {
         // No signal anywhere: the measured default, on.
-        let c = WrapUpNudgeConfig::resolve(None, false, None);
+        let c = WrapUpNudgeConfig::resolve(None, false, None, None);
         assert!(c.enabled, "{c:?}");
         assert_eq!(c.window_turns, 20, "{c:?}");
 
         // The file sets the window.
-        let c = WrapUpNudgeConfig::resolve(None, false, Some(WrapUpWindow::Turns(50)));
+        let c = WrapUpNudgeConfig::resolve(None, false, None, Some(WrapUpWindow::Turns(50)));
         assert!(c.enabled, "{c:?}");
         assert_eq!(c.window_turns, 50, "{c:?}");
 
-        // One-shot mode silences the nudge even over a file that wants one.
-        let c = WrapUpNudgeConfig::resolve(None, true, Some(WrapUpWindow::Turns(50)));
+        // The profile beats the file (face-lite: wrap-up off over any
+        // config.json window).
+        let c = WrapUpNudgeConfig::resolve(
+            None,
+            false,
+            Some(WrapUpWindow::Off),
+            Some(WrapUpWindow::Turns(50)),
+        );
+        assert!(!c.enabled, "profile over config.json: {c:?}");
+
+        // One-shot mode silences the nudge even over a profile that wants
+        // one.
+        let c = WrapUpNudgeConfig::resolve(
+            None,
+            true,
+            Some(WrapUpWindow::Turns(50)),
+            Some(WrapUpWindow::Turns(50)),
+        );
         assert!(!c.enabled, "{c:?}");
 
-        // An explicit flag beats the mode.
-        let c = WrapUpNudgeConfig::resolve(Some(WrapUpWindow::Turns(3)), true, None);
+        // An explicit flag beats everything below it.
+        let c = WrapUpNudgeConfig::resolve(Some(WrapUpWindow::Turns(3)), true, None, None);
         assert!(c.enabled, "{c:?}");
         assert_eq!(c.window_turns, 3, "{c:?}");
 
@@ -506,6 +527,7 @@ mod tests {
         let c = WrapUpNudgeConfig::resolve(
             Some(WrapUpWindow::Off),
             true,
+            Some(WrapUpWindow::Turns(50)),
             Some(WrapUpWindow::Turns(50)),
         );
         assert!(!c.enabled, "{c:?}");

@@ -427,24 +427,32 @@ pub async fn build_with_code_exec(
         // Store globally so the TUI can check reset_count
         crate::shell::context_rotation::set_global_compactor(Arc::clone(&compactor));
 
-        // Register history + notes tools
+        // Register history + notes tools — "profile 含则注册": a name the
+        // face lacks never registers (the rotation family's own names —
+        // `history`, `notes_read`, `notes_write` — decide each).
         let history_store = Arc::new(HistoryStore::new_scoped(Arc::clone(&scope)));
         let notes_store = Arc::new(NotesStore::new_scoped(Arc::clone(&scope), "main"));
 
         let mut builder = builder.context_compactor(compactor);
         for tool in create_history_tools(history_store) {
-            builder = builder.register_tool_arc(Arc::from(tool));
+            if profile.has(tool.name()) {
+                builder = builder.register_tool_arc(Arc::from(tool));
+            }
         }
         for tool in create_notes_tools(Arc::clone(&notes_store)) {
-            builder = builder.register_tool_arc(Arc::from(tool));
+            if profile.has(tool.name()) {
+                builder = builder.register_tool_arc(Arc::from(tool));
+            }
         }
         // `write_handoff` — the structured window-handoff writer (the ONE
         // structured write path, review F1). Trigger bucket: off the wire at
-        // init, mounted at rotation with the look-back tools
-        // (deferred.rs TRIGGERED_TOOLS — re-pinned 2026-12-07).
-        builder = builder.register_tool_arc(Arc::new(
-            phi_kernel_tools::context_rotation::WriteHandoffTool::new(notes_store),
-        ));
+        // init, mounted at rotation with the look-back tools (the profile's
+        // `window_rotation` row — re-pinned 2026-12-07).
+        if profile.has("write_handoff") {
+            builder = builder.register_tool_arc(Arc::new(
+                phi_kernel_tools::context_rotation::WriteHandoffTool::new(notes_store),
+            ));
+        }
         builder
     } else {
         base_agent_builder_with_excludes(
@@ -518,20 +526,34 @@ pub async fn build_with_code_exec(
         .tool_output_withhold_threshold(tool_output_cap / 2)
         // Purpose declaration (C 域 §3.1): the classification table decides
         // which calls declare why; the kernel injects at the definition throat.
-        .purpose_policy(crate::tools::display_class::purpose_policy())
-        .register_tool(
+        .purpose_policy(crate::tools::display_class::purpose_policy());
+    // Tool-face registrations ("profile 含则注册"): a name the profile does
+    // not carry never registers — `trim_to_face` below is the belt for the
+    // names phi-agent's base builder registers unconditionally
+    // (`update_plan`, `view_image`).
+    let mut face_tools: Vec<Arc<dyn phi_agent::Tool>> = Vec::new();
+    if profile.has("execute_command") {
+        face_tools.push(Arc::new(
             LocalShellTool::new(shell_timeout_ms)
                 .with_registry(bg_registry.clone())
                 .with_spill(spill_sink.clone()),
-        )
-        .register_tool(TaskOutputTool::new(bg_registry.clone()).with_spill(spill_sink.clone()))
-        .register_tool(TaskCancelTool::new(bg_registry.clone()))
-        // task_input (interaction P1): feed a running PTY task's terminal.
-        // The answer policy is the spec table (PromptPolicy's product fields);
-        // cache-tier sends ask through the session's interaction slot — the
-        // live approval popup. Without a slot (tests) the cache tier fails
-        // closed and only deterministic auto-tier answers flow.
-        .register_tool({
+        ));
+    }
+    if profile.has("task_output") {
+        face_tools.push(Arc::new(
+            TaskOutputTool::new(bg_registry.clone()).with_spill(spill_sink.clone()),
+        ));
+    }
+    if profile.has("task_cancel") {
+        face_tools.push(Arc::new(TaskCancelTool::new(bg_registry.clone())));
+    }
+    // task_input (interaction P1): feed a running PTY task's terminal.
+    // The answer policy is the spec table (PromptPolicy's product fields);
+    // cache-tier sends ask through the session's interaction slot — the
+    // live approval popup. Without a slot (tests) the cache tier fails
+    // closed and only deterministic auto-tier answers flow.
+    if profile.has("task_input") {
+        face_tools.push(Arc::new({
             let base = TaskInputTool::new(bg_registry.clone());
             match &interact {
                 Some(slot) => {
@@ -539,20 +561,33 @@ pub async fn build_with_code_exec(
                 }
                 None => base,
             }
-        })
-        .register_tool(RipgrepTool::new(workspace_root.clone()))
-        .register_tool(RepoMapTool::new(workspace_root.clone()))
-        // web_fetch (D2, tool-adjustment-design §2.6): the reading half of the
-        // web trio — deferred like the rest of the web family.
-        .register_tool(crate::tools::web_fetch::WebFetchTool::new())
-        // verify gate, mechanism half (design §5.2): spawn the project's
-        // compile-level check directly and record the real exit code in the
-        // shared ledger. It is the only component that can mint a green light,
-        // which is what lets `agent::gate` never have to trust a claim.
-        .register_tool(crate::tools::verify::VerifyTool::new(
+        }));
+    }
+    if profile.has("search") {
+        face_tools.push(Arc::new(RipgrepTool::new(workspace_root.clone())));
+    }
+    if profile.has("repo_map") {
+        face_tools.push(Arc::new(RepoMapTool::new(workspace_root.clone())));
+    }
+    // web_fetch (D2, tool-adjustment-design §2.6): the reading half of the
+    // web trio — deferred like the rest of the web family.
+    if profile.has("web_fetch") {
+        face_tools.push(Arc::new(crate::tools::web_fetch::WebFetchTool::new()));
+    }
+    // verify gate, mechanism half (design §5.2): spawn the project's
+    // compile-level check directly and record the real exit code in the
+    // shared ledger. It is the only component that can mint a green light,
+    // which is what lets `agent::gate` never have to trust a claim.
+    if profile.has("verify") {
+        face_tools.push(Arc::new(crate::tools::verify::VerifyTool::new(
             workspace_root.clone(),
             Arc::clone(&verify_ledger),
-        ));
+        )));
+    }
+    let mut builder = builder;
+    for tool in face_tools {
+        builder = builder.register_tool_arc(tool);
+    }
     // The skill machinery mounts together: the `skill` tool (skill-injection
     // D2, model-initiated body loader) plus the per-turn catalog refresh
     // (M3a — in-place swap of the catalog section before each LLM call). A
@@ -621,12 +656,16 @@ pub async fn build_with_code_exec(
         // runaway loop.
         .execution_max_turns(256);
 
-    builder = register_diagnostics(
-        builder,
-        &workspace_root,
-        activation.clone(),
-        profile.clone(),
-    );
+    // The LSP-backed `diagnostics` tool + its publish hook: the whole leg
+    // (server processes included) belongs to the face that names it.
+    if profile.has("diagnostics") {
+        builder = register_diagnostics(
+            builder,
+            &workspace_root,
+            activation.clone(),
+            profile.clone(),
+        );
+    }
 
     // 设计域撤出 (tool-adjustment-design §2.6, B-4, 2026-12-05): browser_* and
     // canvas_* leave the core tool face — not mounted, not named, not gone
@@ -664,10 +703,12 @@ pub async fn build_with_code_exec(
                     .clone()
                     .context("code-exec needs a session context")?;
                 let factory = CellSessions::new(scope, limits, face, executor, consent);
-                builder = builder.register_tool(CodeCellTool::per_session(
-                    phi_agent::code_cell::TOOL_NAME,
-                    Arc::new(factory),
-                ));
+                if profile.has(phi_agent::code_cell::TOOL_NAME) {
+                    builder = builder.register_tool(CodeCellTool::per_session(
+                        phi_agent::code_cell::TOOL_NAME,
+                        Arc::new(factory),
+                    ));
+                }
             }
             CodeRoadEngine::Act {
                 engine,
@@ -818,9 +859,11 @@ pub async fn build_with_code_exec(
     if let Some(store) = model_store {
         // The identity tool the stamp routes "which model are you" to (the
         // tool result is fresh context — history cannot pre-fill it).
-        builder = builder.register_tool(crate::tools::current_model::CurrentModel::new(
-            Arc::clone(&store),
-        ));
+        if profile.has("current_model") {
+            builder = builder.register_tool(crate::tools::current_model::CurrentModel::new(
+                Arc::clone(&store),
+            ));
+        }
         builder = builder.middleware(crate::model::identity::ModelIdentityStamp::new(
             store,
             profile.clone(),
@@ -855,7 +898,7 @@ pub async fn build_with_code_exec(
         }
     }
     let tool_search = phi_agent::ToolSearch::new(activation.clone(), candidates);
-    builder = builder
+    let mut builder = builder
         .with_tool_activation(activation)
         // The rename batch's migration story (tool-adjustment-design §3.8):
         // a call to a retired name fails naming its replacement.
@@ -871,8 +914,12 @@ pub async fn build_with_code_exec(
             .into_iter()
             .map(|(old, new)| (old.to_string(), new.to_string()))
             .collect(),
-        )
-        .register_tool_arc(tool_search.clone());
+        );
+    // The opener itself rides only faces that name it ("profile 含则
+    // 注册"); the Deferred marks above hold regardless.
+    if profile.has("tool_search") {
+        builder = builder.register_tool_arc(tool_search.clone());
+    }
 
     // Single construction point for the child multi-agent config (the
     // has_policy argument picks the permission mode; the write switch is
@@ -921,7 +968,9 @@ pub async fn build_with_code_exec(
     // registry's shared deferred-definition catalog so every roster name stays
     // openable — session 20261121_f984398e had `close_agent` come back
     // "not mountable". The catalog keeps filling as later registrations land.
-    tool_search.set_deferred_defs(agent.runtime().tools_mut().read().await.deferred_defs());
+    if profile.has("tool_search") {
+        tool_search.set_deferred_defs(agent.runtime().tools_mut().read().await.deferred_defs());
+    }
 
     Ok((
         agent,

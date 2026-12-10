@@ -132,6 +132,13 @@ pub struct Cli {
     #[arg(long, value_name = "N|off")]
     pub wrap_up_nudge: Option<WrapUpWindow>,
 
+    /// Tool-face profile: which tools ride the wire, which are named-only,
+    /// which mount on events. An embedded name (`face-default`, `face-lite`)
+    /// or a path to a profile JSON (debug). Default: `face-default`.
+    /// Behavior declared by the profile beats `config.json`.
+    #[arg(long, value_name = "NAME|PATH")]
+    pub profile: Option<String>,
+
     /// One-shot task mode (benchmark / CI / scripted agent): the wrap-up
     /// nudge stays quiet — a long silent stretch there is the agent working,
     /// not a user left hanging. An explicit `--wrap-up-nudge` still wins.
@@ -493,6 +500,27 @@ mod tests {
         assert!(
             Cli::try_parse_from(["phimint", "--wrap-up-nudge", "abc"]).is_err(),
             "a garbage window must fail at parse, not at boot"
+        );
+    }
+
+    /// protects: the tool-face selector parses as documented — an embedded
+    /// name or a path both arrive as the raw string (the loader
+    /// disambiguates), and no flag means the shipped face. fails_when: the
+    /// flag demands a value it does not accept or is silently dropped.
+    /// no_claim: which profiles exist (faces tests own the loader).
+    #[test]
+    fn the_profile_flag_parses_a_name_or_a_path() {
+        let cli = Cli::try_parse_from(["phimint"]).unwrap();
+        assert_eq!(cli.profile, None, "no flag = face-default at load");
+
+        for value in ["face-lite", "faces/mine.json", "./face-lite"] {
+            let cli = Cli::try_parse_from(["phimint", "--profile", value]).unwrap();
+            assert_eq!(cli.profile.as_deref(), Some(value), "--profile {value}");
+        }
+
+        assert!(
+            Cli::try_parse_from(["phimint", "--profile"]).is_err(),
+            "the flag takes a value"
         );
     }
 }

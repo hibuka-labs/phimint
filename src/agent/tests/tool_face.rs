@@ -1,9 +1,12 @@
 //! The init tool face is pinned (2026-11-20 用户拍板).
 //!
-//! phimint mounts a fixed set at init and only names the rest (`deferred.rs`)
-//! — the model loads those on demand via `tool_search`. Growing the
-//! mounted set is an explicit decision: this file's count IS the decision
-//! record. Reference point: Claude Code mounts 13; fewer is better.
+//! phimint mounts a fixed set at init and only names the rest
+//! (`deferred.rs` renders the profile's buckets) — the model loads those on
+//! demand via `tool_search`. Growing the mounted set is an explicit
+//! decision: this file's counts ARE the decision record. Reference point:
+//! Claude Code mounts 13; fewer is better. The faces themselves are the
+//! embedded profile JSONs (`src/agent/faces/`) — their buckets are pinned
+//! in `tests/faces.rs`, the wire they produce is pinned here.
 
 use super::super::*;
 use super::support::*;
@@ -15,29 +18,32 @@ use std::sync::{Arc, Mutex};
 /// 23 — the face the 2026-11-16 session decided (「挂载 23 / 延迟 15」;
 /// a blind-regex edit had silently left 8 zombie deferrals behind and the
 /// wire read 15 until they were removed). **Re-pinned 2026-12-05** by the
-/// face redesign (tool-adjustment-design §4.1): 13 mounted + 6 trigger-bucket
-/// (off the wire until an event mounts them) + 12 named-only. To mount one
-/// more tool, change this number **on purpose** and update
+/// face redesign (tool-adjustment-design §4.1): 13 mounted + 7 trigger-bucket
+/// (off the wire until an event mounts them) + 12 named-only (2026-12-10:
+/// carried into `face-default.json` verbatim). To mount one more tool,
+/// change this number **on purpose** and update
 /// notes/tool-adjustment-design.md.
 const INIT_MOUNTED_TOOLS: usize = 13;
 
-/// The named-only roster (deferred.rs `DEFERRED_TOOLS`), 2026-12-05: the six
-/// who stayed + five moved in from the old mounted face + `web_fetch`. The
-/// count is the decision record — same discipline as the mounted pin.
+/// The named-only roster (face-default's `deferred` bucket), 2026-12-05:
+/// the six who stayed + five moved in from the old mounted face +
+/// `web_fetch`. The count is the decision record — same discipline as the
+/// mounted pin.
 const NAMED_ONLY_TOOLS: usize = 12;
 
-/// The trigger bucket (deferred.rs `TRIGGERED_TOOLS`): mounted by events,
-/// never by init. Same decision-record discipline. **Re-pinned 2026-12-07**:
-/// +`write_handoff` (the structured window-handoff writer, review F2/D3 —
-/// trigger bucket, mounts at rotation with the look-back tools).
+/// The trigger bucket (face-default's `triggered` bucket): mounted by
+/// events, never by init. Same decision-record discipline. **Re-pinned
+/// 2026-12-07**: +`write_handoff` (the structured window-handoff writer,
+/// review F2/D3 — trigger bucket, mounts at rotation with the look-back
+/// tools).
 const TRIGGERED_TOOLS: usize = 7;
 
 /// The production-shaped default build (token budget + model store + interact
 /// slot + code-exec) driven through one turn, so the mock provider captures
 /// exactly what rides the wire at init: the system prompt and the mounted
-/// tool definitions. Shared by the face pin, the deny pin and the
-/// wire-budget pin — one build shape, three decision records. `deny` rides
-/// the build the way the product config does, and the `ask_user` birth site
+/// tool definitions. Shared by the face pin, the batch-face pin and the
+/// wire-budget pin — one build shape, three decision records. `profile`
+/// rides the build the way `--profile` does, and the `ask_user` birth site
 /// consults it exactly like `shell::wire`'s session boot does.
 async fn capture_init_wire(
     tmp: &tempfile::TempDir,
@@ -186,6 +192,16 @@ async fn the_init_tool_face_is_pinned() {
          Adding one is a decision: update this number and notes/tool-adjustment-design.md. \
          Mounted now: {names:?}"
     );
+    // And exactly the names face-default declares (13/12/7 verbatim — the
+    // wire equals the face, not just its count).
+    let mut sorted = names.clone();
+    sorted.sort();
+    let mut resident: Vec<String> = face.resident().map(|s| s.to_string()).collect();
+    resident.sort();
+    assert_eq!(
+        sorted, resident,
+        "the wire carries face-default's resident set"
+    );
 }
 
 /// protects: the profile buckets are the decision record they claim to be —
@@ -249,49 +265,39 @@ async fn wire_budget_totals_pinned() {
     );
 }
 
-/// The SWE-testing deny list — the exact set `swe-test/config.swe.json`
-/// carries in `agent.tool_face.deny`: the five unattended-run offenders on
-/// the resident face (nobody to ask, nobody watching, no delegation budget,
-/// no skills to load, no roster left to open) plus the whole named-only
-/// roster (memory/notes/web/agent-management noise). The harness file is the
-/// product side; this copy is the mechanism's acceptance record.
-const SWE_DENY: &[&str] = &[
-    "ask_user",
-    "update_plan",
-    "spawn_agent",
-    "skill",
-    "tool_search",
-    "view_image",
-    "send_message",
-    "close_agent",
-    "list_agents",
-    "current_model",
-    "tool_register",
-    "memory_write",
-    "memory_list",
-    "memory_delete",
-    "notes_write",
-    "task_cancel",
-    "web_fetch",
-];
+/// The names face-lite drops — the sweep list for the batch-face pin below.
+/// Derived, not transcribed: whatever the face does not carry must be
+/// absent from the wire and untaught in the prompt (the old `SWE_DENY`
+/// long list was this set by hand).
+fn names_off(face: &crate::agent::faces::FaceProfile) -> Vec<&'static str> {
+    crate::agent::faces::KNOWN_TOOLS
+        .iter()
+        .copied()
+        .filter(|n| !face.has(n))
+        .collect()
+}
 
 /// Value: protects=the batch-run face — an unattended SWE run must never be
 /// handed a human/delegation/memory tool (one `ask_user` call can stall a
 /// batch; the wrap-up-nudge incident of 2026-12-09 is this same class), and
-/// the prompt must not teach what the face took away. fails_when=a denied
-/// name rides the wire or survives in the prompt, or the survivor set drifts.
-/// why_new=the deny seam is new. seam=capture_init_wire with the SWE deny
-/// list; the counterfactual probe is `the_init_tool_face_is_pinned` — same
-/// capture, empty deny, where every denied name is on that wire.
+/// the prompt must not teach what the face lacks. face-lite pins 8/0/7 +
+/// `wrap_up_nudge: off`. fails_when=an absent name rides the wire or
+/// survives in the prompt, the survivor set drifts, or the behavior switch
+/// moves. why_new=the face profile is new. seam=capture_init_wire with
+/// face-lite; the counterfactual probe is `the_init_tool_face_is_pinned` —
+/// same capture, face-default, where every absent name is on that wire.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_swe_deny_face_is_pinned() {
+async fn the_face_lite_face_is_pinned() {
     let _guard = crate::shell::context_rotation::global_compactor_test_lock()
         .lock()
         .await;
     let tmp = tempfile::tempdir().unwrap();
-    // The SWE face is `face-lite` (the profile replaces the harness's deny
-    // long list — same 8 survivors).
     let face = crate::agent::faces::FaceProfile::face_lite();
+    assert_eq!(
+        face.behavior().wrap_up_nudge,
+        Some(crate::agent::wrap_up::WrapUpWindow::Off),
+        "an unattended run never gets the wrap-up nudge (8/0/7 + off is the pin)"
+    );
     let (system_prompts, tools) = capture_init_wire(&tmp, &face).await;
     let mut names: Vec<String> = tools
         .iter()
@@ -304,35 +310,31 @@ async fn the_swe_deny_face_is_pinned() {
         .collect();
     names.sort();
 
-    // Exactly the resident survivors, count and names — the SWE face is 8
-    // mounted tools (`read_file`/`write_file`/`edit_file`/`list_files`/
-    // `search`/`execute_command`/`code_cell`/`repo_map`); a change is a
-    // decision (update this pin and the harness file together).
+    // Exactly the 8 resident tools (`read_file`/`write_file`/`edit_file`/
+    // `list_files`/`search`/`execute_command`/`code_cell`/`repo_map`); a
+    // change is a decision (update this pin and the face JSON together).
     let mut expected: Vec<String> = face.resident().map(|s| s.to_string()).collect();
     expected.sort();
-    assert_eq!(
-        names, expected,
-        "the SWE face is the resident set minus the deny list (8 tools)"
-    );
-    assert_eq!(names.len(), 8, "the SWE face is 8 mounted tools");
+    assert_eq!(names, expected, "face-lite is its resident set (8 tools)");
+    assert_eq!(names.len(), 8, "face-lite is 8 mounted tools");
 
-    // The prompt teaches the face it has: no denied name anywhere (tool
-    // teaching is always `backticked` — sweep every denied name), the
+    // The prompt teaches the face it has: no absent name anywhere (tool
+    // teaching is always `backticked` — sweep every name off the face), the
     // surviving purpose tool taught alone, the trigger sentence intact.
     let prompt = system_prompts.join("\n");
-    for gone in SWE_DENY {
+    for gone in names_off(&face) {
         assert!(
             !prompt.contains(&format!("`{gone}`")),
             "the prompt must not teach `{gone}` on this face:\n{prompt}"
         );
     }
     // The mounted schemas are teaching too — sweep them (names and
-    // descriptions alike). Known limitation, documented on `FaceDeny`: a
-    // *trigger-bucket* tool's description may still name a denied tool
+    // descriptions alike). Known limitation, documented on `faces`: a
+    // *trigger-bucket* tool's description may still name an absent tool
     // (e.g. `notes_read` teaches `notes_write`) — those mount on events and
     // their prose lives with the tool impl, outside this seam.
     let wire = serde_json::to_string(&tools).unwrap();
-    for gone in SWE_DENY {
+    for gone in names_off(&face) {
         assert!(
             !wire.contains(gone),
             "the wire must not carry `{gone}` on this face: {wire}"

@@ -148,11 +148,20 @@ impl LlmProvider for SilentRunProvider {
 }
 
 /// One scripted session, booted the way `main.rs` boots: parse the real CLI,
-/// resolve the wrap-up config from it, and mount the real agent stack.
+/// load the profile, resolve the wrap-up config, and mount the real agent
+/// stack.
 async fn run_silent_session(args: &[&str], silent_turns: usize) -> Arc<SilentRunProvider> {
     let cli = Cli::try_parse_from(std::iter::once("phimint").chain(args.iter().copied()))
         .expect("the CLI surface parses");
-    let wrap_up = WrapUpNudgeConfig::resolve(cli.wrap_up_nudge, cli.autonomous, None);
+    let profile =
+        phimint::agent::faces::FaceProfile::load(cli.profile.as_deref().unwrap_or("face-default"))
+            .expect("the profile loads");
+    let wrap_up = WrapUpNudgeConfig::resolve(
+        cli.wrap_up_nudge,
+        cli.autonomous,
+        profile.behavior().wrap_up_nudge,
+        None,
+    );
 
     let workspace = tempfile::tempdir().unwrap();
     for i in 0..silent_turns {
@@ -183,8 +192,8 @@ async fn run_silent_session(args: &[&str], silent_turns: usize) -> Arc<SilentRun
         None,
         None,
         wrap_up,
-        phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
-        None,                                               // ttfb_timeout: the shipped default
+        profile, // the face this session boots
+        None,    // ttfb_timeout: the shipped default
     )
     .await
     .expect("agent build");

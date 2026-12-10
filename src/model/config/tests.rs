@@ -676,3 +676,27 @@ fn a_typoed_top_level_key_is_named_not_swallowed() {
     assert_eq!(unknown_top_keys(all_known), Vec::<String>::new());
     assert_eq!(unknown_top_keys("not an object"), Vec::<String>::new());
 }
+
+// ── agent.tool_face (removed 2026-12-10) ──
+
+/// protects: 旧配置残留的可见性 — a leftover `agent.tool_face` from the
+/// deny era must fail startup with a pointer at `--profile`, not be
+/// silently ignored (a silent ignore is a silently grown face — the
+/// 2026-12-09 incident class). fails_when: the key parses away quietly.
+/// no_claim: the exact wording beyond naming the key and the replacement.
+#[test]
+fn a_leftover_tool_face_key_fails_startup() {
+    let json = r#"{"main": "m", "agent": {"tool_face": {"deny": ["skill"]}}}"#;
+    let config: ModelConfig = json5::from_str(json).unwrap();
+    let err = config.agent.reject_removed_keys().unwrap_err().to_string();
+    assert!(err.contains("agent.tool_face"), "{err}");
+    assert!(err.contains("--profile"), "{err}");
+
+    // Absent is the shipped shape: nothing to reject.
+    let json = r#"{"main": "m", "agent": {}}"#;
+    let config: ModelConfig = json5::from_str(json).unwrap();
+    config
+        .agent
+        .reject_removed_keys()
+        .expect("an agent section without tool_face boots");
+}

@@ -266,32 +266,37 @@ async fn run() -> Result<()> {
 
     // Extract update config before model_config is moved into the store.
     let update_config = model_config.update.clone();
-    // The wrap-up nudge for this run: `--wrap-up-nudge` / `--autonomous` over
-    // `config.json`'s `agent.wrap_up_nudge` over the measured default (20) —
-    // resolved before the config moves into the store, mounted by the agent
-    // build below. One-shot tasks pass `--autonomous` and it never speaks.
-    let wrap_up = crate::agent::wrap_up::WrapUpNudgeConfig::resolve(
-        cli.wrap_up_nudge,
-        cli.autonomous,
-        model_config.agent.wrap_up_nudge,
-    );
     // The tool-face profile (tool-face-profiles-design): which tools ride the
     // wire, which are named-only, which mount on events. A leftover
     // `agent.tool_face` key from the deny era fails startup (its silent
-    // ignore would be a silently grown face); this step loads the shipped
-    // face — the `--profile` selector lands with the migration's final step.
+    // ignore would be a silently grown face). `--profile <名字|路径>`
+    // selects the face; no flag = `face-default`.
     model_config.agent.reject_removed_keys()?;
-    let profile = crate::agent::faces::FaceProfile::face_default();
+    let profile =
+        crate::agent::faces::FaceProfile::load(cli.profile.as_deref().unwrap_or("face-default"))?;
+    // The wrap-up nudge for this run: `--wrap-up-nudge` / `--autonomous` over
+    // the profile's `behavior.wrap_up_nudge` over `config.json`'s
+    // `agent.wrap_up_nudge` over the measured default (20) — resolved before
+    // the config moves into the store, mounted by the agent build below.
+    // One-shot tasks pass `--autonomous` and it never speaks; face-lite
+    // declares the same silence for unattended batch runs.
+    let wrap_up = crate::agent::wrap_up::WrapUpNudgeConfig::resolve(
+        cli.wrap_up_nudge,
+        cli.autonomous,
+        profile.behavior().wrap_up_nudge,
+        model_config.agent.wrap_up_nudge,
+    );
     // The LLM first-byte watchdog (`agent.llm_ttfb_timeout_secs`): how long
     // one request may wait for the provider's first byte before it is cut
     // into a retryable error. `None` = the engine's shipped default (600 s).
     // Raise it for providers whose healthy time-to-first-byte runs long
     // (session swe-mimo-6690: successful calls ran 52–56 s, a 60 s watchdog
-    // killed the 24th). Resolved before the config moves into the store,
-    // like `wrap_up`.
-    let ttfb_timeout = model_config
-        .agent
+    // killed the 24th). The profile's `behavior` beats `config.json`
+    // (decision 6), like `wrap_up`.
+    let ttfb_timeout = profile
+        .behavior()
         .llm_ttfb_timeout_secs
+        .or(model_config.agent.llm_ttfb_timeout_secs)
         .map(std::time::Duration::from_secs);
     let tips_config = model_config.ui.tips.clone();
     let exit_dump_mode = model_config.ui.exit_dump;
