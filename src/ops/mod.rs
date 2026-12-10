@@ -1,7 +1,8 @@
 //! Machine-level operations: the bin shim, terminal restore after an
-//! abnormal exit, and uninstall.
+//! abnormal exit, uninstall, and the `phimint <subcommand>` runners.
 
 pub mod bin_shadow;
+pub mod subcommands;
 pub mod terminal_restore;
 pub mod uninstall;
 
