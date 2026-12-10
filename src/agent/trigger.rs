@@ -5,8 +5,12 @@
 //!
 //! Mechanism: `ToolActivation` is the mount state (the same one
 //! `tool_search` drives), and the pipeline's `after_call` /
-//! `after_call_hint` hooks are the event seam — product table lives here, the
-//! kernel never learns which event means what.
+//! `after_call_hint` hooks are the event seam — the product table is the
+//! tool-face profile (`crate::agent::faces`, trigger rows: 方案 A mounts
+//! after a successful call, closed-set lifecycle events mount on
+//! `window_rotation` / `lsp_publish`), the kernel never learns which event
+//! means what. The mount *lifecycle* below (rotation reset, idle decay,
+//! open-handle exemptions — §3.2) is code, not config.
 
 use std::sync::Mutex;
 
@@ -16,32 +20,15 @@ use agent_base::{
 use async_trait::async_trait;
 use serde_json::Value;
 
-/// The write-path mount: a successful mutation means there is finally
-/// something to verify and diagnose.
-pub const WRITE_PATH_MOUNTS: &[&str] = &["verify", "diagnostics"];
+use crate::agent::faces::{EventKind, FaceProfile};
 
-/// The pty mount: an interactive session needs its screen state and stdin.
-pub const PTY_MOUNTS: &[&str] = &["task_output", "task_input"];
-
-/// The rotation mount: looking back is what a window rotation is for, and
-/// the handoff writer is its write half (`write_handoff` — the structured
-/// closing report, mounted when the reminder says the window is closing).
-pub const ROTATION_MOUNTS: &[&str] = &["history", "notes_read", "write_handoff"];
-
-/// What this successful call mounts, if anything. `execute_command` triggers
-/// only with `pty: true` — it declares "it does not edit files", so a plain
-/// `grep`/`git` must not drag the verify bucket in (that would be a
-/// roundabout always-on).
-pub fn mounts_for(tool_name: &str, args: &Value) -> &'static [&'static str] {
-    match tool_name {
-        "edit_file" | "write_file" | "code_cell" => WRITE_PATH_MOUNTS,
-        "execute_command" if is_pty(args) => PTY_MOUNTS,
-        _ => &[],
-    }
-}
-
-fn is_pty(args: &Value) -> bool {
-    args.get("pty").and_then(Value::as_bool).unwrap_or(false)
+/// What this successful call mounts, if anything — the profile's tool rows
+/// whose `when` conditions match the call's arguments (boolean equality,
+/// missing argument reads `false`; e.g. `execute_command` triggers only
+/// with `pty: true`, so a plain `grep`/`git` must not drag the task bucket
+/// in).
+pub fn mounts_for<'a>(profile: &'a FaceProfile, tool_name: &str, args: &Value) -> Vec<&'a str> {
+    profile.mounts_for_call(tool_name, args)
 }
 
 /// The first-mount hint lines. A silent mount is easy to miss mid-session;
@@ -61,8 +48,8 @@ fn hint_line(source: &str, newly: &[&str]) -> String {
 
 /// Mount the rotation bucket. Called at the window-rotation site; every call
 /// is idempotent (`activate` reports first-open, nothing else happens).
-pub fn mount_on_rotation(activation: &ToolActivation) {
-    for name in ROTATION_MOUNTS {
+pub fn mount_on_rotation(profile: &FaceProfile, activation: &ToolActivation) {
+    for name in profile.mounts_for_event(EventKind::WindowRotation) {
         activation.activate(name);
     }
 }
@@ -102,12 +89,20 @@ pub fn take_diagnostics_notice() -> Option<String> {
         .pop_front()
 }
 
-/// The LSP publish hook: mount the diagnostics bucket and queue the rescue
-/// line. Returns the closure code-intel's `LspManager::set_publish_hook`
-/// wants; `activation` is the session's one mount ledger.
-pub fn diagnostics_publish_hook(activation: ToolActivation) -> code_intel::lsp::PublishHook {
+/// The LSP publish hook: mount what the profile's `lsp_publish` row wires
+/// and queue the rescue line. The line is the push's own explanation (it
+/// always rides — the trigger sentence never teaches `lsp_publish`, and a
+/// face that wires no row gets the notice but no mount). Returns the
+/// closure code-intel's `LspManager::set_publish_hook` wants; `activation`
+/// is the session's one mount ledger.
+pub fn diagnostics_publish_hook(
+    profile: std::sync::Arc<FaceProfile>,
+    activation: ToolActivation,
+) -> code_intel::lsp::PublishHook {
     std::sync::Arc::new(move |path: &std::path::Path, count: usize| {
-        activation.activate("diagnostics");
+        for name in profile.mounts_for_event(EventKind::LspPublish) {
+            activation.activate(name);
+        }
         push_diagnostics_notice(path, count);
     })
 }
@@ -125,9 +120,12 @@ pub fn diagnostics_publish_hook(activation: ToolActivation) -> code_intel::lsp::
 pub const IDLE_TURNS: usize = 15;
 
 /// The face-maintenance state: turn clock, per-tool last use (a mount counts
-/// as use), and the dirty flag behind the verify exemption.
+/// as use), and the dirty flag behind the verify exemption. `profile` is the
+/// face's declaration — it decides which names a rotation re-mounts; the
+/// lifecycle around it (reset / sweep / exemptions) is code.
 pub struct FaceState {
     activation: ToolActivation,
+    profile: std::sync::Arc<FaceProfile>,
     turns: std::sync::atomic::AtomicUsize,
     /// name -> the turn it was last called on, or first seen mounted.
     seen: Mutex<std::collections::HashMap<String, usize>>,
@@ -141,9 +139,11 @@ impl FaceState {
     pub fn new(
         activation: ToolActivation,
         bg: Option<std::sync::Arc<phi_kernel_tools::background_shell::BackgroundTaskRegistry>>,
+        profile: std::sync::Arc<FaceProfile>,
     ) -> Self {
         Self {
             activation,
+            profile,
             turns: std::sync::atomic::AtomicUsize::new(0),
             seen: Mutex::new(std::collections::HashMap::new()),
             dirty: std::sync::atomic::AtomicUsize::new(0),
@@ -257,15 +257,16 @@ impl FaceState {
 
     /// The rotation reset (§3.2, hard boundary): the face returns to its
     /// initial set — open-handle exemptions survive, the look-back bucket
-    /// mounts with the rotation itself, and everything a hand opened drops
+    /// mounts with the rotation itself (whatever the profile's
+    /// `window_rotation` row wires), and everything a hand opened drops
     /// back to the roster (reopening is cheap; the call gate says so).
     pub fn on_rotation(&self) {
         let mut keep = self.exempt_names();
-        for name in ROTATION_MOUNTS {
-            keep.insert((*name).to_string());
+        for name in self.profile.mounts_for_event(EventKind::WindowRotation) {
+            keep.insert(name.to_string());
         }
         self.activation.retain(&keep);
-        mount_on_rotation(&self.activation);
+        mount_on_rotation(&self.profile, &self.activation);
     }
 
     /// The idle sweep (§3.2, soft decay): drop what nothing needed for
@@ -320,6 +321,8 @@ impl agent_base::Middleware for FaceMaintenance {
 pub struct TriggerPolicy {
     inner: Option<std::sync::Arc<dyn ToolPolicy>>,
     activation: ToolActivation,
+    /// The face's trigger rows — what a successful call mounts.
+    profile: std::sync::Arc<FaceProfile>,
     pending_hint: Mutex<Option<String>>,
     /// The exit-side ledger (§3.2), wired at build: every call is a use, and
     /// writes/verify move the dirty flag.
@@ -329,10 +332,15 @@ pub struct TriggerPolicy {
 impl TriggerPolicy {
     /// `inner` may be `None` (tests, auto mode): triggers then work alone and
     /// every call stays auto-approved, exactly like a missing policy.
-    pub fn new(inner: Option<std::sync::Arc<dyn ToolPolicy>>, activation: ToolActivation) -> Self {
+    pub fn new(
+        inner: Option<std::sync::Arc<dyn ToolPolicy>>,
+        activation: ToolActivation,
+        profile: std::sync::Arc<FaceProfile>,
+    ) -> Self {
         Self {
             inner,
             activation,
+            profile,
             pending_hint: Mutex::new(None),
             face: std::sync::OnceLock::new(),
         }
@@ -375,8 +383,9 @@ impl ToolPolicy for TriggerPolicy {
         if let Some(inner) = &self.inner {
             inner.after_call(tool_name, args, result, ctx)?;
         }
+        let mounts = mounts_for(&self.profile, tool_name, args);
         let mut newly = Vec::new();
-        for name in mounts_for(tool_name, args) {
+        for name in &mounts {
             if self.activation.activate(name) {
                 newly.push(*name);
             }
@@ -389,7 +398,7 @@ impl ToolPolicy for TriggerPolicy {
         // too), and writes/verify move the dirty flag the exemption reads.
         if let Some(face) = self.face.get() {
             face.note_use(tool_name);
-            for name in mounts_for(tool_name, args) {
+            for name in &mounts {
                 face.note_use(name);
             }
             match tool_name {
@@ -415,6 +424,7 @@ impl ToolPolicy for TriggerPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::faces::FaceProfile;
     use serde_json::json;
 
     fn ctx() -> ToolContext {
@@ -423,7 +433,15 @@ mod tests {
 
     fn policy() -> (TriggerPolicy, ToolActivation) {
         let activation = ToolActivation::new();
-        (TriggerPolicy::new(None, activation.clone()), activation)
+        (
+            TriggerPolicy::new(None, activation.clone(), FaceProfile::face_default()),
+            activation,
+        )
+    }
+
+    /// A validated custom face — the config-side seam ("加工具 = 改配置").
+    fn custom_face(v: serde_json::Value) -> std::sync::Arc<FaceProfile> {
+        std::sync::Arc::new(FaceProfile::from_value("t", &v).unwrap())
     }
 
     /// protects: the write-path leg of the trigger table — a successful edit
@@ -520,7 +538,11 @@ mod tests {
             }
         }
         let activation = ToolActivation::new();
-        let policy = TriggerPolicy::new(Some(std::sync::Arc::new(DenyAll)), activation);
+        let policy = TriggerPolicy::new(
+            Some(std::sync::Arc::new(DenyAll)),
+            activation,
+            FaceProfile::face_default(),
+        );
         let verdict = policy.evaluate_approval("write_file", &json!({})).await;
         assert!(verdict.is_some(), "the inner policy must still speak");
     }
@@ -530,10 +552,10 @@ mod tests {
     #[test]
     fn rotation_mounts_the_lookback_bucket() {
         let activation = ToolActivation::new();
-        mount_on_rotation(&activation);
+        mount_on_rotation(&FaceProfile::face_default(), &activation);
         assert!(activation.is_active("history"));
         assert!(activation.is_active("notes_read"));
-        mount_on_rotation(&activation);
+        mount_on_rotation(&FaceProfile::face_default(), &activation);
         assert!(activation.is_active("history"));
     }
 
@@ -545,7 +567,7 @@ mod tests {
     #[test]
     fn a_publish_push_mounts_and_queues_the_rescue() {
         let activation = ToolActivation::new();
-        let hook = diagnostics_publish_hook(activation.clone());
+        let hook = diagnostics_publish_hook(FaceProfile::face_default(), activation.clone());
         hook(std::path::Path::new("/w/src/a.rs"), 2);
         assert!(activation.is_active("diagnostics"), "the push must mount");
         let line = take_diagnostics_notice().expect("the push must be delivered");
@@ -562,7 +584,7 @@ mod tests {
     #[test]
     fn the_rotation_reset_keeps_promises_and_drops_the_rest() {
         let activation = ToolActivation::new();
-        let face = FaceState::new(activation.clone(), None);
+        let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
         face.set_children_probe(std::sync::Arc::new(|| false));
         activation.activate("view_image"); // a hand opening
         activation.activate("verify"); // un-verified writes keep it
@@ -602,7 +624,7 @@ mod tests {
     #[test]
     fn the_idle_sweep_drops_the_stale_and_keeps_the_live() {
         let activation = ToolActivation::new();
-        let face = FaceState::new(activation.clone(), None);
+        let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
         face.set_children_probe(std::sync::Arc::new(|| false));
         activation.activate("view_image");
         activation.activate("current_model");
@@ -616,5 +638,82 @@ mod tests {
         assert!(!activation.is_active("view_image"), "the stale one is gone");
         assert!(activation.is_active("current_model"), "the used one stays");
         assert_eq!(face.idle_sweep(), 0, "an empty scan moves nothing");
+    }
+
+    /// Value: protects=config-side mounting ("加工具 = 改配置") — a `when`
+    /// row mounts only on a boolean-equality match, every declared
+    /// condition together. fails_when=the match loosens to "any" or a
+    /// missing argument reads true. why_new=the profile drives the table
+    /// now (tool-face-profiles-design). seam=after_call -> activation.
+    #[tokio::test]
+    async fn a_when_row_mounts_only_on_a_boolean_match() {
+        let face = custom_face(json!({
+            "name": "t",
+            "tools": {"resident": ["execute_command"], "deferred": [],
+                      "triggered": ["task_output", "task_input"]},
+            "triggers": [{"tool": "execute_command", "when": {"pty": true},
+                          "mount": ["task_output", "task_input"]}]
+        }));
+        let activation = ToolActivation::new();
+        let policy = TriggerPolicy::new(None, activation.clone(), face);
+        policy
+            .after_call("execute_command", &json!({"command": "ls"}), &[], &ctx())
+            .unwrap();
+        assert!(
+            !activation.is_active("task_output"),
+            "a plain command must not mount the task bucket"
+        );
+        policy
+            .after_call(
+                "execute_command",
+                &json!({"command": "bash", "pty": true}),
+                &[],
+                &ctx(),
+            )
+            .unwrap();
+        assert!(
+            activation.is_active("task_output"),
+            "pty mounts task_output"
+        );
+        assert!(activation.is_active("task_input"), "pty mounts task_input");
+    }
+
+    /// Value: protects=闭集事件接线 (config wires the events code emits) —
+    /// the rotation and publish legs mount exactly what the profile's rows
+    /// name, and a face without an `lsp_publish` row still gets the push
+    /// notice (push 自带说明行) but no mount. fails_when=the code hardcodes
+    /// a mount the profile does not declare. why_new=the profile drives the
+    /// table now. seam=event -> activation.
+    #[test]
+    fn lifecycle_events_mount_what_the_profile_wires() {
+        let face = custom_face(json!({
+            "name": "t",
+            "tools": {"resident": [], "deferred": [],
+                      "triggered": ["history", "diagnostics"]},
+            "triggers": [
+                {"tool": "diagnostics", "mount": ["history", "diagnostics"]},
+                {"on": "window_rotation", "mount": ["history"]}
+            ]
+        }));
+        let activation = ToolActivation::new();
+        mount_on_rotation(&face, &activation);
+        assert!(activation.is_active("history"), "the row mounts");
+        assert!(
+            !activation.is_active("diagnostics"),
+            "rotation mounts only what its row names"
+        );
+
+        // No `lsp_publish` row on this face: the push queues its own
+        // explanation line but mounts nothing.
+        let hook = diagnostics_publish_hook(face, activation.clone());
+        hook(std::path::Path::new("/w/src/a.rs"), 1);
+        assert!(
+            !activation.is_active("diagnostics"),
+            "a face that never wires lsp_publish never mounts on it"
+        );
+        assert!(
+            take_diagnostics_notice().is_some(),
+            "the push still carries its own line"
+        );
     }
 }

@@ -57,7 +57,10 @@ pub async fn build(
     model_store: Option<Arc<tokio::sync::Mutex<crate::model::store::ModelStore>>>,
     router: Option<Arc<crate::model::router::PhimintRouter>>,
     wrap_up: crate::agent::wrap_up::WrapUpNudgeConfig,
-    face_deny: FaceDeny,
+    // The tool-face profile (tool-face-profiles-design): which tools ride
+    // the wire, which are named-only, which mount on events. `face-default`
+    // is the shipped face; `face-lite` the unattended batch face.
+    profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
     // The LLM first-byte watchdog — the product's resolved `agent.llm_ttfb_timeout_secs`
     // (`None` = the engine's shipped default, 600 s).
     ttfb_timeout: Option<std::time::Duration>,
@@ -79,7 +82,7 @@ pub async fn build(
         router,
         None,
         wrap_up,
-        face_deny,
+        profile,
         ttfb_timeout,
     )
     .await
@@ -122,14 +125,28 @@ pub async fn build_with_code_exec(
     // config (CLI over `config.json` over the measured default, see
     // `WrapUpNudgeConfig::resolve`). Mounted as-is below.
     wrap_up: crate::agent::wrap_up::WrapUpNudgeConfig,
-    // The tool-face deny list (`agent.tool_face.deny`, see `face_deny`):
-    // subtractive face control for batch runs. Empty = the shipped face.
-    face_deny: FaceDeny,
+    // The tool-face profile (see `faces`): the face's buckets, trigger rows
+    // and behavior overrides. Everything the old `agent.tool_face.deny`
+    // subtracted is now declared here.
+    profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
     // The LLM first-byte watchdog (`agent.llm_ttfb_timeout_secs`) — how long
     // one request may wait for the provider's first byte before it is cut
     // into a retryable error. `None` = the engine's shipped default (600 s).
     ttfb_timeout: Option<std::time::Duration>,
 ) -> Result<BuildOutput> {
+    // Transitional bridge: the prompt/identity/wire consumers below still
+    // speak `FaceDeny`; the profile is the single source of truth, so the
+    // deny set is exactly the universe the profile does NOT name. This
+    // line dies with `face_deny.rs` when those consumers switch to the
+    // profile.
+    let face_deny = FaceDeny::new(
+        &crate::agent::faces::KNOWN_TOOLS
+            .iter()
+            .filter(|n| !profile.has(n))
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>(),
+    )
+    .context("tool-face profile must cover the known tool universe")?;
     // Skills catalog (skill-injection design D1): the resolver must exist
     // BEFORE the builder — the catalog joins the system prompt at build time,
     // not after the agent is constructed. Wrapped in Arc so the `skill` tool
@@ -162,6 +179,7 @@ pub async fn build_with_code_exec(
     let face_state = Arc::new(crate::agent::trigger::FaceState::new(
         activation.clone(),
         Some(Arc::clone(&bg_registry)),
+        profile.clone(),
     ));
     // Shell-output overflow sink (G3): mounted with the code-exec engine's
     // artifact store below — registration runs first, so the sink starts
@@ -617,7 +635,12 @@ pub async fn build_with_code_exec(
         // runaway loop.
         .execution_max_turns(256);
 
-    builder = register_diagnostics(builder, &workspace_root, activation.clone());
+    builder = register_diagnostics(
+        builder,
+        &workspace_root,
+        activation.clone(),
+        profile.clone(),
+    );
 
     // 设计域撤出 (tool-adjustment-design §2.6, B-4, 2026-12-05): browser_* and
     // canvas_* leave the core tool face — not mounted, not named, not gone
@@ -700,7 +723,8 @@ pub async fn build_with_code_exec(
     // leg needs them). Composed, not replaced: every verdict still delegates
     // inward, and `has_policy` above keeps its original meaning. The face
     // ledger rides along: every call is a use (§3.2).
-    let trigger_policy = crate::agent::trigger::TriggerPolicy::new(policy, activation.clone());
+    let trigger_policy =
+        crate::agent::trigger::TriggerPolicy::new(policy, activation.clone(), profile.clone());
     trigger_policy.set_face(Arc::clone(&face_state));
     let trigger_policy: Arc<dyn ToolPolicy> = Arc::new(trigger_policy);
     // rtk face (shell/rtk_face.rs): with an `rtk` resolved on PATH, shell

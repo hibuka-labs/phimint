@@ -183,8 +183,8 @@ async fn run_silent_session(args: &[&str], silent_turns: usize) -> Arc<SilentRun
         None,
         None,
         wrap_up,
-        Default::default(), // face_deny: the shipped face
-        None,               // ttfb_timeout: the shipped default
+        phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
+        None,                                               // ttfb_timeout: the shipped default
     )
     .await
     .expect("agent build");

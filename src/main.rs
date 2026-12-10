@@ -281,6 +281,11 @@ async fn run() -> Result<()> {
     // Resolved before the config moves into the store, like `wrap_up`.
     let face_deny = crate::agent::FaceDeny::new(&model_config.agent.tool_face.deny)
         .context("invalid `agent.tool_face.deny`")?;
+    // The tool-face profile (tool-face-profiles-design): the trigger
+    // mechanism reads its rows from here. Transitional (the prompt still
+    // reads `face_deny` until the migration's final step replaces both with
+    // `--profile`): the shipped face is the only profile this step loads.
+    let profile = crate::agent::faces::FaceProfile::face_default();
     // The LLM first-byte watchdog (`agent.llm_ttfb_timeout_secs`): how long
     // one request may wait for the provider's first byte before it is cut
     // into a retryable error. `None` = the engine's shipped default (600 s).
@@ -462,7 +467,7 @@ async fn run() -> Result<()> {
             Some(router.clone()),
             Some(gate_writes),
             wrap_up,
-            face_deny.clone(),
+            profile.clone(),
             ttfb_timeout,
         )
         .await?;

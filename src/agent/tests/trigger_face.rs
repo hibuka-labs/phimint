@@ -145,8 +145,8 @@ async fn a_write_grows_the_next_requests_tool_face() {
             None,
             None,
             Default::default(),
-            Default::default(), // face_deny: the shipped face
-            None,               // ttfb_timeout: the shipped default
+            crate::agent::faces::FaceProfile::face_default(), // profile: the shipped face
+            None,                                             // ttfb_timeout: the shipped default
         )
         .await
         .unwrap();

@@ -11,6 +11,7 @@ pub(super) fn register_diagnostics(
     builder: AgentBuilder,
     workspace_root: &Path,
     activation: phi_agent::ToolActivation,
+    profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
 ) -> AgentBuilder {
     let lsp_manager = LspManager::new(
         workspace_root.to_path_buf(),
@@ -26,9 +27,12 @@ pub(super) fn register_diagnostics(
         },
     );
     // The async push leg (tool-adjustment-design §3.7): a non-empty
-    // publishDiagnostics mounts `diagnostics` and queues the false-clean
-    // rescue line; the shell's notice probe carries it into the transcript.
-    lsp_manager.set_publish_hook(crate::agent::trigger::diagnostics_publish_hook(activation));
+    // publishDiagnostics mounts what the profile's `lsp_publish` row wires
+    // and queues the false-clean rescue line; the shell's notice probe
+    // carries it into the transcript.
+    lsp_manager.set_publish_hook(crate::agent::trigger::diagnostics_publish_hook(
+        profile, activation,
+    ));
     builder.register_tool(DiagnosticsTool::new(
         Arc::new(lsp_manager),
         workspace_root.to_path_buf(),

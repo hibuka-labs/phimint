@@ -138,8 +138,8 @@ pub(super) async fn system_prompts_received_in(
         None,
         None,
         Default::default(),
-        Default::default(), // face_deny: the shipped face
-        None,               // ttfb_timeout: the shipped default
+        crate::agent::faces::FaceProfile::face_default(), // profile: the shipped face
+        None,                                             // ttfb_timeout: the shipped default
     )
     .await
     .unwrap();

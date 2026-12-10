@@ -41,7 +41,7 @@ const TRIGGERED_TOOLS: usize = 7;
 /// consults it exactly like `shell::wire`'s session boot does.
 async fn capture_init_wire(
     tmp: &tempfile::TempDir,
-    deny: &crate::agent::FaceDeny,
+    profile: &std::sync::Arc<crate::agent::faces::FaceProfile>,
 ) -> (Vec<String>, Vec<serde_json::Value>) {
     let provider = Arc::new(CapturingMockProvider {
         system_prompts: Mutex::new(Vec::new()),
@@ -97,17 +97,17 @@ async fn capture_init_wire(
             None,
             None,
             Default::default(),
-            deny.clone(), // face_deny under test
-            None,         // ttfb_timeout: the shipped default
+            profile.clone(), // the face under test
+            None,            // ttfb_timeout: the shipped default
         )
         .await
         .unwrap();
 
     // `ask_user` is armed per session at shell boot (`src/shell/wire.rs`),
     // not at build — the decided face counts it, so the pin registers it the
-    // same way the boot does and counts it too. A denied `ask_user` never
-    // registers (the boot's birth-site skip, mirrored here).
-    if !deny.denies("ask_user") {
+    // same way the boot does and counts it too. A face without `ask_user`
+    // never registers (the boot's birth-site skip, mirrored here).
+    if profile.has("ask_user") {
         let (ask_user_tool, _ask_rx) = crate::tools::ask_user::new_ask_user_tool();
         agent
             .runtime()
@@ -141,7 +141,7 @@ async fn the_init_tool_face_is_pinned() {
         .await;
     let tmp = tempfile::tempdir().unwrap();
     let (_system_prompts, tools) =
-        capture_init_wire(&tmp, &crate::agent::FaceDeny::default()).await;
+        capture_init_wire(&tmp, &crate::agent::faces::FaceProfile::face_default()).await;
     let names: Vec<String> = tools
         .iter()
         .map(|d| {
@@ -230,7 +230,8 @@ async fn wire_budget_totals_pinned() {
         .lock()
         .await;
     let tmp = tempfile::tempdir().unwrap();
-    let (system_prompts, tools) = capture_init_wire(&tmp, &crate::agent::FaceDeny::default()).await;
+    let (system_prompts, tools) =
+        capture_init_wire(&tmp, &crate::agent::faces::FaceProfile::face_default()).await;
     let system_chars: usize = system_prompts.iter().map(|s| s.chars().count()).sum();
     let tools_bytes = serde_json::to_vec(&tools).unwrap().len();
     assert_eq!(
@@ -283,10 +284,10 @@ async fn the_swe_deny_face_is_pinned() {
         .lock()
         .await;
     let tmp = tempfile::tempdir().unwrap();
-    let deny =
-        crate::agent::FaceDeny::new(&SWE_DENY.iter().map(|s| s.to_string()).collect::<Vec<_>>())
-            .unwrap();
-    let (system_prompts, tools) = capture_init_wire(&tmp, &deny).await;
+    // The SWE face is `face-lite` (the profile replaces the harness's deny
+    // long list — same 8 survivors).
+    let face = crate::agent::faces::FaceProfile::face_lite();
+    let (system_prompts, tools) = capture_init_wire(&tmp, &face).await;
     let mut names: Vec<String> = tools
         .iter()
         .map(|d| {
@@ -302,11 +303,7 @@ async fn the_swe_deny_face_is_pinned() {
     // mounted tools (`read_file`/`write_file`/`edit_file`/`list_files`/
     // `search`/`execute_command`/`code_cell`/`repo_map`); a change is a
     // decision (update this pin and the harness file together).
-    let mut expected: Vec<String> = crate::agent::RESIDENT_TOOLS
-        .iter()
-        .filter(|n| !deny.denies(n))
-        .map(|s| s.to_string())
-        .collect();
+    let mut expected: Vec<String> = face.resident().map(|s| s.to_string()).collect();
     expected.sort();
     assert_eq!(
         names, expected,

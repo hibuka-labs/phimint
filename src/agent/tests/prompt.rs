@@ -334,8 +334,8 @@ async fn every_wire_tool_name_matches_llm_pattern() {
         Some(Arc::clone(&model_store)),
         None,
         Default::default(),
-        Default::default(), // face_deny: the shipped face
-        None,               // ttfb_timeout: the shipped default
+        crate::agent::faces::FaceProfile::face_default(), // profile: the shipped face
+        None,                                             // ttfb_timeout: the shipped default
     )
     .await
     .unwrap();

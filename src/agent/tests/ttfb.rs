@@ -38,7 +38,7 @@ async fn the_ttfb_knob_reaches_the_engine() {
             None,
             None,
             Default::default(),
-            Default::default(),
+            crate::agent::faces::FaceProfile::face_default(),
             Some(Duration::from_secs(3)), // ttfb_timeout under test
         )
         .await
@@ -78,7 +78,7 @@ async fn an_absent_knob_keeps_the_shipped_default() {
             None,
             None,
             Default::default(),
-            Default::default(),
+            crate::agent::faces::FaceProfile::face_default(),
             None, // ttfb_timeout: absent
         )
         .await

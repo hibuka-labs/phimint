@@ -219,8 +219,8 @@ async fn boot(config_path: &std::path::Path) -> Harness {
         Some(Arc::clone(&model_store)),
         None,
         Default::default(),
-        Default::default(), // face_deny: the shipped face
-        None,               // ttfb_timeout: the shipped default
+        phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
+        None,                                               // ttfb_timeout: the shipped default
     )
     .await
     .expect("agent build");

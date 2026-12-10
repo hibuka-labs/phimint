@@ -68,8 +68,8 @@ async fn session_scope_bake_reaches_live_prompt() {
         None,
         None,
         Default::default(),
-        Default::default(), // face_deny: the shipped face
-        None,               // ttfb_timeout: the shipped default
+        crate::agent::faces::FaceProfile::face_default(), // profile: the shipped face
+        None,                                             // ttfb_timeout: the shipped default
     )
     .await
     .unwrap();
