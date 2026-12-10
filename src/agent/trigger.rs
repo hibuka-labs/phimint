@@ -66,18 +66,26 @@ static PUSH_NOTICES: Mutex<std::collections::VecDeque<String>> =
     Mutex::new(std::collections::VecDeque::new());
 
 /// Queue the rescue line for a non-empty push. Called from the LSP driver
-/// thread — cheap, no allocation beyond the line itself.
-pub fn push_diagnostics_notice(path: &std::path::Path, count: usize) {
+/// thread — cheap, no allocation beyond the line itself. `actionable`
+/// decides whether the line may tell the model to run `diagnostics`: that
+/// instruction is only honest while the name is actually on the wire
+/// (mounted by this push's row, or still up from an earlier one) — a face
+/// with no `lsp_publish` row and no `tool_search` cannot act on it.
+pub fn push_diagnostics_notice(path: &std::path::Path, count: usize, actionable: bool) {
     let file = path
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string());
+    let instruct = if actionable {
+        " — run `diagnostics` for the full picture (LSP publish; it may lag the edit)."
+    } else {
+        " (LSP publish; it may lag the edit)."
+    };
     PUSH_NOTICES
         .lock()
         .expect("push notice lock poisoned")
         .push_back(format!(
-            "~ Diagnostics push: {count} problem(s) in `{file}` arrived after the edit — \
-             run `diagnostics` for the full picture (LSP publish; it may lag the edit)."
+            "~ Diagnostics push: {count} problem(s) in `{file}` arrived after the edit{instruct}"
         ));
 }
 
@@ -91,10 +99,11 @@ pub fn take_diagnostics_notice() -> Option<String> {
 
 /// The LSP publish hook: mount what the profile's `lsp_publish` row wires
 /// and queue the rescue line. The line is the push's own explanation (it
-/// always rides — the trigger sentence never teaches `lsp_publish`, and a
-/// face that wires no row gets the notice but no mount). Returns the
-/// closure code-intel's `LspManager::set_publish_hook` wants; `activation`
-/// is the session's one mount ledger.
+/// always rides — the trigger sentence never teaches `lsp_publish`); a face
+/// that wires no row gets the notice with no mount, and the notice then
+/// stops short of telling the model to run a tool it does not have.
+/// Returns the closure code-intel's `LspManager::set_publish_hook` wants;
+/// `activation` is the session's one mount ledger.
 pub fn diagnostics_publish_hook(
     profile: std::sync::Arc<FaceProfile>,
     activation: ToolActivation,
@@ -103,7 +112,7 @@ pub fn diagnostics_publish_hook(
         for name in profile.mounts_for_event(EventKind::LspPublish) {
             activation.activate(name);
         }
-        push_diagnostics_notice(path, count);
+        push_diagnostics_notice(path, count, activation.is_active("diagnostics"));
     })
 }
 
@@ -573,6 +582,10 @@ mod tests {
         let line = take_diagnostics_notice().expect("the push must be delivered");
         assert!(line.contains("2 problem(s)"), "{line}");
         assert!(line.contains("a.rs"), "{line}");
+        assert!(
+            line.contains("run `diagnostics`"),
+            "diagnostics is on the wire — the rescue may name it: {line}"
+        );
         assert!(take_diagnostics_notice().is_none(), "one push, one line");
     }
 
@@ -711,9 +724,10 @@ mod tests {
             !activation.is_active("diagnostics"),
             "a face that never wires lsp_publish never mounts on it"
         );
+        let line = take_diagnostics_notice().expect("the push still carries its own line");
         assert!(
-            take_diagnostics_notice().is_some(),
-            "the push still carries its own line"
+            !line.contains("run `diagnostics`"),
+            "the instruction names a tool this face cannot call here: {line}"
         );
     }
 }
