@@ -65,6 +65,28 @@ pub(crate) fn mutating_tools() -> Vec<String> {
 /// The four look-back/verify tools are named here on purpose — they ride the
 /// exec face even though the root mounts them on events.
 ///
+/// **The roster may only promise tools the child delivery seam can hand
+/// over** — `MultiAgentRuntime`'s `business_tools`, the build-time
+/// `register_tool*` registrations children inherit. A promised name outside
+/// that snapshot dies in the spawn whitelist validation ("resolves nowhere →
+/// ToolNotFound") and no child is ever born (incident 20261210_3244686c:
+/// 40 spawns, every one `Tool 'ask_user' not registered` — latent from the
+/// roster's 2026-12-05 explicitness until the next real spawn). These
+/// therefore stay OUT until their delivery exists:
+///
+/// - `ask_user`, `tool_register` — post-build root births (wire boot /
+///   `main`); root-only by design (the picker seam; "a child must not grow
+///   tools for itself");
+/// - `spawn_agent`, `send_message`, `close_agent`, `list_agents` — the
+///   multi-agent family is created on the parent post-build
+///   (`setup_multi_agent`), never in the inheritance snapshot;
+/// - `memory_write`, `memory_list`, `memory_delete` — registered through the
+///   inner builder (`apply_memory_config`), bypassing `business_tools`.
+///
+/// The pin is `a_spawn_delivers_the_face_it_promises` (tests/child_spawn.rs):
+/// to give a child one of these, make the seam deliver it first, then add
+/// the name back.
+///
 /// The per-kind filter below still carves this source (the write-exemption
 /// 对表 with `ControlConfig::write_tools` lives there and must not fork);
 /// this table answers only "what may a child ever hold".
@@ -88,25 +110,17 @@ pub(crate) const CHILD_ROSTER: &[&str] = &[
     "history",
     "notes_read",
     "task_input",
-    // notes + memory (read keeps the read half through the filter below)
+    // barred outright below (notes write; the host seams) — listed so the
+    // roster and `always_excluded_tools` argue in one place
     "notes_write",
-    "memory_write",
-    "memory_list",
-    "memory_delete",
-    // planning + self-description + delegation
-    "update_plan",
-    "current_model",
-    "skill",
-    "ask_user",
-    "spawn_agent",
-    "send_message",
-    "close_agent",
-    "list_agents",
-    // tool surface (the loader itself stays always-excluded below)
-    "tool_register",
     "task_cancel",
     "task_output",
     "tool_search",
+    // planning + self-description
+    "update_plan",
+    "current_model",
+    "skill",
+    // web reading
     "web_fetch",
 ];
 
@@ -519,7 +533,7 @@ mod kind_face_tests {
         // The loader never crosses into a child (it has no meaning there) and
         // the look-back/verify four are pinned as a group.
         assert!(!exec.contains("tool_search"));
-        assert_eq!(exec.len(), 27, "the exec face is a pinned shape: {exec:?}");
+        assert_eq!(exec.len(), 18, "the exec face is a pinned shape: {exec:?}");
         let read = allowed_tools_for_subagent(
             ChildKind::ReadOnly,
             &CHILD_ROSTER
@@ -528,7 +542,7 @@ mod kind_face_tests {
                 .collect::<Vec<_>>(),
             &always_excluded_tools(&[]),
         );
-        assert_eq!(read.len(), 22, "the read face is a pinned shape: {read:?}");
+        assert_eq!(read.len(), 13, "the read face is a pinned shape: {read:?}");
         for must in ["history", "notes_read"] {
             assert!(
                 read.contains(must),

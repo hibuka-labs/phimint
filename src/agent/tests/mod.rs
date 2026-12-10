@@ -4,6 +4,7 @@
 //! `list_agents` polling loop in that session was the result. These assertions
 //! fail if the fan-in semantics drift out of the live text.
 
+mod child_spawn;
 mod faces;
 mod instructions;
 mod prompt;
