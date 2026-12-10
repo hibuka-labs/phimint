@@ -16,6 +16,11 @@
 //! successful call; closed-set lifecycle events wired by config) live in
 //! `crate::agent::trigger`; the mount *lifecycle* (rotation reset, idle
 //! decay, open-handle exemptions) is code, not config.
+//!
+//! Known limitation (swept by `tests/tool_face.rs`, not prevented here): a
+//! *trigger-bucket* tool's own description may still name an absent tool
+//! (e.g. `notes_read` teaches `notes_write`) — those mount on events and
+//! their prose lives with the tool impl, outside the face seam.
 
 mod validate;
 
