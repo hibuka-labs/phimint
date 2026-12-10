@@ -8,7 +8,8 @@
 //!
 //! Headless fallback: when no opener can be spawned, the caller shows the URL
 //! in the TUI instead — the canvas itself (server, clicks, status bar) works
-//! unchanged.
+//! unchanged. `PHIMINT_NO_BROWSER` / `BROWSER=none` force that fallback for
+//! every launch (unattended runs must never pop a real browser).
 
 use std::process::{Command, Stdio};
 
@@ -43,6 +44,9 @@ pub enum LaunchOutcome {
     /// No opener worked (headless, or the URL is not a canvas URL) — show the
     /// URL in the TUI and carry on.
     ShowUrl,
+    /// The unattended kill switch tripped — no opener was ever asked; show
+    /// the URL in the TUI and carry on.
+    Suppressed,
 }
 
 /// Platform detection from injected facts (pure): `os` is
@@ -97,7 +101,18 @@ pub fn is_canvas_url(url: &str) -> bool {
 /// never pollutes the TUI's terminal, and the child is reaped on a detached
 /// thread (`xdg-open` may outlive the call; a zombie would linger otherwise).
 pub fn launch_browser(url: &str) -> LaunchOutcome {
-    launch_with(current_platform(), url, try_spawn)
+    let disabled = browser_disabled(|name| std::env::var_os(name));
+    launch_with(current_platform(), url, disabled, try_spawn)
+}
+
+/// The unattended kill switch: `PHIMINT_NO_BROWSER` set to anything but `0`
+/// (or the classic `BROWSER=none`) means no opener may ever be spawned —
+/// bench runs and test rigs set this so a stray launch cannot pop dead tabs
+/// in the user's browser. The URL still reaches the TUI (headless path).
+pub fn browser_disabled(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    let own = env("PHIMINT_NO_BROWSER").is_some_and(|value| !value.is_empty() && value != "0");
+    let classic = env("BROWSER").is_some_and(|value| value == "none");
+    own || classic
 }
 
 /// Launch attempt with the spawn function injected: candidate order and the
@@ -105,8 +120,12 @@ pub fn launch_browser(url: &str) -> LaunchOutcome {
 pub fn launch_with(
     platform: Platform,
     url: &str,
+    disabled: bool,
     mut spawn: impl FnMut(&CommandSpec) -> bool,
 ) -> LaunchOutcome {
+    if disabled {
+        return LaunchOutcome::Suppressed;
+    }
     if !is_canvas_url(url) {
         return LaunchOutcome::ShowUrl;
     }

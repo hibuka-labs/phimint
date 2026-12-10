@@ -435,3 +435,20 @@ fn headless_launch_prints_the_url_and_carries_on() {
     let note = host.take_note().expect("headless prints the URL");
     assert!(note.contains("http://127.0.0.1:4242"));
 }
+
+#[test]
+fn the_kill_switch_note_says_suppressed_not_missing() {
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let host = CanvasHost::with_launch_fn(tx, |_| LaunchOutcome::Suppressed);
+    host.note_canvas("http://127.0.0.1:4242", 4242);
+    host.request_user_launch("http://127.0.0.1:4242");
+    let note = host
+        .take_note()
+        .expect("a suppressed launch still prints the URL");
+    assert!(note.contains("http://127.0.0.1:4242"));
+    assert!(
+        note.contains("suppressed"),
+        "the kill switch is not a missing browser: {note}"
+    );
+    assert!(!note.contains("no browser found"), "{note}");
+}

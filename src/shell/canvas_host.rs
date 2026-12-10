@@ -710,9 +710,16 @@ impl CanvasHost {
             launch_target(url, inner.last_design)
         };
         let outcome = (self.launch)(&target);
-        if outcome == LaunchOutcome::ShowUrl {
+        match outcome {
+            LaunchOutcome::Spawned => {}
             // Headless: no opener worked — show the URL instead (M3).
-            self.push_note(format!("Design canvas URL (no browser found): {target}"));
+            LaunchOutcome::ShowUrl => {
+                self.push_note(format!("Design canvas URL (no browser found): {target}"));
+            }
+            // The unattended kill switch tripped — say so, don't blame the host.
+            LaunchOutcome::Suppressed => {
+                self.push_note(format!("Design canvas URL (launch suppressed): {target}"));
+            }
         }
     }
 }

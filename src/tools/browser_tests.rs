@@ -81,7 +81,7 @@ fn only_loopback_http_rides_the_launch_port() {
 #[test]
 fn non_canvas_urls_never_reach_the_opener() {
     let mut spawned = Vec::new();
-    let outcome = launch_with(Platform::MacOs, "https://example.com", |spec| {
+    let outcome = launch_with(Platform::MacOs, "https://example.com", false, |spec| {
         spawned.push(spec.clone());
         true
     });
@@ -92,7 +92,7 @@ fn non_canvas_urls_never_reach_the_opener() {
 #[test]
 fn wsl_falls_back_to_the_windows_opener_when_wslview_is_missing() {
     let mut tried = Vec::new();
-    let outcome = launch_with(Platform::Wsl, URL, |spec| {
+    let outcome = launch_with(Platform::Wsl, URL, false, |spec| {
         tried.push(spec.program.clone());
         spec.program != "wslview"
     });
@@ -102,6 +102,52 @@ fn wsl_falls_back_to_the_windows_opener_when_wslview_is_missing() {
 
 #[test]
 fn headless_is_the_fallback_when_no_opener_spawns() {
-    let outcome = launch_with(Platform::Linux, URL, |_| false);
+    let outcome = launch_with(Platform::Linux, URL, false, |_| false);
     assert_eq!(outcome, LaunchOutcome::ShowUrl, "print the URL, carry on");
+}
+
+#[test]
+fn phimint_no_browser_disables_the_launch_port() {
+    assert!(browser_disabled(|name| match name {
+        "PHIMINT_NO_BROWSER" => Some("1".into()),
+        _ => None,
+    }));
+}
+
+#[test]
+fn browser_none_is_the_classic_kill_switch() {
+    assert!(browser_disabled(|name| match name {
+        "BROWSER" => Some("none".into()),
+        _ => None,
+    }));
+}
+
+#[test]
+fn the_launch_port_stays_open_when_the_flags_say_nothing() {
+    assert!(!browser_disabled(|_| None), "unset ⇒ normal launch");
+    assert!(
+        !browser_disabled(|name| match name {
+            "PHIMINT_NO_BROWSER" => Some("0".into()),
+            _ => None,
+        }),
+        "explicit 0 ⇒ normal launch"
+    );
+    assert!(
+        !browser_disabled(|name| match name {
+            "BROWSER" => Some("firefox".into()),
+            _ => None,
+        }),
+        "a real BROWSER value is not our switch"
+    );
+}
+
+#[test]
+fn a_disabled_launch_port_never_reaches_the_opener() {
+    let mut spawned = Vec::new();
+    let outcome = launch_with(Platform::MacOs, URL, true, |spec| {
+        spawned.push(spec.clone());
+        true
+    });
+    assert_eq!(outcome, LaunchOutcome::Suppressed, "kill switch ⇒ no spawn");
+    assert!(spawned.is_empty(), "the opener must never see the URL");
 }
