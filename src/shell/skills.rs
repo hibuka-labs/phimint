@@ -147,33 +147,24 @@ pub fn builtin_skills_dir() -> PathBuf {
 }
 
 /// Materialize the bundled skills under `root` (normally
-/// [`builtin_skills_dir`]). Each file is written when missing or stale — the
-/// bundled copy is an owned asset and is refreshed to match the binary, so
-/// customize by placing a same-named skill in a higher-priority scan dir
-/// rather than editing files here. Returns the paths written.
+/// [`builtin_skills_dir`]).
+///
+/// The design domain was withdrawn (tool-adjustment-design §2.6, B-4,
+/// 2026-12-05): the `canvas_*` tools no longer register, so the routing
+/// skill that teaches the model to push a screen has nothing to push to.
+/// Materializing it would leave the model following instructions for a
+/// tool that is not in its face — so the bundled design-canvas skill is
+/// NOT written, and any copy an earlier build left on disk is removed.
+///
+/// Returns the paths written (empty while the design domain is withdrawn).
 pub fn materialize_builtin_skills(root: &Path) -> io::Result<Vec<PathBuf>> {
-    // A skill is a directory: the lean SKILL.md the loader reads, plus the
-    // on-demand detail beside it. Both are bundled assets and refresh
-    // together.
+    // The withdrawn design domain: remove the stale copy instead of
+    // refreshing it. A half-removed directory would still scan as a skill.
     let skill_dir = root.join("design-canvas");
-    let mut written = Vec::new();
-    for (name, body) in [
-        ("SKILL.md", DESIGN_CANVAS_SKILL),
-        ("nodes.md", DESIGN_CANVAS_NODES),
-    ] {
-        let path = skill_dir.join(name);
-        if std::fs::read_to_string(&path).is_ok_and(|s| s == body) {
-            continue;
-        }
-        std::fs::create_dir_all(&skill_dir)?;
-        // tmp+rename (same pattern as `save_active_skills`): a crash mid-write
-        // must never leave a half-written skill file behind.
-        let tmp = skill_dir.join(format!("{name}.tmp"));
-        std::fs::write(&tmp, body)?;
-        std::fs::rename(&tmp, &path)?;
-        written.push(path);
+    if skill_dir.exists() {
+        std::fs::remove_dir_all(&skill_dir)?;
     }
-    Ok(written)
+    Ok(Vec::new())
 }
 
 #[cfg(test)]
@@ -242,24 +233,21 @@ mod tests {
     mod materialize {
         use super::*;
 
+        /// The design domain was withdrawn: the routing skill is not written
+        /// any more, because the `canvas_*` tools it teaches are not in the
+        /// tool face. Materializing it would cost the model instructions for
+        /// a tool it cannot call.
         #[test]
-        fn writes_design_canvas_skill_and_its_on_demand_detail() {
+        fn withdrawn_design_canvas_skill_is_not_materialized() {
             let tmp = tempfile::tempdir().unwrap();
             let written = materialize_builtin_skills(tmp.path()).unwrap();
-            assert_eq!(
-                written,
-                vec![
-                    tmp.path().join("design-canvas/SKILL.md"),
-                    tmp.path().join("design-canvas/nodes.md"),
-                ]
+            assert!(
+                written.is_empty(),
+                "the withdrawn design skill must not be written: {written:?}"
             );
-            assert_eq!(
-                std::fs::read_to_string(&written[0]).unwrap(),
-                DESIGN_CANVAS_SKILL
-            );
-            assert_eq!(
-                std::fs::read_to_string(&written[1]).unwrap(),
-                DESIGN_CANVAS_NODES
+            assert!(
+                !tmp.path().join("design-canvas").exists(),
+                "the withdrawn design skill must not leave a directory behind"
             );
         }
 
@@ -273,35 +261,32 @@ mod tests {
             );
         }
 
-        /// The bundled copy is an owned asset: a stale on-disk version is
-        /// refreshed to the binary's content on the next startup.
+        /// A copy an earlier build left on disk is removed on the next
+        /// startup — the model must not keep a routing skill for a tool
+        /// that no longer registers.
         #[test]
-        fn stale_copy_is_refreshed() {
+        fn stale_copy_is_removed() {
             let tmp = tempfile::tempdir().unwrap();
             let dir = tmp.path().join("design-canvas");
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("SKILL.md"), "stale user edit").unwrap();
             std::fs::write(dir.join("nodes.md"), "stale vocabulary").unwrap();
             let written = materialize_builtin_skills(tmp.path()).unwrap();
-            assert_eq!(written.len(), 2);
-            assert_eq!(
-                std::fs::read_to_string(dir.join("SKILL.md")).unwrap(),
-                DESIGN_CANVAS_SKILL
-            );
-            assert_eq!(
-                std::fs::read_to_string(dir.join("nodes.md")).unwrap(),
-                DESIGN_CANVAS_NODES
+            assert!(written.is_empty());
+            assert!(
+                !dir.exists(),
+                "the withdrawn design skill must be cleaned up, not refreshed"
             );
         }
 
-        /// Directory name must match the frontmatter `name` — the loader
-        /// rejects a mismatch, which would silently cost the model the skill.
+        /// The withdrawn skill must not scan as a skill: the loader would
+        /// otherwise put it back in the model's catalog.
         #[test]
-        fn materialized_layout_scans_as_a_skill() {
+        fn withdrawn_skill_does_not_scan_as_a_skill() {
             let tmp = tempfile::tempdir().unwrap();
             materialize_builtin_skills(tmp.path()).unwrap();
             let resolver = SkillResolver::from_dirs(&[tmp.path().to_path_buf()]);
-            assert!(resolver.skill_names().contains(&"design-canvas"));
+            assert!(!resolver.skill_names().contains(&"design-canvas"));
         }
     }
 
@@ -314,9 +299,17 @@ mod tests {
         /// YAML quoting guard: a colon in `description` unquoted would make
         /// `serde_yaml` reject the whole skill and silently cost the model
         /// the routing rules.
+        ///
+        /// The skill is written straight from the bundled constant, NOT via
+        /// `materialize_builtin_skills` — that one no longer materializes
+        /// the withdrawn design domain. These tests still guard the routing
+        /// doctrine in case the domain comes back.
         fn load_bundled() -> SkillResolver {
             let tmp = tempfile::tempdir().unwrap();
-            materialize_builtin_skills(tmp.path()).unwrap();
+            let dir = tmp.path().join("design-canvas");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("SKILL.md"), DESIGN_CANVAS_SKILL).unwrap();
+            std::fs::write(dir.join("nodes.md"), DESIGN_CANVAS_NODES).unwrap();
             SkillResolver::from_dirs(&[tmp.path().to_path_buf()])
         }
 
