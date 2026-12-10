@@ -115,3 +115,118 @@ async fn a_spawn_delivers_the_face_it_promises() {
         );
     }
 }
+
+/// protects: a child's menu mirrors the host's face — the kit may only
+/// promise names the profile declares. A custom `--profile` face that keeps
+/// `spawn_agent` while dropping roster names (`web_fetch`, `view_image`,
+/// `current_model`, …) must still spawn: the whitelist is trimmed to the
+/// face instead of dying in the whitelist validation. fails_when=a spawn
+/// dies with "Tool '…' not registered" for a name the face never declared
+/// (20261210_3244686c's failure, one face narrower). why_new=faces are
+/// configurable now. no_claim=what the child does with the trimmed kit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_child_kit_only_promises_names_on_the_face() {
+    let _guard = crate::shell::context_rotation::global_compactor_test_lock()
+        .lock()
+        .await;
+    let tmp = tempfile::tempdir().unwrap();
+    let provider = Arc::new(CapturingMockProvider {
+        system_prompts: Mutex::new(Vec::new()),
+        tools: Mutex::new(Vec::new()),
+    });
+    let (approval, policy, _approval_rx, _mode) =
+        crate::approval::build_live_approval("auto", None);
+    let model_store = Arc::new(tokio::sync::Mutex::new(
+        crate::model::store::ModelStore::new(
+            crate::model::config::ModelConfig {
+                base_url: Some("https://api.example.com/v1".to_string()),
+                api_key: Some("sk-test".to_string()),
+                protocol: Some("openai".to_string()),
+                main: crate::model::config::TierConfig::Simple("mock-model".to_string()),
+                lite: None,
+                advanced: None,
+                model: None,
+                scene_tiers: None,
+                fallback: None,
+                update: Default::default(),
+                ui: Default::default(),
+                code_exec: Default::default(),
+                agent: Default::default(),
+            },
+            provider.clone() as Arc<dyn LlmProvider>,
+        ),
+    ));
+    // A lean face: `spawn_agent` stays, every roster name outside this set
+    // (view_image / web_fetch / skill / current_model / verify / …) is gone.
+    let lean = Arc::new(
+        crate::agent::faces::FaceProfile::from_value(
+            "lean",
+            &json!({
+                "name": "lean",
+                "tools": {
+                    "resident": ["read_file", "search", "write_file", "edit_file",
+                                 "execute_command", "spawn_agent"],
+                    "deferred": [],
+                    "triggered": []
+                },
+                "triggers": []
+            }),
+        )
+        .unwrap(),
+    );
+    let (agent, _resolver, _telemetry, _bg, _canvas) = crate::agent::build::build_with_code_exec(
+        crate::model::config::CodeExecMode::Tool,
+        None,
+        provider.clone() as Arc<dyn LlmProvider>,
+        approval,
+        policy,
+        1_000,
+        tmp.path().to_path_buf(),
+        1024,
+        "low",
+        "mock-model".to_string(),
+        vec![tmp.path().join("skills")],
+        Some(TokenBudgetOptions {
+            budget: 210_000,
+            retention_days: 30,
+            base_dir: tmp.path().to_path_buf(),
+            session_id: "child-spawn-lean".to_string(),
+        }),
+        Some(model_store),
+        None,
+        None,
+        Default::default(),
+        lean,
+        None,
+    )
+    .await
+    .unwrap();
+
+    let spawn = {
+        let registry = agent.runtime().tools_mut();
+        let guard = registry.read().await;
+        guard
+            .get("spawn_agent")
+            .expect("a face that names spawn_agent gets the family")
+    };
+    let out = spawn
+        .call(
+            &json!({"task_name": "probe-lean", "task": "Reply with exactly: done."}),
+            &phi_agent::ToolContext::for_test(),
+        )
+        .await
+        .expect("the spawn call itself must not error");
+    let text = out
+        .iter()
+        .map(|c| format!("{c:?}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        text.contains("Agent spawned successfully"),
+        "a lean face must still spawn — the kit mirrors the face: {text}"
+    );
+    assert!(
+        !text.contains("not registered"),
+        "the kit promised a name the lean face never declared: {text}"
+    );
+}

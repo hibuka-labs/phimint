@@ -935,6 +935,15 @@ pub async fn build_with_code_exec(
         tool_output_cap,
         tool_output_cap / 2,
     );
+    // A child's menu mirrors the host's face: drop every name the profile
+    // does not declare. The roster stays explicit (a bucket move must not
+    // strip a child), but a custom `--profile` face that keeps `spawn_agent`
+    // while dropping (say) `web_fetch` may not promise it — the spawn
+    // whitelist resolves a promised name nowhere and every spawn dies
+    // (incident 20261210_3244686c, one face narrower).
+    for set in ma_config.child_tool_whitelist.values_mut() {
+        set.retain(|t| profile.has(t));
+    }
     if profile.subagents_off() {
         ma_config.enabled = false;
     }
