@@ -57,3 +57,6 @@ bench/out/coverage/*
 
 # eval run artifacts: manifests carry absolute paths and are rewritten per run
 evals/out/
+
+# superpowers workflow docs (specs, plans, notes) — local working material, never committed
+docs/superpowers/
