@@ -715,6 +715,10 @@ def spawn(binary, world, mock, session_id, approval=None, extra_env=None,
         env = os.environ.copy()
         env["HOME"] = world.home
         env["TERM"] = "xterm-256color"
+        # 无人值守跑批绝不往用户浏览器里弹 tab（画布 launch 走 headless 路径
+        # 只留 URL 提示）——chronic dead-tab 教训，见 tools/browser.rs 开关。
+        # extra_env 仍可显式覆盖（下面 update）。
+        env["PHIMINT_NO_BROWSER"] = "1"
         for k in ("LLM_CONFIG", "NOTION_TOKEN", "PHIMINT_CANVAS_CRASH_AFTER_MS"):
             env.pop(k, None)
         if extra_env:
