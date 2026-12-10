@@ -362,10 +362,10 @@ pub struct Wire {
     skill: Mutex<SkillState>,
     activity: Arc<CanvasActivity>,
     interact_slot: Arc<phi_agent_tui::InteractSlot>,
-    /// The tool-face deny list (`agent.tool_face.deny`): consulted at the
-    /// `ask_user` birth site in the session boot and by the prompt fallbacks
-    /// (see `crate::agent::face_deny`).
-    face_deny: crate::agent::FaceDeny,
+    /// The tool-face profile (`--profile`): consulted at the `ask_user`
+    /// birth site in the session boot and by the prompt fallbacks (see
+    /// `crate::agent::faces`).
+    profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
     kit: Mutex<Option<SessionKit>>,
     reopen_gate: AsyncMutex<()>,
     dirty: Arc<AtomicBool>,
@@ -376,13 +376,13 @@ impl Wire {
     /// instances (the `skill` tool and the `/` path consult the same set);
     /// `activity` is the browser tool-face liveness probe; `interact_slot` is
     /// the act road's interaction slot, armed per session with that session's
-    /// `ask_user` picker queue; `face_deny` is the tool-face deny list.
+    /// `ask_user` picker queue; `profile` is the tool-face profile.
     pub fn new(
         resolver: Arc<SkillResolver>,
         telemetry: Arc<SkillTelemetry>,
         activity: Arc<CanvasActivity>,
         interact_slot: Arc<phi_agent_tui::InteractSlot>,
-        face_deny: crate::agent::FaceDeny,
+        profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
     ) -> Arc<Self> {
         Arc::new(Self {
             resolver,
@@ -390,7 +390,7 @@ impl Wire {
             skill: Mutex::new(SkillState::default()),
             activity,
             interact_slot,
-            face_deny,
+            profile,
             kit: Mutex::new(None),
             reopen_gate: AsyncMutex::new(()),
             dirty: Arc::new(AtomicBool::new(false)),
@@ -402,9 +402,9 @@ impl Wire {
     /// index) for the case the runtime holds none.
     pub fn prompt_source(self: &Arc<Self>) -> PromptSource {
         let resolver = Arc::clone(&self.resolver);
-        let face_deny = self.face_deny.clone();
+        let profile = self.profile.clone();
         PromptSource {
-            fallback: Arc::new(move || agent::compose_system_prompt(&resolver, &face_deny)),
+            fallback: Arc::new(move || agent::compose_system_prompt(&resolver, &profile)),
         }
     }
 
@@ -451,7 +451,7 @@ impl Wire {
             let base = state
                 .bake_base
                 .clone()
-                .unwrap_or_else(|| agent::compose_system_prompt(&wire.resolver, &wire.face_deny));
+                .unwrap_or_else(|| agent::compose_system_prompt(&wire.resolver, &wire.profile));
             let prompt = append_active_skills(&base, &state.active);
             let prompt_len = prompt.len();
             let mut warnings = Vec::new();
@@ -586,7 +586,7 @@ impl Wire {
                 // cannot open the picker itself.
                 let (ask_user_tool, ask_rx) = crate::tools::ask_user::new_ask_user_tool();
                 wire.interact_slot.arm(ask_user_tool.ask_sender());
-                if !wire.face_deny.denies("ask_user") {
+                if wire.profile.has("ask_user") {
                     tools.push(ask_user_tool);
                 }
                 // Row 18 / resume: a session that ever had a canvas comes

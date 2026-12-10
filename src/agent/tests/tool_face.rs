@@ -155,9 +155,12 @@ async fn the_init_tool_face_is_pinned() {
     // The named-only set and the trigger bucket are both off the wire at
     // init: nothing in either rides the face until a hand or an event opens
     // it. The opener that loads them does.
-    for (name, _) in crate::agent::DEFERRED_TOOLS
+    let face = crate::agent::faces::FaceProfile::face_default();
+    for name in face
+        .deferred()
         .iter()
-        .chain(crate::agent::TRIGGERED_TOOLS.iter())
+        .map(|entry| entry.name.as_str())
+        .chain(face.triggered())
     {
         assert!(
             !names.iter().any(|n| n == name),
@@ -185,27 +188,29 @@ async fn the_init_tool_face_is_pinned() {
     );
 }
 
-/// protects: the bucket tables are the decision record they claim to be —
+/// protects: the profile buckets are the decision record they claim to be —
 /// a silent row in or out moves the wire and must move this pin too.
-/// fails_when=the tables drift from the pinned counts. why_new=the trigger
-/// bucket is new (design §1.3).
+/// fails_when=the embedded faces drift from the pinned counts. why_new=the
+/// trigger bucket is new (design §1.3); the faces are JSON now.
 #[test]
-fn the_bucket_tables_are_pinned() {
+fn the_face_buckets_are_pinned() {
+    let face = crate::agent::faces::FaceProfile::face_default();
     assert_eq!(
-        crate::agent::DEFERRED_TOOLS.len(),
+        face.deferred().len(),
         NAMED_ONLY_TOOLS,
         "the named-only roster is a decision record"
     );
     assert_eq!(
-        crate::agent::TRIGGERED_TOOLS.len(),
+        face.triggered().count(),
         TRIGGERED_TOOLS,
         "the trigger bucket is a decision record"
     );
-    // No name may live in both buckets — two stories for one tool.
-    for (name, _) in crate::agent::TRIGGERED_TOOLS {
+    // No name may live in two buckets — two stories for one tool (the
+    // startup validation enforces it; this pins the shipped faces too).
+    for name in face.triggered() {
         assert!(
-            !crate::agent::DEFERRED_TOOLS.iter().any(|(n, _)| n == name),
-            "`{name}` sits in both buckets"
+            !face.deferred().iter().any(|e| e.name == name),
+            "`{name}` sits in two buckets"
         );
     }
 }

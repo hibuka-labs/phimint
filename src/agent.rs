@@ -50,7 +50,6 @@ mod build;
 mod build_support;
 mod code_road;
 pub mod deferred;
-pub mod face_deny;
 pub mod faces;
 pub mod gate;
 mod instructions;
@@ -64,8 +63,6 @@ pub mod wrap_up;
 
 pub use budget::TokenBudgetOptions;
 pub use build::{BuildOutput, build, build_with_code_exec};
-pub use deferred::{DEFERRED_TOOLS, RESIDENT_TOOLS, TRIGGERED_TOOLS};
-pub use face_deny::FaceDeny;
 pub use gate::{VerifyGateConfig, VerifyGateMiddleware};
 pub use prompt::compose_system_prompt;
 

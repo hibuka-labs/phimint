@@ -44,7 +44,7 @@ fn empty_wire() -> Arc<Wire> {
         telemetry,
         activity,
         interact_slot,
-        Default::default(),
+        crate::agent::faces::FaceProfile::face_default(),
     )
 }
 

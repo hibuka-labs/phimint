@@ -1,7 +1,6 @@
 use super::code_road::RootMarkedIds;
 #[cfg(feature = "code-exec")]
 use super::code_road::{CellSessions, CodeRoadEngine, code_artifacts_dir, code_exec_journal};
-use super::face_deny::FaceDeny;
 use super::prompt::{compose_system_prompt_for, token_budget_suffix};
 use super::spill::HubSpillSink;
 use super::subagents::child_multi_agent_config;
@@ -134,19 +133,6 @@ pub async fn build_with_code_exec(
     // into a retryable error. `None` = the engine's shipped default (600 s).
     ttfb_timeout: Option<std::time::Duration>,
 ) -> Result<BuildOutput> {
-    // Transitional bridge: the prompt/identity/wire consumers below still
-    // speak `FaceDeny`; the profile is the single source of truth, so the
-    // deny set is exactly the universe the profile does NOT name. This
-    // line dies with `face_deny.rs` when those consumers switch to the
-    // profile.
-    let face_deny = FaceDeny::new(
-        &crate::agent::faces::KNOWN_TOOLS
-            .iter()
-            .filter(|n| !profile.has(n))
-            .map(|n| n.to_string())
-            .collect::<Vec<_>>(),
-    )
-    .context("tool-face profile must cover the known tool universe")?;
     // Skills catalog (skill-injection design D1): the resolver must exist
     // BEFORE the builder — the catalog joins the system prompt at build time,
     // not after the agent is constructed. Wrapped in Arc so the `skill` tool
@@ -320,12 +306,12 @@ pub async fn build_with_code_exec(
     let code_engine_live = false;
 
     let mut system_prompt =
-        compose_system_prompt_for(&skill_resolver, code_road, &ns_face, &face_deny);
+        compose_system_prompt_for(&skill_resolver, code_road, &ns_face, &profile);
     // The roster: which capabilities are named but not mounted. Same split as
     // Claude Code — the prompt says what exists, `tool_search` says how to
-    // open it. Rendered from the table `defer_tool` walks below, minus the
-    // denied names (one list, every reader — `deferred::roster`).
-    system_prompt.push_str(&super::deferred::roster(&face_deny));
+    // open it. Rendered from the same profile the candidate table below
+    // walks (one declaration, every reader — `deferred::roster`).
+    system_prompt.push_str(&super::deferred::roster(&profile));
 
     // Keep a handle for the guard below — `llm_client` itself is moved into the
     // builder here.
@@ -376,8 +362,8 @@ pub async fn build_with_code_exec(
     let mut tool_output_cap = 16_000usize;
     let builder = if let Some(ref tb_opts) = token_budget_opts {
         // Append context management instructions to system prompt — the
-        // face-aware render (a denied `notes_write` loses its teaching).
-        system_prompt.push_str(&token_budget_suffix(&face_deny));
+        // face-aware render (a face without `notes_write` loses its teaching).
+        system_prompt.push_str(&token_budget_suffix(&profile));
 
         let builder = base_agent_builder_no_compression(
             llm_client,
@@ -490,10 +476,10 @@ pub async fn build_with_code_exec(
         // agent-works' LazySkillPrompter must not append a second "## Available Skills".
         .disable_skill_prompt_injection();
     // The memory block (tools + guidance) is one face: the template teaches
-    // the family as a unit, so any denied `memory_*` turns the whole block
-    // off (`FaceDeny::memory_off`) instead of leaving a prompt that names
-    // tools the face took away.
-    let builder = if face_deny.memory_off() {
+    // the family as a unit, so a face without the whole `memory_*` family
+    // gets no block (`FaceProfile::memory_off`) instead of a prompt that
+    // names tools the face took away.
+    let builder = if profile.memory_off() {
         builder
     } else {
         builder
@@ -570,12 +556,10 @@ pub async fn build_with_code_exec(
     // The skill machinery mounts together: the `skill` tool (skill-injection
     // D2, model-initiated body loader) plus the per-turn catalog refresh
     // (M3a — in-place swap of the catalog section before each LLM call). A
-    // denied `skill` gets neither: the tool would be purged below anyway,
-    // but the middleware is not a tool and would keep recomposing a catalog
-    // the face dropped.
-    let builder = if face_deny.denies("skill") {
-        builder
-    } else {
+    // face without `skill` gets neither: the tool would be trimmed below
+    // anyway, but the middleware is not a tool and would keep recomposing a
+    // catalog the face dropped.
+    let builder = if profile.has("skill") {
         builder
             .register_tool(SkillTool::new(
                 Arc::clone(&skill_resolver),
@@ -584,6 +568,8 @@ pub async fn build_with_code_exec(
             .middleware(crate::shell::skills::SkillCatalogRefreshMiddleware::new(
                 Arc::clone(&skill_resolver),
             ))
+    } else {
+        builder
     };
     let mut builder = builder
         // File-op faces (file_face): a dead code road drops `code_cell` from
@@ -837,29 +823,27 @@ pub async fn build_with_code_exec(
         ));
         builder = builder.middleware(crate::model::identity::ModelIdentityStamp::new(
             store,
-            face_deny.clone(),
+            profile.clone(),
         ));
     }
 
     // Tool face (tool-adjustment-design §1.3): the init face is fixed — mount
     // what this shape of work reaches for, name the rest, and let events mount
-    // the six trigger-bucket tools. The candidates are rendered here because
+    // the trigger-bucket tools. The candidates are rendered here because
     // this is the only place that holds the tool instances. Growing the
     // mounted set takes an explicit decision: the pinned count lives in
-    // `src/agent/tests/tool_face.rs`.
+    // `src/agent/tests/tool_face.rs`. Everything the profile puts outside
+    // `resident` gets its Deferred mark and joins the opener's catalog.
     let mut candidates = Vec::new();
-    for (name, _) in super::deferred::DEFERRED_TOOLS
+    for name in profile
+        .deferred()
         .iter()
-        .chain(super::deferred::TRIGGERED_TOOLS.iter())
+        .map(|entry| entry.name.as_str())
+        .chain(profile.triggered())
     {
-        // Denied: no mark and no candidate — the opener must not offer what
-        // the face took away (and the purge below removes any registration).
-        if face_deny.denies(name) {
-            continue;
-        }
         match builder.defer_tool(name) {
             Some(definition) => candidates.push((
-                (*name).to_string(),
+                name.to_string(),
                 phi_agent::ToolExposure::Deferred,
                 definition,
             )),
@@ -895,16 +879,16 @@ pub async fn build_with_code_exec(
     // fully open since T11 — see the function docs). The child roster is the
     // explicit `CHILD_ROSTER` table (tool-adjustment-design §3.6) — no longer
     // derived from live registration, so a bucket move can never silently
-    // strip a child face. A denied `spawn_agent` disables the whole feature
-    // (`enabled: false` = no multi-agent tools AND no multi-agent prompt
-    // section — the purge below is then belt-and-braces).
+    // strip a child face. A face without `spawn_agent` disables the whole
+    // feature (`enabled: false` = no multi-agent tools AND no multi-agent
+    // prompt section — the trim below is then belt-and-braces).
     let mut ma_config = child_multi_agent_config(
         has_policy,
         &browser_tool_names,
         tool_output_cap,
         tool_output_cap / 2,
     );
-    if face_deny.subagents_off() {
+    if profile.subagents_off() {
         ma_config.enabled = false;
     }
     builder = builder.with_multi_agent(ma_config);
@@ -922,12 +906,14 @@ pub async fn build_with_code_exec(
         },
     )?;
 
-    // Tool-face deny (batch-run seam, `face_deny`): one purge after the
-    // build's late registrations — `update_plan`, `view_image`, the `memory_*`
-    // and multi-agent families all land inside `PhiAgent::build`. The two
-    // later birth sites consult the set where their tools are born (`ask_user`
-    // at the session boot in `shell::wire`, `tool_register` in `main`).
-    face_deny.purge(&agent.runtime().tools_mut()).await;
+    // Tool-face enforcement ("profile 含则注册"): trim the registry to the
+    // profile after the build's late registrations — `update_plan`,
+    // `view_image`, the `memory_*` and multi-agent families all land inside
+    // `PhiAgent::build`, and phi-agent's base builder registers the first
+    // two unconditionally (no opt-out). The two later birth sites consult
+    // the profile where their tools are born (`ask_user` at the session
+    // boot in `shell::wire`, `tool_register` in `main`).
+    profile.trim_to_face(&agent.runtime().tools_mut()).await;
 
     // Late-registered tools (the multi-agent tools register inside
     // `PhiAgent::build`; `tool_register` and the canvas trio mount even later) were

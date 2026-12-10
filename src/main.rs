@@ -275,16 +275,12 @@ async fn run() -> Result<()> {
         cli.autonomous,
         model_config.agent.wrap_up_nudge,
     );
-    // The tool-face deny list (`agent.tool_face.deny`, batch-run seam — the
-    // SWE-testing harness is its first customer): validated at load so a
-    // typo fails startup instead of silently keeping a tool on the wire.
-    // Resolved before the config moves into the store, like `wrap_up`.
-    let face_deny = crate::agent::FaceDeny::new(&model_config.agent.tool_face.deny)
-        .context("invalid `agent.tool_face.deny`")?;
-    // The tool-face profile (tool-face-profiles-design): the trigger
-    // mechanism reads its rows from here. Transitional (the prompt still
-    // reads `face_deny` until the migration's final step replaces both with
-    // `--profile`): the shipped face is the only profile this step loads.
+    // The tool-face profile (tool-face-profiles-design): which tools ride the
+    // wire, which are named-only, which mount on events. A leftover
+    // `agent.tool_face` key from the deny era fails startup (its silent
+    // ignore would be a silently grown face); this step loads the shipped
+    // face — the `--profile` selector lands with the migration's final step.
+    model_config.agent.reject_removed_keys()?;
     let profile = crate::agent::faces::FaceProfile::face_default();
     // The LLM first-byte watchdog (`agent.llm_ttfb_timeout_secs`): how long
     // one request may wait for the provider's first byte before it is cut
@@ -567,9 +563,9 @@ async fn run() -> Result<()> {
     // multi-agent's business_tools is a build-time snapshot, so a child
     // agent's tool face never sees it (a child must not grow tools for
     // itself). The registration hook holds a Weak to avoid a cycle.
-    // Denied by the tool face? it is born here, so this birth site consults
-    // the set (the build-time purge already ran — see `face_deny`).
-    if !face_deny.denies("tool_register") {
+    // On the tool face? it is born here, so this birth site consults the
+    // profile (the build-time trim already ran).
+    if profile.has("tool_register") {
         let registry = agent.runtime().tools_mut();
         let tool_register = tools::tool_register::ToolRegister::new(
             Arc::clone(&external),
@@ -611,7 +607,7 @@ async fn run() -> Result<()> {
         skill_telemetry,
         canvas_activity,
         interact_slot,
-        face_deny,
+        profile,
     );
 
     // T2 seam cut: two-stage wire-up — `ShellSpec` (data) + `ShellHandles`

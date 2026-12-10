@@ -387,10 +387,12 @@ async fn every_wire_tool_name_matches_llm_pattern() {
     // wire, named in the roster so `tool_search` can open it, or in the
     // trigger bucket where an event mounts it (tool-adjustment-design §1.3).
     // None is a gap; a name in none of them is.
-    let roster: std::collections::HashSet<&str> = crate::agent::DEFERRED_TOOLS
+    let face = crate::agent::faces::FaceProfile::face_default();
+    let roster: std::collections::HashSet<&str> = face
+        .deferred()
         .iter()
-        .chain(crate::agent::TRIGGERED_TOOLS.iter())
-        .map(|(n, _)| *n)
+        .map(|entry| entry.name.as_str())
+        .chain(face.triggered())
         .collect();
     for tool in declared {
         assert!(
@@ -421,7 +423,8 @@ fn compose_appends_catalog_when_skills_exist() {
     let skill_dir = fixture_skill_dir(tmp.path());
     let resolver = crate::shell::skills::SkillResolver::from_dirs(&[skill_dir]);
 
-    let prompt = compose_system_prompt(&resolver, &Default::default());
+    let prompt =
+        compose_system_prompt(&resolver, &crate::agent::faces::FaceProfile::face_default());
     let base = base_prompt();
     assert!(
         prompt.starts_with(base.as_str()),
@@ -450,7 +453,7 @@ fn compose_byte_identical_without_skills() {
     let resolver =
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
     assert_eq!(
-        compose_system_prompt(&resolver, &Default::default()),
+        compose_system_prompt(&resolver, &crate::agent::faces::FaceProfile::face_default()),
         base_prompt()
     );
 }
@@ -491,7 +494,12 @@ fn tool_road_prompt_is_the_base_prompt_under_the_child_kit_rewrite() {
             "the default kit carries the read set (`repo_map`, `search`, `read_file`, `list_files`, `code_cell`) — have it orient with `repo_map`/`search` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `write_file`/`edit_file` and the approval gate. Pass the file-work dispatch rule down too: several files to read → one `read_file` with `paths: [...]`, a chain of file operations → one cell.",
         );
     assert_eq!(
-        compose_system_prompt_for(&resolver, CodeExecMode::Tool, "", &Default::default()),
+        compose_system_prompt_for(
+            &resolver,
+            CodeExecMode::Tool,
+            "",
+            &crate::agent::faces::FaceProfile::face_default()
+        ),
         expected
     );
 }
@@ -507,7 +515,12 @@ fn act_road_swaps_the_code_cell_line_for_the_code_protocol() {
     let tmp = tempfile::tempdir().unwrap();
     let resolver =
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
-    let prompt = compose_system_prompt_for(&resolver, CodeExecMode::Act, "", &Default::default());
+    let prompt = compose_system_prompt_for(
+        &resolver,
+        CodeExecMode::Act,
+        "",
+        &crate::agent::faces::FaceProfile::face_default(),
+    );
     assert!(
         !prompt.contains(CODE_CELL_BULLET),
         "code is an action on this road, not a tool"
@@ -537,7 +550,12 @@ fn act_road_names_the_file_triad_and_teaches_dispatch() {
     let tmp = tempfile::tempdir().unwrap();
     let resolver =
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
-    let prompt = compose_system_prompt_for(&resolver, CodeExecMode::Act, "", &Default::default());
+    let prompt = compose_system_prompt_for(
+        &resolver,
+        CodeExecMode::Act,
+        "",
+        &crate::agent::faces::FaceProfile::face_default(),
+    );
     for here in [
         "- `read_file` / `write_file` / `edit_file` / `list_files`",
         "`read_file` on the files the task needs",
@@ -575,7 +593,12 @@ fn tool_road_names_the_triad_and_teaches_code_cell_dispatch() {
     let tmp = tempfile::tempdir().unwrap();
     let resolver =
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
-    let prompt = compose_system_prompt_for(&resolver, CodeExecMode::Tool, "", &Default::default());
+    let prompt = compose_system_prompt_for(
+        &resolver,
+        CodeExecMode::Tool,
+        "",
+        &crate::agent::faces::FaceProfile::face_default(),
+    );
     for here in [
         // The triad, uncut …
         "- `read_file` / `write_file` / `edit_file` / `list_files`",
@@ -615,7 +638,12 @@ fn act_road_seed_carries_the_engine_face_and_only_that() {
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
     let face = "sh.run — run a shell command; returns Output(stdout, stderr, code)\n\
                 ask.user — ask the user to pick between options ({id, label, note?})";
-    let prompt = compose_system_prompt_for(&resolver, CodeExecMode::Act, face, &Default::default());
+    let prompt = compose_system_prompt_for(
+        &resolver,
+        CodeExecMode::Act,
+        face,
+        &crate::agent::faces::FaceProfile::face_default(),
+    );
     assert!(
         prompt.contains("### Namespace packs (installed in the interpreter)"),
         "the seed gets its own region"
@@ -631,7 +659,12 @@ fn act_road_seed_carries_the_engine_face_and_only_that() {
     );
     // No engine face → no seed region at all (today's act prompt, byte
     // for byte).
-    let bare = compose_system_prompt_for(&resolver, CodeExecMode::Act, "", &Default::default());
+    let bare = compose_system_prompt_for(
+        &resolver,
+        CodeExecMode::Act,
+        "",
+        &crate::agent::faces::FaceProfile::face_default(),
+    );
     assert!(!bare.contains("### Namespace packs"), "{bare}");
 }
 
@@ -642,7 +675,12 @@ fn off_road_drops_the_code_cell_line_without_a_protocol_section() {
     let tmp = tempfile::tempdir().unwrap();
     let resolver =
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
-    let prompt = compose_system_prompt_for(&resolver, CodeExecMode::Off, "", &Default::default());
+    let prompt = compose_system_prompt_for(
+        &resolver,
+        CodeExecMode::Off,
+        "",
+        &crate::agent::faces::FaceProfile::face_default(),
+    );
     assert!(!prompt.contains(CODE_CELL_BULLET), "no road, no teaching");
     assert!(
         !prompt.contains("## Code protocol"),
@@ -664,7 +702,12 @@ fn without_the_engine_no_road_teaches_code_cell() {
         let tmp = tempfile::tempdir().unwrap();
         let resolver =
             crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
-        let prompt = compose_system_prompt_for(&resolver, mode, "", &Default::default());
+        let prompt = compose_system_prompt_for(
+            &resolver,
+            mode,
+            "",
+            &crate::agent::faces::FaceProfile::face_default(),
+        );
         assert!(!prompt.contains(CODE_CELL_BULLET), "{mode:?}");
         assert!(!prompt.contains("## Code protocol"), "{mode:?}");
     }
@@ -702,7 +745,8 @@ fn the_composed_prompt_teaches_the_purpose_rule() {
     let tmp = tempfile::tempdir().unwrap();
     let resolver =
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
-    let prompt = compose_system_prompt(&resolver, &Default::default());
+    let prompt =
+        compose_system_prompt(&resolver, &crate::agent::faces::FaceProfile::face_default());
     assert!(
         prompt.contains("`purpose`"),
         "the purpose rule must reach the model"
@@ -807,13 +851,13 @@ fn the_safety_floor_rides_the_system_prompt() {
     );
 }
 
-/// Value: protects=the deny rewrite's anchors — the three lines are live
-/// text the rewrite must find; a drift turns `deny_replacements` into a
-/// silent no-op and a denied tool keeps its teaching. fails_when=an anchor
-/// copy stops matching `SYSTEM_PROMPT`. why_new=the deny rewrite is new.
+/// Value: protects=the face rewrite's anchors — the three lines are live
+/// text the rewrite must find; a drift turns `face_replacements` into a
+/// silent no-op and a missing tool keeps its teaching. fails_when=an anchor
+/// copy stops matching `SYSTEM_PROMPT`. why_new=the face rewrite is new.
 /// seam=anchor copies vs the live prompt; no_claim=that the wording is right.
 #[test]
-fn deny_anchors_stay_in_the_system_prompt() {
+fn face_replacement_anchors_stay_in_the_system_prompt() {
     for (anchor, what) in [
         (PURPOSE_LINE, "the purpose line"),
         (SUBAGENT_REPORTS_LINE, "the reports line"),
@@ -821,73 +865,78 @@ fn deny_anchors_stay_in_the_system_prompt() {
     ] {
         assert!(
             SYSTEM_PROMPT.contains(anchor),
-            "{what} anchor drifted out of SYSTEM_PROMPT — the deny rewrite would no-op"
+            "{what} anchor drifted out of SYSTEM_PROMPT — the face rewrite would no-op"
         );
     }
     assert!(
         TOKEN_BUDGET_PROMPT_SUFFIX.contains(NOTES_WRITE_TEACHING),
-        "the notes-write anchor drifted out of TOKEN_BUDGET_PROMPT_SUFFIX — the deny rewrite would no-op"
+        "the notes-write anchor drifted out of TOKEN_BUDGET_PROMPT_SUFFIX — the face rewrite would no-op"
     );
 }
 
-/// Value: protects=the notes-write teaching on a denied face — the token-
-/// budget suffix must not send the model at a `notes_write` the face took
-/// away, while the read side and the handoff teaching stay. fails_when=a
-/// denied name survives the rendered suffix or the empty deny stops being
-/// byte-identical. why_new=the deny seam is new.
+/// Value: protects=the notes-write teaching on a partial face — the token-
+/// budget suffix must not send the model at a `notes_write` the face lacks,
+/// while the read side and the handoff teaching stay. fails_when=a missing
+/// name keeps its teaching or the shipped face stops being byte-identical.
+/// why_new=the face seam is new.
 #[test]
-fn a_denied_notes_write_loses_its_teaching() {
-    let deny = crate::agent::FaceDeny::new(&["notes_write".to_string()]).unwrap();
-    let suffix = token_budget_suffix(&deny);
+fn a_face_without_notes_write_loses_its_teaching() {
+    let suffix = token_budget_suffix(&crate::agent::faces::FaceProfile::face_lite());
     assert!(!suffix.contains("notes_write"), "{suffix}");
     assert!(
         suffix.contains("`notes_read`"),
         "the read side stays: {suffix}"
     );
     assert_eq!(
-        token_budget_suffix(&Default::default()),
+        token_budget_suffix(&crate::agent::faces::FaceProfile::face_default()),
         TOKEN_BUDGET_PROMPT_SUFFIX,
-        "an empty deny renders the shipped suffix byte-identical"
+        "the shipped face renders the shipped suffix byte-identical"
     );
 }
 
 /// Value: protects=byte-identity of the default renders — the rewrite must
-/// reproduce the shipped lines exactly when nothing is denied (the default
-/// prompt's bytes are pinned by chars in `tool_face.rs`). fails_when=the
+/// reproduce the shipped lines exactly when the face carries everything
+/// (the prompt's bytes are pinned by chars in `tool_face.rs`). fails_when=the
 /// renderer and the anchor copy disagree. why_new=the renders are new.
 #[test]
 fn the_default_renders_match_their_anchor_copies() {
     assert_eq!(purpose_line(PURPOSE_TOOLS), PURPOSE_LINE);
     assert_eq!(
-        render_reports_line(&Default::default()),
+        render_reports_line(&crate::agent::faces::FaceProfile::face_default()),
         Some(SUBAGENT_REPORTS_LINE.to_string())
     );
 }
 
-/// Value: protects=the deny face's prompt honesty at the composition seam —
-/// denied teaching is gone and the survivor is rewritten, not dropped.
-/// fails_when=a denied name survives the composed prompt. why_new=the deny
-/// seam is new. seam=compose_system_prompt; no_claim=that the model obeys
-/// what remains.
+/// Value: protects=the partial face's prompt honesty at the composition
+/// seam — teaching for absent tools is gone and the survivor is rewritten,
+/// not dropped. fails_when=a missing name survives the composed prompt.
+/// why_new=the face seam is new. seam=compose_system_prompt; no_claim=that
+/// the model obeys what remains.
 #[test]
-fn a_denied_face_composes_an_honest_prompt() {
+fn a_partial_face_composes_an_honest_prompt() {
     let tmp = tempfile::tempdir().unwrap();
     let resolver =
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
-    let deny = crate::agent::FaceDeny::new(&[
-        "spawn_agent".to_string(),
-        "tool_register".to_string(),
-        "task_cancel".to_string(),
-    ])
+    // execute_command stays (its purpose is taught alone), the sub-agent
+    // family goes (brief + reports half), background tasks stay.
+    let face = crate::agent::faces::FaceProfile::from_value(
+        "t",
+        &serde_json::json!({
+            "name": "t",
+            "tools": {"resident": ["execute_command", "read_file"], "deferred": [],
+                      "triggered": ["verify", "task_output"]},
+            "triggers": [{"tool": "read_file", "mount": ["verify", "task_output"]}]
+        }),
+    )
     .unwrap();
-    let prompt = compose_system_prompt(&resolver, &deny);
+    let prompt = compose_system_prompt(&resolver, &face);
     for gone in [
         "spawn_agent",
         "tool_register",
         "task_cancel",
         "In a sub-agent task brief",
     ] {
-        assert!(!prompt.contains(gone), "denied teaching leaked: {gone}");
+        assert!(!prompt.contains(gone), "absent teaching leaked: {gone}");
     }
     assert!(
         prompt.contains("One call must carry"),

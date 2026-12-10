@@ -31,7 +31,7 @@ fn test_wire(resolver: SkillResolver) -> Arc<Wire> {
         telemetry,
         activity,
         interact_slot,
-        Default::default(),
+        crate::agent::faces::FaceProfile::face_default(),
     )
 }
 
@@ -103,7 +103,10 @@ fn session_scope_turn_keeps_raw_command_and_activates_skill() {
     );
 
     // Activation side effects: the section rides on the pristine base.
-    let base = agent::compose_system_prompt(&wire.resolver, &Default::default());
+    let base = agent::compose_system_prompt(
+        &wire.resolver,
+        &crate::agent::faces::FaceProfile::face_default(),
+    );
     assert!(
         prompt.starts_with(&base),
         "base prompt must be preserved verbatim"

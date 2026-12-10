@@ -42,7 +42,7 @@ Facts the user gives you are premises, not hypotheses: numbers, names and "it is
 
 /// The calls that must declare `purpose` (the C-domain §3.1 policy table —
 /// `tools::display_class::purpose_policy` — injects the requirement at the
-/// schema throat; this line teaches it). The deny list subtracts from the
+/// schema throat; this line teaches it). The face subtracts from the
 /// teaching the same way the policy table subtracts from the wire.
 pub(super) const PURPOSE_TOOLS: &[&str] = &[
     "execute_command",
@@ -52,9 +52,9 @@ pub(super) const PURPOSE_TOOLS: &[&str] = &[
 ];
 
 /// The purpose line as it ships in [`SYSTEM_PROMPT`] — an anchor copy for
-/// [`deny_replacements`]. `deny_anchors_stay_in_the_system_prompt` pins the
-/// copy to the live line, so a drift fails a test instead of silently
-/// degrading the rewrite into a no-op.
+/// [`face_replacements`]. `face_replacement_anchors_stay_in_the_system_prompt`
+/// pins the copy to the live line, so a drift fails a test instead of
+/// silently degrading the rewrite into a no-op.
 pub(super) const PURPOSE_LINE: &str = " - Four calls must carry a `purpose` argument — `execute_command`, `spawn_agent`, `tool_register`, `task_cancel`: one short phrase of 3-10 words saying why this call happens. Any other tool takes `purpose` only when the reason is not obvious from the change itself; skipping it never blocks the call. Reads and queries need none.";
 
 /// The sub-agent / background-output reports line — anchor copy, see
@@ -88,12 +88,12 @@ pub(super) fn purpose_line(names: &[&str]) -> String {
 /// delegation waiting (keyed on `spawn_agent`, the family's entry), background
 /// outputs teach task waiting (keyed on `task_output`). One line covers both
 /// worlds, each half stands alone, neither standing drops the line. The
-/// polling name of a half is taught unfiltered — a config that keeps
-/// `spawn_agent` but denies `list_agents` is a partial face by its own
+/// polling name of a half is taught unfiltered — a face that keeps
+/// `spawn_agent` but drops `list_agents` is a partial face by its own
 /// choice, and the message still reads right without the poll.
-pub(super) fn render_reports_line(deny: &super::face_deny::FaceDeny) -> Option<String> {
-    let subagents = !deny.subagents_off();
-    let bg = !deny.denies("task_output");
+pub(super) fn render_reports_line(face: &super::faces::FaceProfile) -> Option<String> {
+    let subagents = !face.subagents_off();
+    let bg = face.has("task_output");
     match (subagents, bg) {
         (true, true) => Some(SUBAGENT_REPORTS_LINE.to_string()),
         (true, false) => Some(
@@ -112,31 +112,28 @@ pub(super) fn render_reports_line(deny: &super::face_deny::FaceDeny) -> Option<S
     }
 }
 
-/// The deny list's prompt surgery: rewrite or drop the lines that teach
-/// denied tools, so the prompt never sends the model at a tool that is not
-/// there. Anchored on the three copies above (the guard test keeps them
-/// honest). An empty deny touches nothing — the shipped face is byte-
-/// identical.
-fn deny_replacements(text: String, deny: &super::face_deny::FaceDeny) -> String {
-    if deny.is_empty() {
-        return text;
-    }
+/// The face's prompt surgery: rewrite or drop the lines that teach tools
+/// this face does not carry, so the prompt never sends the model at a tool
+/// that is not there. Anchored on the three copies above (the guard test
+/// keeps them honest). The shipped face touches nothing — it renders
+/// byte-identical (`face_default_roster_is_byte_identical` counts the bytes).
+fn face_replacements(text: String, face: &super::faces::FaceProfile) -> String {
     let mut text = text;
     let kept: Vec<&str> = PURPOSE_TOOLS
         .iter()
         .copied()
-        .filter(|n| !deny.denies(n))
+        .filter(|n| face.has(n))
         .collect();
     text = if kept.is_empty() {
         drop_line(text, PURPOSE_LINE)
     } else {
         text.replace(PURPOSE_LINE, &purpose_line(&kept))
     };
-    text = match render_reports_line(deny) {
+    text = match render_reports_line(face) {
         Some(line) => text.replace(SUBAGENT_REPORTS_LINE, &line),
         None => drop_line(text, SUBAGENT_REPORTS_LINE),
     };
-    if deny.subagents_off() {
+    if face.subagents_off() {
         text = drop_line(text, SUBAGENT_BRIEF_LINE);
     }
     text
@@ -243,13 +240,10 @@ Never mention these tools to the user. They are internal mechanisms for context 
 /// prompt before each LLM call.
 ///
 /// This entry composes the tool road ( [`CodeExecMode::Tool`] ); a configured
-/// road goes through `compose_system_prompt_for`. `deny` is the tool-face
-/// deny list (see [`deny_replacements`]); the empty face is byte-identical.
-pub fn compose_system_prompt(
-    resolver: &SkillResolver,
-    deny: &super::face_deny::FaceDeny,
-) -> String {
-    compose_system_prompt_for(resolver, CodeExecMode::Tool, "", deny)
+/// road goes through `compose_system_prompt_for`. `face` is the tool-face
+/// profile (see [`face_replacements`]); the shipped face is byte-identical.
+pub fn compose_system_prompt(resolver: &SkillResolver, face: &super::faces::FaceProfile) -> String {
+    compose_system_prompt_for(resolver, CodeExecMode::Tool, "", face)
 }
 
 /// The memory prompt template, with the index snapshot **out** of it.
@@ -294,16 +288,16 @@ Not injected into this prompt. The `memory_*` tools are named in the roster, not
 Load `memory_list` first (open it with `tool_search` if it is not on your list yet), scan what it returns by `description`, and open only the relevant ones with `read_file {memory_root}/<name>.md` — the index row names the file. Recall is selective by design — do not read everything."#;
 
 /// The token-budget suffix's notes-write teaching — anchor copy for
-/// [`token_budget_suffix`]'s deny rewrite (guard-pinned like
+/// [`token_budget_suffix`]'s face rewrite (guard-pinned like
 /// [`PURPOSE_LINE`]).
 pub(super) const NOTES_WRITE_TEACHING: &str = "Use `notes_write` and\n  `notes_append_to_file` to save important state, decisions, progress, and findings. Use `notes_read`\n  to retrieve them later.";
 
 /// The token-budget suffix for this face: the notes-write teaching goes when
 /// `notes_write` does (the read side and the handoff teaching stay — the
-/// rotation family mounts them). An empty deny renders the shipped suffix
+/// rotation family mounts them). The shipped face renders the shipped suffix
 /// byte-identical.
-pub fn token_budget_suffix(deny: &super::face_deny::FaceDeny) -> String {
-    if deny.denies("notes_write") {
+pub fn token_budget_suffix(face: &super::faces::FaceProfile) -> String {
+    if !face.has("notes_write") {
         TOKEN_BUDGET_PROMPT_SUFFIX.replace(
             NOTES_WRITE_TEACHING,
             "Use `notes_read`\n  to retrieve what an earlier window saved.",
@@ -322,17 +316,17 @@ pub fn token_budget_suffix(deny: &super::face_deny::FaceDeny) -> String {
 /// engine builder's `prompt_face()` — the `api_doc` of exactly the packs the
 /// act assembly installs. Ignored on the other roads.
 ///
-/// `deny` filters the tool-face teaching (see [`deny_replacements`]) and the
-/// skills catalog: a denied `skill` gets no catalog, whatever the resolver
-/// scanned.
+/// `face` filters the tool-face teaching (see [`face_replacements`]) and the
+/// skills catalog: a face without `skill` gets no catalog, whatever the
+/// resolver scanned.
 pub fn compose_system_prompt_for(
     resolver: &SkillResolver,
     code_road: CodeExecMode,
     ns_face: &str,
-    deny: &super::face_deny::FaceDeny,
+    face: &super::faces::FaceProfile,
 ) -> String {
-    let base = deny_replacements(code_road_prompt(code_road, ns_face), deny);
-    if deny.denies("skill") {
+    let base = face_replacements(code_road_prompt(code_road, ns_face), face);
+    if !face.has("skill") {
         return base;
     }
     match render_catalog(resolver) {

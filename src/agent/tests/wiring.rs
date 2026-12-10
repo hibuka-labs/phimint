@@ -166,7 +166,8 @@ fn compose_system_prompt_has_exactly_one_skills_heading() {
     )
     .unwrap();
     let resolver = SkillResolver::from_dirs(&[tmp.path().join("skills")]);
-    let prompt = compose_system_prompt(&resolver, &Default::default());
+    let prompt =
+        compose_system_prompt(&resolver, &crate::agent::faces::FaceProfile::face_default());
     assert_eq!(
         prompt.matches("## Skills").count(),
         1,

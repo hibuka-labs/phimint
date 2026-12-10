@@ -201,9 +201,9 @@ pub struct ModelConfig {
 }
 
 /// `agent` — product knobs for the agent runtime. Today it carries the
-/// wrap-up nudge window, the tool-face deny list and the LLM first-byte
-/// watchdog; a one-shot task (benchmark / CI / scripted) spells the wrap-up
-/// off switch as `"off"` or `0`.
+/// wrap-up nudge window and the LLM first-byte watchdog; a one-shot task
+/// (benchmark / CI / scripted) spells the wrap-up off switch as `"off"` or
+/// `0`.
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct AgentConfig {
     /// The wrap-up nudge window — a bare turn count or `off`. Absent → the
@@ -211,10 +211,14 @@ pub struct AgentConfig {
     #[serde(default)]
     pub wrap_up_nudge: Option<WrapUpWindow>,
 
-    /// The tool-face deny list (batch-run seam — the SWE-testing harness is
-    /// its first customer). See [`crate::agent::face_deny`].
+    /// Removed 2026-12-10: `agent.tool_face.deny` is gone with the deny
+    /// seam — the tool face is a profile now (`--profile face-lite` /
+    /// `--profile <file>`). The field exists only to capture leftovers so
+    /// [`Self::reject_removed_keys`] can fail startup: silently ignoring a
+    /// leftover deny list would silently grow the face (the 2026-12-09
+    /// incident class).
     #[serde(default)]
-    pub tool_face: ToolFaceConfig,
+    pub tool_face: Option<serde_json::Value>,
 
     /// The LLM first-byte watchdog, in seconds: how long one request may
     /// wait for the provider's first byte before it is cut into a retryable
@@ -225,16 +229,20 @@ pub struct AgentConfig {
     pub llm_ttfb_timeout_secs: Option<u64>,
 }
 
-/// `agent.tool_face` — subtractive tool-face control for unattended runs.
-/// `deny` names tools that are never mounted, never named in the roster and
-/// never openable; every name is validated at config load against the known
-/// face (`agent::deferred::known_tool_names`) so a typo fails startup
-/// instead of silently keeping a tool on the wire. Empty (or absent) is the
-/// shipped face.
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct ToolFaceConfig {
-    #[serde(default)]
-    pub deny: Vec<String>,
+impl AgentConfig {
+    /// Startup check: configuration the product removed must fail loudly
+    /// instead of being silently ignored (a silent ignore is a silently
+    /// wrong tool face).
+    pub fn reject_removed_keys(&self) -> anyhow::Result<()> {
+        if self.tool_face.is_some() {
+            anyhow::bail!(
+                "`agent.tool_face` is no longer supported (removed 2026-12-10) — the tool \
+                 face is a profile now: start with `--profile face-lite` (or \
+                 `--profile <file.json>`) instead of `agent.tool_face.deny`"
+            );
+        }
+        Ok(())
+    }
 }
 
 /// `code_exec` — the runtime switch for the code road (M3 T10d, disable
