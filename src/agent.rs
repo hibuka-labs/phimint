@@ -51,6 +51,7 @@ mod build_support;
 mod code_road;
 pub mod deferred;
 pub mod face_deny;
+pub mod faces;
 pub mod gate;
 mod instructions;
 mod language;
