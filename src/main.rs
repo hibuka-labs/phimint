@@ -234,7 +234,17 @@ async fn run() -> Result<()> {
         base_url: main_url.clone(),
         options: {
             let mut opts = std::collections::HashMap::new();
-            opts.insert("max_tokens".to_string(), serde_json::json!("24576")); // 24K output
+            // 128K output for coding work: a reasoning model's THINKING has to
+            // fit before its answer does. 24K was not enough — MiniMax spent
+            // the whole cap thinking and the response came back truncated
+            // (`finish_reason: max_tokens`), which the react loop read as a
+            // degenerate "reasoning only" turn (2026-12-11, carbon).
+            //
+            // A ceiling, not a reservation: billing follows the tokens the
+            // model actually emits, so a simple task costs the same at 128K as
+            // at 24K. The provider layer clamps this to the model's
+            // advertised ceiling, so a 16K-output model still gets 16K.
+            opts.insert("max_tokens".to_string(), serde_json::json!("128000"));
             opts
         },
     };
