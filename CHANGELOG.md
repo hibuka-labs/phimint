@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The code road falls back to QuickJS when Python 3 is absent.** `code_cell`
+  used to leave the tool menu on a machine with no Python interpreter, taking
+  code execution with it. It now runs on an embedded JavaScript sandbox instead:
+  same resident-session model (state survives across calls, intermediates stay
+  out of the conversation), narrower surface — no filesystem, no network, no
+  third-party libraries, so file work and network access go through `sh.run`.
+  Python remains the preferred backend and is used whenever it is found; the
+  CodeAct action road still requires it and resolves to the tool road without.
+  Build with the `code-exec-js` feature to include the fallback.
+
 ## [0.16.0] - 2026-12-04
 
 ### Added
