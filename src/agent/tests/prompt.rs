@@ -948,3 +948,58 @@ fn a_partial_face_composes_an_honest_prompt() {
         "{prompt}"
     );
 }
+
+// ── The mode-binding guarantee (2026-12-11): every prompt section has its
+// own face gate (memory block → memory_off, notes teaching → notes_write,
+// purpose line → per-face list, sub-agent lines → subagents_off, roster →
+// opener_on, skill catalog → face.has("skill")). Those gates are named —
+// the section no one gated yet leaks silently. This test is the catch-all:
+// scan every backticked word in a face's full rendered surface, and fail
+// when it names a tool the face does not carry. Wording:
+//   protects=prompt/face consistency (a prompt teaching an absent tool is a
+//   lie the model cannot see through — it burns turns opening tools that
+//   are not there); fails_when=any composed surface names a tool outside the
+//   face; why_new=the per-section gates are hand-maintained and unproven as
+//   a set.
+#[test]
+fn face_prompts_teach_only_tools_the_face_carries() {
+    let tmp = tempfile::tempdir().unwrap();
+    let resolver =
+        crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
+    let faces = [
+        ("face-default", crate::agent::faces::FaceProfile::face_default()),
+        ("face-lite", crate::agent::faces::FaceProfile::face_lite()),
+    ];
+    // The universe of tool names: every name any face carries. Words outside
+    // it are not tools (arguments like `purpose`, method names like
+    // `history_read_item`, file names like `thread_hint`) and are not checked.
+    let mut universe: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for (_, face) in &faces {
+        universe.extend(face.resident().map(str::to_string));
+        universe.extend(face.triggered().map(str::to_string));
+        universe.extend(face.deferred().iter().map(|e| e.name.clone()));
+    }
+    for (label, face) in &faces {
+        // The full rendered surface: composed prompt + roster + token-budget
+        // suffix + the memory block (when the face carries the family).
+        let mut prompt = compose_system_prompt_for(&resolver, CodeExecMode::Tool, "", face);
+        prompt.push_str(&crate::agent::deferred::roster(face));
+        prompt.push_str(&token_budget_suffix(face));
+        if !face.memory_off() {
+            prompt.push_str(MEMORY_PROMPT_TEMPLATE);
+        }
+        for segment in prompt.split('`').skip(1).step_by(2) {
+            for word in segment
+                .split(|c: char| !c.is_ascii_lowercase() && c != '_')
+                .filter(|w| !w.is_empty())
+            {
+                if universe.contains(word) && !face.has(word) {
+                    panic!(
+                        "{label} prompt teaches `{word}`, which its face does not \
+                         carry — the prompt names a tool the model cannot open"
+                    );
+                }
+            }
+        }
+    }
+}
