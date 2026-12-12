@@ -108,7 +108,11 @@ fn face_default_is_the_shipped_13_12_7_verbatim() {
 /// list). fails_when=buckets, triggers or behavior drift. why_new=the
 /// profile is new. seam=embedded JSON.
 #[test]
-fn face_lite_is_the_8_0_7_batch_face() {
+// 8 resident / 0 deferred / 6 triggered (was 7 — `diagnostics` went
+// 2026-12-11: it is the only LSP-backed tool, and official SWE-bench
+// containers ship no language servers, so a batch face that carries it
+// teaches a tool the official environment cannot answer).
+fn face_lite_is_the_8_0_6_batch_face() {
     let face = FaceProfile::face_lite();
     assert_eq!(face.name(), "face-lite");
     let resident: Vec<&str> = face.resident().collect();
@@ -126,7 +130,7 @@ fn face_lite_is_the_8_0_7_batch_face() {
         ]
     );
     assert!(face.deferred().is_empty(), "0 named-only");
-    assert_eq!(face.triggered().count(), 7);
+    assert_eq!(face.triggered().count(), 6);
     assert_eq!(
         face.behavior().wrap_up_nudge,
         Some(crate::agent::wrap_up::WrapUpWindow::Off),

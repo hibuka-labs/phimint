@@ -306,7 +306,7 @@ mod tests {
         let text = roster(&FaceProfile::face_lite());
         assert!(
             text.contains(
-                "`verify` and `diagnostics` after a file edit, `task_output` and `task_input` \
+                "`verify` after a file edit, `task_output` and `task_input` \
              when a pty session starts, `history`, `notes_read` and `write_handoff` at a \
              window rotation"
             ),
