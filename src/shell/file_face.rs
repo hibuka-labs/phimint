@@ -356,11 +356,14 @@ impl BackendChoice {
     }
 }
 
-/// The hermetic core of [`resolve_road`] once both probes have answered.
+/// The hermetic core of [`resolve_road`] once both probes have answered,
+/// under the `Auto` choice.
 ///
-/// Precedence: Python > JS > Off. The act road needs a full interpreter, so
-/// without Python it resolves to the tool road (the JS backend serves the tool
-/// road only). A configured `off` stays off and says nothing.
+/// Kept as the readable name the degrade matrix and precedence tests speak in;
+/// the shipped path goes through [`resolve_backend_forced`] because it must
+/// carry the caller's engine pin. Untested-by-nothing would be worse than this
+/// note, so it stays and the tests hold it to the `Auto` behavior.
+#[cfg(test)]
 pub(crate) fn resolve_backend(
     mode: CodeExecMode,
     python_found: bool,

@@ -38,7 +38,7 @@ impl HubSpillSink {
     /// Mount the engine's artifact hub. First mount wins — a second engine
     /// sharing this sink keeps the first store (per-session engines open
     /// their own stores for their own spills).
-    
+    ///
     /// Without the `code-exec` feature there is no artefact store to mount
     /// into and no engine to mount it, so this is never called; it stays in
     /// the API so the assembly point compiles either way.
