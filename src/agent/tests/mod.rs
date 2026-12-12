@@ -7,6 +7,7 @@
 mod child_spawn;
 mod faces;
 mod instructions;
+mod js_backend;
 mod prompt;
 mod purpose;
 mod support;

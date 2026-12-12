@@ -67,7 +67,17 @@ const CODE_CELL_TOOL: &str = "code_cell";
 /// Env-death markers of the code road as they ride the model-visible error
 /// text (`ExecError::Worker` renders as `worker error: {inner}`). Only
 /// infrastructure deaths flip the face — ordinary cell errors do not.
-const ENV_FAILURE_MARKERS: [&str; 2] = ["could not spawn python worker", "no worker available"];
+const ENV_FAILURE_MARKERS: [&str; 5] = [
+    "could not spawn python worker",
+    "no worker available",
+    // The QuickJS fallback's deaths carry the same meaning: the interpreter
+    // is gone, so the face must flip rather than the model retry code. These
+    // three are the exact strings `jsexec/src/engine.rs` produces — a marker
+    // that never matches is worse than no marker, because it looks handled.
+    "failed to spawn jsexec worker",
+    "jsexec worker is gone",
+    "jsexec worker died",
+];
 
 /// The observation line prefix the act road renders for every step result
 /// (agent-works `code_act`) — the act road's carrier for the scan below.
@@ -177,6 +187,16 @@ impl Middleware for FileToolFaceMiddleware {
 // ── Startup: probe, degrade, notice ──────────────────────────────────────
 
 static STARTUP_NOTICE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The one startup audit line (probe outcome), taken by the shell after the
+/// logging subscriber exists — `resolve_road` runs before logging init, so
+/// this is the carrier. See [`resolve_road`].
+static STARTUP_AUDIT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The audit line for the session log, taken once.
+pub fn take_startup_audit() -> Option<String> {
+    STARTUP_AUDIT.lock().ok().and_then(|mut g| g.take())
+}
 
 /// The one startup notice about the code road, taken by the UI shell.
 pub fn take_startup_notice() -> Option<String> {
@@ -290,31 +310,100 @@ pub(crate) fn degrade(mode: CodeExecMode, python_found: bool) -> (CodeExecMode, 
     }
 }
 
-/// Resolve the configured road against this machine (startup seam): probe
-/// for Python, degrade the road if it is missing, and stash the notice for
-/// the UI shell. The hermetic rules are `degrade` (with an interpreter) and
-/// the `resolved()` twins in [`crate::model::config`] (without the feature).
-#[cfg(feature = "code-exec")]
-pub fn resolve_road(mode: CodeExecMode) -> CodeExecMode {
-    // A configured `off` is the user's own decision: `degrade` answers
-    // `(Off, None)` for it anyway, so probing first only buys a wasted
-    // interpreter hunt on the startup seam.
+/// Which engine serves the code road.
+///
+/// Declared unconditionally (not behind `code-exec`): the prompt layer refines
+/// how the cell is taught by it, and the prompt compiles in every build. An
+/// engine-less binary resolves nothing but `None`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodeBackend {
+    /// The codexec engine driving a Python 3 worker process (the shipped road).
+    Python,
+    /// The embedded QuickJS backend, for machines with no Python 3.
+    Js,
+}
+
+/// The hermetic core of [`resolve_road`] once both probes have answered.
+///
+/// Precedence: Python > JS > Off. The act road needs a full interpreter, so
+/// without Python it resolves to the tool road (the JS backend serves the tool
+/// road only). A configured `off` stays off and says nothing.
+pub(crate) fn resolve_backend(
+    mode: CodeExecMode,
+    python_found: bool,
+    js_available: bool,
+) -> (CodeExecMode, Option<CodeBackend>) {
     if mode == CodeExecMode::Off {
-        return CodeExecMode::Off;
+        return (CodeExecMode::Off, None);
     }
-    let (mode, notice) = degrade(mode, probe_python());
-    if let Some(msg) = notice {
-        set_startup_notice(msg);
+    if python_found {
+        return (mode, Some(CodeBackend::Python));
     }
-    mode
+    if js_available {
+        // The JS backend implements the tool face only.
+        return (CodeExecMode::Tool, Some(CodeBackend::Js));
+    }
+    (CodeExecMode::Off, None)
+}
+
+/// Whether this build can run the JS backend.
+#[cfg(feature = "code-exec-js")]
+pub(crate) fn js_available() -> bool {
+    jsexec::available()
+}
+
+#[cfg(not(feature = "code-exec-js"))]
+pub(crate) fn js_available() -> bool {
+    false
+}
+
+/// Resolve the configured road against this machine (startup seam): probe
+/// for Python, degrade to the JS backend or the no-engine shape if it is
+/// missing, and stash the notice for the UI shell. The hermetic rules are
+/// [`resolve_backend`] (with a probe) and the `resolved()` twins in
+/// [`crate::model::config`] (without the feature).
+#[cfg(feature = "code-exec")]
+pub fn resolve_road(mode: CodeExecMode) -> (CodeExecMode, Option<CodeBackend>) {
+    // A configured `off` is the user's own decision: `resolve_backend`
+    // answers `(Off, None)` for it anyway, so probing first only buys a
+    // wasted interpreter hunt on the startup seam.
+    if mode == CodeExecMode::Off {
+        tracing::info!(resolved = ?mode, "code road resolved: off is the configured shape");
+        return (CodeExecMode::Off, None);
+    }
+    let python_found = probe_python();
+    let (resolved, backend) = resolve_backend(mode, python_found, js_available());
+    if resolved == CodeExecMode::Off {
+        if let Some(msg) = degrade(mode, false).1 {
+            set_startup_notice(msg);
+        }
+    }
+    // The probe outcome belongs in the session log, not only the UI notice:
+    // a batch run has no one to read the notice, and an audit must answer
+    // "did code_cell mount in this run, and why" from the log alone (the SWE
+    // eval harness records tool faces per run — 2026-12-11).
+    //
+    // Stashed, not logged here: this runs in `main` BEFORE the logging
+    // subscriber exists (logging initializes much later), so a tracing call
+    // at this seam is lost. `take_startup_audit` hands the line to the shell
+    // right after "logging initialized".
+    let interpreter = std::env::var("CODEXEC_PYTHON").unwrap_or_else(|_| "python3".to_string());
+    let audit = format!(
+        "code road resolved: python_found={python_found} interpreter={interpreter} \
+         resolved={resolved:?} backend={backend:?}"
+    );
+    if let Ok(mut guard) = STARTUP_AUDIT.lock() {
+        *guard = Some(audit);
+    }
+    (resolved, backend)
 }
 
 /// An engine-less binary has no code road to miss: always the off shape,
 /// never a notice (disable layer ②).
 #[cfg(not(feature = "code-exec"))]
-pub fn resolve_road(mode: CodeExecMode) -> CodeExecMode {
+pub fn resolve_road(mode: CodeExecMode) -> (CodeExecMode, Option<CodeBackend>) {
     let _ = mode;
-    CodeExecMode::Off
+    (CodeExecMode::Off, None)
 }
 
 #[cfg(test)]
@@ -620,11 +709,81 @@ mod tests {
         assert!(notice.is_none());
     }
 
+    /// The JS fallback: no Python but QuickJS compiled in → the road stands on
+    /// the JS backend. No Python and no QuickJS → the existing degrade path.
+    #[test]
+    fn degrade_prefers_python_then_js_then_off() {
+        // Python present: Python wins, whatever mode.
+        assert_eq!(
+            resolve_backend(CodeExecMode::Tool, true, true),
+            (CodeExecMode::Tool, Some(CodeBackend::Python))
+        );
+
+        // No Python, JS available: the road stands on JS.
+        assert_eq!(
+            resolve_backend(CodeExecMode::Tool, false, true),
+            (CodeExecMode::Tool, Some(CodeBackend::Js))
+        );
+
+        // No Python, no JS: the existing degrade.
+        assert_eq!(
+            resolve_backend(CodeExecMode::Tool, false, false),
+            (CodeExecMode::Off, None)
+        );
+
+        // act road without Python falls back to the tool road.
+        assert_eq!(
+            resolve_backend(CodeExecMode::Act, false, true),
+            (CodeExecMode::Tool, Some(CodeBackend::Js))
+        );
+
+        // A configured `off` is the user's decision: no probe, no notice.
+        assert_eq!(
+            resolve_backend(CodeExecMode::Off, false, true),
+            (CodeExecMode::Off, None)
+        );
+
+        // Python beats JS even on the act road — the full engine wins.
+        assert_eq!(
+            resolve_backend(CodeExecMode::Act, true, true),
+            (CodeExecMode::Act, Some(CodeBackend::Python))
+        );
+    }
+
+    /// A dead JS worker must flip the face exactly like a dead Python worker.
+    /// These are jsexec's real strings (`jsexec/src/engine.rs:177,206,256`) —
+    /// the plan's `"could not spawn jsexec worker"` matched nothing, so this
+    /// test would have passed against a marker that never fires.
+    #[test]
+    fn js_worker_death_is_an_env_failure() {
+        for marker in [
+            "failed to spawn jsexec worker",
+            "jsexec worker is gone",
+            "jsexec worker died",
+        ] {
+            assert!(
+                ENV_FAILURE_MARKERS.iter().any(|m| marker.contains(m)),
+                "marker {marker:?} would not be recognised as an env failure"
+            );
+        }
+        // And an ordinary cell error must NOT look like a death.
+        for ordinary in ["ReferenceError: x is not defined", "cell timed out after 2s"] {
+            assert!(
+                !ENV_FAILURE_MARKERS.iter().any(|m| ordinary.contains(m)),
+                "{ordinary:?} must not flip the face"
+            );
+        }
+    }
+
     #[cfg(not(feature = "code-exec"))]
     #[test]
     fn without_the_engine_the_road_is_always_off() {
         for mode in [CodeExecMode::Act, CodeExecMode::Tool, CodeExecMode::Off] {
-            assert_eq!(resolve_road(mode), CodeExecMode::Off, "{mode:?}");
+            assert_eq!(
+                resolve_road(mode),
+                (CodeExecMode::Off, None),
+                "{mode:?}"
+            );
         }
         assert!(take_startup_notice().is_none(), "nothing to announce");
     }

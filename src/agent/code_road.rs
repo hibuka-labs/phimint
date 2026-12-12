@@ -230,6 +230,47 @@ impl SessionFactory<PythonWorker> for CellSessions {
     }
 }
 
+/// What the assembly point needs to know about the code road: the resolved
+/// mode and, when a road stands, which engine serves it.
+///
+/// `From<CodeExecMode>` keeps the older call sites compiling unchanged — a
+/// bare mode means "whatever that mode implies", and `CodeExecMode::resolved()`
+/// already degrades it. The real run hands over the pair `resolve_road`
+/// produced, because only the probe knows which backend answered.
+#[derive(Debug, Clone, Copy)]
+pub struct RoadPlan {
+    pub mode: CodeExecMode,
+    pub backend: Option<crate::shell::file_face::CodeBackend>,
+}
+
+impl RoadPlan {
+    /// The engine to assemble. `None` means no road, which `mode` already says.
+    pub(super) fn backend_or_default(&self) -> Option<crate::shell::file_face::CodeBackend> {
+        self.backend
+    }
+}
+
+impl From<CodeExecMode> for RoadPlan {
+    fn from(mode: CodeExecMode) -> Self {
+        // A caller handing a bare mode (tests, `build()`) is asking for the
+        // road that mode implies. `resolve_road` is what decides the backend
+        // in a real run; without a probe result, the Python road is the one
+        // the mode names, and `resolved()` has already degraded it if this
+        // binary cannot deliver any.
+        let backend = match mode.resolved() {
+            CodeExecMode::Off => None,
+            _ => Some(crate::shell::file_face::CodeBackend::Python),
+        };
+        Self { mode, backend }
+    }
+}
+
+impl From<(CodeExecMode, Option<crate::shell::file_face::CodeBackend>)> for RoadPlan {
+    fn from((mode, backend): (CodeExecMode, Option<crate::shell::file_face::CodeBackend>)) -> Self {
+        Self { mode, backend }
+    }
+}
+
 /// The code road's engine, assembled before the prompt so its face can seed
 /// the act section (提示面同源), attached to the agent builder once that
 /// exists. One pack list serves both faces — `prompt_face()` and `build()`
@@ -248,6 +289,12 @@ pub(super) enum CodeRoadEngine {
         limits: Limits,
         bridge: Arc<ExecCtxBridge>,
     },
+    /// The QuickJS fallback, for machines with no Python 3. It carries the
+    /// built tool rather than a builder: there is no worker process, no
+    /// namespace packs and no journal to assemble — the engine's whole
+    /// assembly is the one tool.
+    #[cfg(feature = "code-exec-js")]
+    JsTool { tool: Arc<dyn agent_base::Tool> },
 }
 
 #[cfg(feature = "code-exec")]
@@ -255,6 +302,11 @@ impl CodeRoadEngine {
     pub(super) fn prompt_face(&self) -> String {
         match self {
             Self::Tool { engine, .. } | Self::Act { engine, .. } => engine.prompt_face(),
+            // The JS backend has no namespace packs — its whole teaching
+            // surface is the tool description (`jsexec::DESCRIPTION`), which
+            // the model reads on every call. Nothing to seed here.
+            #[cfg(feature = "code-exec-js")]
+            Self::JsTool { .. } => String::new(),
         }
     }
 }

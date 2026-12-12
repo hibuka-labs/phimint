@@ -310,7 +310,10 @@ async fn run() -> Result<()> {
     // interpreter → the code road degrades to the no-engine shape (no dead
     // `code_cell`; the file triad is on the menu either way) and one notice
     // explains, instead of the engine dying at build looking for a worker.
-    let code_exec_mode = file_face::resolve_road(model_config.code_exec.mode);
+    // The backend rides along with the mode from here on: `resolve_road`
+    // answers both (which road stands, and which engine serves it). The
+    // assembly point takes the pair through `Into<RoadPlan>`.
+    let code_road = file_face::resolve_road(model_config.code_exec.mode);
 
     let popup_style = model_config
         .ui
@@ -452,7 +455,7 @@ async fn run() -> Result<()> {
 
     let (agent, skill_resolver, skill_telemetry, bg_registry, canvas_activity) =
         agent::build_with_code_exec(
-            code_exec_mode,
+            code_road,
             Some(interact_slot.clone()),
             llm_client,
             approval,

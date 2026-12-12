@@ -93,7 +93,7 @@ pub async fn build(
 /// boot closure with that session's `ask_user` picker queue.
 #[allow(clippy::too_many_arguments)]
 pub async fn build_with_code_exec(
-    code_road: CodeExecMode,
+    code_road: impl Into<super::code_road::RoadPlan>,
     // Consumed only by the act road's mount; the no-engine build (layer ②)
     // has no act road to arm.
     #[cfg_attr(not(feature = "code-exec"), allow(unused_variables))] interact: Option<
@@ -133,6 +133,10 @@ pub async fn build_with_code_exec(
     // into a retryable error. `None` = the engine's shipped default (600 s).
     ttfb_timeout: Option<std::time::Duration>,
 ) -> Result<BuildOutput> {
+    // The backend rides along with the mode; a bare `CodeExecMode` (tests,
+    // `build()`) converts to the plan its mode implies.
+    let code_road: super::code_road::RoadPlan = code_road.into();
+
     // Skills catalog (skill-injection design D1): the resolver must exist
     // BEFORE the builder — the catalog joins the system prompt at build time,
     // not after the agent is constructed. Wrapped in Arc so the `skill` tool
@@ -213,7 +217,7 @@ pub async fn build_with_code_exec(
     // engine itself is built later, once the agent builder exists to
     // receive the tool/backend.
     #[cfg(feature = "code-exec")]
-    let code_engine: Option<CodeRoadEngine> = match (code_road.resolved(), session_scope.as_ref()) {
+    let code_engine: Option<CodeRoadEngine> = match (code_road.mode.resolved(), session_scope.as_ref()) {
         (CodeExecMode::Off, _) | (_, None) => None,
         (CodeExecMode::Tool, Some(scope)) => {
             // M2 road: `code_cell` on the tool-call protocol. The whole step
@@ -284,6 +288,29 @@ pub async fn build_with_code_exec(
         }
     };
 
+    // The QuickJS fallback replaces the whole codexec assembly: no worker
+    // process, no namespace packs, no journal. It only ever serves the tool
+    // road — the act road needs a full interpreter, so `resolve_backend`
+    // never resolves JS for it.
+    #[cfg(feature = "code-exec-js")]
+    let code_engine: Option<CodeRoadEngine> = match (
+        code_road.backend_or_default(),
+        session_scope.as_ref(),
+    ) {
+        (Some(crate::shell::file_face::CodeBackend::Js), Some(scope)) => {
+            Some(CodeRoadEngine::JsTool {
+                tool: Arc::new(jsexec::JsCellTool::new(
+                    Arc::new(crate::agent::js_host::PhimintHostCalls::new(
+                        code_artifacts_dir(scope),
+                    )),
+                    jsexec::Limits::default(),
+                )),
+            })
+        }
+        // Python, or no session scope: whatever the match above decided.
+        _ => code_engine,
+    };
+
     // The ns seed the act section splices in — the engine's own face, or
     // nothing when no engine mounts (off road / no session context /
     // kill-switch build).
@@ -306,7 +333,7 @@ pub async fn build_with_code_exec(
     let code_engine_live = false;
 
     let mut system_prompt =
-        compose_system_prompt_for(&skill_resolver, code_road, &ns_face, &profile);
+        compose_system_prompt_for(&skill_resolver, code_road.mode, &ns_face, &profile);
     // The roster: which capabilities are named but not mounted. Same split as
     // Claude Code — the prompt says what exists, `tool_search` says how to
     // open it. Rendered from the same profile the candidate table below
@@ -708,6 +735,15 @@ pub async fn build_with_code_exec(
                         phi_agent::code_cell::TOOL_NAME,
                         Arc::new(factory),
                     ));
+                }
+            }
+            // The face profile still decides visibility: a profile that drops
+            // `code_cell` drops the JS backend too, exactly as it drops the
+            // Python one.
+            #[cfg(feature = "code-exec-js")]
+            CodeRoadEngine::JsTool { tool } => {
+                if profile.has(phi_agent::code_cell::TOOL_NAME) {
+                    builder = builder.register_tool_arc(tool);
                 }
             }
             CodeRoadEngine::Act {
