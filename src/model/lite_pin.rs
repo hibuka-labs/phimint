@@ -444,6 +444,7 @@ mod tests {
             finish_reason: FinishReason::Stop,
             available_tools: vec![],
             reasoning_only_strikes: 0,
+            total_reasoning_only_turns: 0,
             empty_response_strikes: 0,
             run_has_actions: false,
             run_actions: vec![],

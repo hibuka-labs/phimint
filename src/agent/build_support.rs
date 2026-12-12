@@ -63,7 +63,20 @@ pub(super) fn guard_config() -> DefaultGuardConfig {
             IMMEDIATELY call a tool or provide your final answer. Do NOT produce more reasoning. \
             Just DO something NOW."
                 .to_string(),
-        reasoning_only_max_strikes: 2,
+        // From the second strike on, the generic nudge is too weak — the model
+        // keeps reasoning (or goes looking for the answer elsewhere on the
+        // machine) and never lands the change. 2026-12-11 (carbon, MiniMax):
+        // two rounds of reasoning-only, then three silent ones, then a failed
+        // run and an empty patch — after 52 turns of real work.
+        reasoning_only_grace_nudge:
+            "STOP THINKING. You already know what the problem is — so DELIVER. \
+            If the task needs a change, make it NOW; if it needs an answer, write it \
+            plainly. Do NOT go looking for an existing answer elsewhere on the machine, \
+            and do NOT reason further. Just DO something NOW."
+                .to_string(),
+        // 3 (was 2): the strike budget now buys three nudges before the
+        // thinking-disable flip, so the landing nudge gets two chances.
+        reasoning_only_max_strikes: 3,
         reasoning_only_action: ReasoningOnlyAction::DisableThinking,
         disable_thinking_nudge: "Thinking has been disabled due to excessive reasoning. \
             You MUST now either call a tool or write your final answer. \
