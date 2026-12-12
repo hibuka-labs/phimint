@@ -323,6 +323,39 @@ pub enum CodeBackend {
     Js,
 }
 
+/// Which engine the code road is required to use, when the caller pins one.
+///
+/// `Auto` is the shipped behavior: probe Python, fall back to JS, degrade to
+/// nothing. `Js` skips the probe entirely — that is what `--code-backend js`
+/// and `PHIMINT_CODE_BACKEND=js` are for: testing the fallback on a machine
+/// that happens to have Python installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BackendChoice {
+    /// Probe and take the best available: Python > JS > Off.
+    #[default]
+    Auto,
+    /// Use the QuickJS backend, Python or no Python. Degrades to `Off` (with
+    /// a notice saying the build has no JS engine) when this binary was
+    /// compiled without `code-exec-js`.
+    Js,
+}
+
+impl BackendChoice {
+    /// `PHIMINT_CODE_BACKEND=js` — the env twin of `--code-backend js`.
+    ///
+    /// Read from the environment as well as the flag because the flag cannot
+    /// reach some seams (a test harness driving `build_with_code_exec`
+    /// directly, a wrapper script that execs phimint). Unset or empty means
+    /// `Auto`; an unrecognised value also means `Auto` — a typo must not
+    /// silently change which engine runs a model's code.
+    pub fn from_env() -> Self {
+        match std::env::var("PHIMINT_CODE_BACKEND") {
+            Ok(v) if v.trim().eq_ignore_ascii_case("js") => Self::Js,
+            _ => Self::Auto,
+        }
+    }
+}
+
 /// The hermetic core of [`resolve_road`] once both probes have answered.
 ///
 /// Precedence: Python > JS > Off. The act road needs a full interpreter, so
@@ -333,8 +366,33 @@ pub(crate) fn resolve_backend(
     python_found: bool,
     js_available: bool,
 ) -> (CodeExecMode, Option<CodeBackend>) {
+    resolve_backend_forced(mode, python_found, js_available, BackendChoice::Auto)
+}
+
+/// [`resolve_backend`] with the caller's engine pin folded in.
+///
+/// A pin of [`BackendChoice::Js`] deliberately **ignores** `python_found`: that
+/// is the whole point of the flag — exercising the JS road on a machine that
+/// has Python. Everything else keeps the Python > JS > Off precedence.
+pub(crate) fn resolve_backend_forced(
+    mode: CodeExecMode,
+    python_found: bool,
+    js_available: bool,
+    choice: BackendChoice,
+) -> (CodeExecMode, Option<CodeBackend>) {
     if mode == CodeExecMode::Off {
         return (CodeExecMode::Off, None);
+    }
+    if choice == BackendChoice::Js {
+        return if js_available {
+            // The JS backend implements the tool face only.
+            (CodeExecMode::Tool, Some(CodeBackend::Js))
+        } else {
+            // Pinned to a backend this build cannot deliver: no road at all,
+            // so the caller's degrade notice explains it instead of the model
+            // discovering a dead tool.
+            (CodeExecMode::Off, None)
+        };
     }
     if python_found {
         return (mode, Some(CodeBackend::Python));
@@ -364,6 +422,14 @@ pub(crate) fn js_available() -> bool {
 /// [`crate::model::config`] (without the feature).
 #[cfg(feature = "code-exec")]
 pub fn resolve_road(mode: CodeExecMode) -> (CodeExecMode, Option<CodeBackend>) {
+    resolve_road_with(mode, BackendChoice::from_env())
+}
+
+/// [`resolve_road`] with an explicit engine pin (`--code-backend js`).
+pub fn resolve_road_with(
+    mode: CodeExecMode,
+    choice: BackendChoice,
+) -> (CodeExecMode, Option<CodeBackend>) {
     // A configured `off` is the user's own decision: `resolve_backend`
     // answers `(Off, None)` for it anyway, so probing first only buys a
     // wasted interpreter hunt on the startup seam.
@@ -371,10 +437,28 @@ pub fn resolve_road(mode: CodeExecMode) -> (CodeExecMode, Option<CodeBackend>) {
         tracing::info!(resolved = ?mode, "code road resolved: off is the configured shape");
         return (CodeExecMode::Off, None);
     }
-    let python_found = probe_python();
-    let (resolved, backend) = resolve_backend(mode, python_found, js_available());
+    // A forced JS run must not probe: the probe is what the pin exists to
+    // bypass, and on a Python machine it would also set `CODEXEC_PYTHON` as a
+    // side effect of a check nobody asked for.
+    let python_found = match choice {
+        BackendChoice::Js => false,
+        BackendChoice::Auto => probe_python(),
+    };
+    let js = js_available();
+    let (resolved, backend) = resolve_backend_forced(mode, python_found, js, choice);
     if resolved == CodeExecMode::Off {
-        if let Some(msg) = degrade(mode, false).1 {
+        // Two different stories, two different notices: a machine with no
+        // interpreter at all, versus a pin to a backend this build lacks.
+        let notice = if choice == BackendChoice::Js && !js {
+            Some(
+                "code road off: --code-backend js needs a build with the `code-exec-js` \
+                 feature. This binary was compiled without it."
+                    .to_string(),
+            )
+        } else {
+            degrade(mode, false).1
+        };
+        if let Some(msg) = notice {
             set_startup_notice(msg);
         }
     }
@@ -390,7 +474,7 @@ pub fn resolve_road(mode: CodeExecMode) -> (CodeExecMode, Option<CodeBackend>) {
     let interpreter = std::env::var("CODEXEC_PYTHON").unwrap_or_else(|_| "python3".to_string());
     let audit = format!(
         "code road resolved: python_found={python_found} interpreter={interpreter} \
-         resolved={resolved:?} backend={backend:?}"
+         resolved={resolved:?} backend={backend:?} pinned={choice:?}"
     );
     if let Ok(mut guard) = STARTUP_AUDIT.lock() {
         *guard = Some(audit);
@@ -747,6 +831,53 @@ mod tests {
         assert_eq!(
             resolve_backend(CodeExecMode::Act, true, true),
             (CodeExecMode::Act, Some(CodeBackend::Python))
+        );
+    }
+
+    /// The engine pin: `--code-backend js` must beat a found Python.
+    ///
+    /// This is the whole point of the flag — without it there is no way to
+    /// exercise the JS fallback on a developer machine that has Python
+    /// installed, which is every machine the fallback gets written on.
+    #[test]
+    fn a_js_pin_beats_a_found_python() {
+        // Python present, but the caller pinned JS: JS wins.
+        assert_eq!(
+            resolve_backend_forced(CodeExecMode::Tool, true, true, BackendChoice::Js),
+            (CodeExecMode::Tool, Some(CodeBackend::Js))
+        );
+        // Pinned JS only ever serves the tool road.
+        assert_eq!(
+            resolve_backend_forced(CodeExecMode::Act, true, true, BackendChoice::Js),
+            (CodeExecMode::Tool, Some(CodeBackend::Js))
+        );
+        // Pinned to a build without the JS engine: no road, so the notice fires.
+        assert_eq!(
+            resolve_backend_forced(CodeExecMode::Tool, true, false, BackendChoice::Js),
+            (CodeExecMode::Off, None)
+        );
+        // `off` still wins over any pin — it is the user's own decision.
+        assert_eq!(
+            resolve_backend_forced(CodeExecMode::Off, true, true, BackendChoice::Js),
+            (CodeExecMode::Off, None)
+        );
+    }
+
+    /// `auto` is unchanged: the pin is opt-in and must not alter the probe's
+    /// verdict on the machines that never pass the flag.
+    #[test]
+    fn auto_keeps_the_python_js_off_precedence() {
+        assert_eq!(
+            resolve_backend_forced(CodeExecMode::Tool, true, true, BackendChoice::Auto),
+            (CodeExecMode::Tool, Some(CodeBackend::Python))
+        );
+        assert_eq!(
+            resolve_backend_forced(CodeExecMode::Tool, false, true, BackendChoice::Auto),
+            (CodeExecMode::Tool, Some(CodeBackend::Js))
+        );
+        assert_eq!(
+            resolve_backend_forced(CodeExecMode::Tool, false, false, BackendChoice::Auto),
+            (CodeExecMode::Off, None)
         );
     }
 

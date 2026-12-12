@@ -106,3 +106,38 @@ async fn the_off_road_mounts_no_code_cell_even_with_a_backend_named() {
         "the off road mounted a code cell; wire carried: {names:?}"
     );
 }
+/// protects: `--code-backend js` actually reaches the assembly point, on a
+/// machine that HAS Python. Without the pin there is no way to exercise the
+/// fallback during development — the probe would always choose Python. fails_when:
+/// the flag is parsed but never consulted, which is the classic way an escape
+/// hatch ships broken (it looks wired because the CLI accepts it).
+/// seam=BackendChoice -> resolve_road_with -> RoadPlan -> build -> wire;
+/// no_claim=that the flag is documented well, only that it works.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_js_pin_reaches_the_wire_even_where_python_exists() {
+    use crate::shell::file_face::{BackendChoice, resolve_road_with};
+
+    // `auto` on this machine picks Python (Python is installed here).
+    let (auto_mode, auto_backend) = resolve_road_with(CodeExecMode::Tool, BackendChoice::Auto);
+    assert_eq!(
+        auto_backend,
+        Some(CodeBackend::Python),
+        "this test assumes the dev machine has Python; auto should pick it"
+    );
+
+    // The pin overrides that.
+    let (pinned_mode, pinned_backend) = resolve_road_with(CodeExecMode::Tool, BackendChoice::Js);
+    assert_eq!(pinned_mode, CodeExecMode::Tool);
+    assert_eq!(pinned_backend, Some(CodeBackend::Js));
+
+    let names = wire_tool_names(RoadPlan {
+        mode: pinned_mode,
+        backend: pinned_backend,
+    })
+    .await;
+    assert!(
+        names.iter().any(|n| n == phi_agent::code_cell::TOOL_NAME),
+        "the pinned JS road mounted no code cell; wire carried: {names:?}"
+    );
+    let _ = auto_mode;
+}

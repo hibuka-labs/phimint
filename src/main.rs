@@ -312,8 +312,14 @@ async fn run() -> Result<()> {
     // explains, instead of the engine dying at build looking for a worker.
     // The backend rides along with the mode from here on: `resolve_road`
     // answers both (which road stands, and which engine serves it). The
-    // assembly point takes the pair through `Into<RoadPlan>`.
-    let code_road = file_face::resolve_road(model_config.code_exec.mode);
+    // assembly point takes the pair through `Into<RoadPlan>`. The flag (or
+    // its `PHIMINT_CODE_BACKEND` twin) can pin the engine; `auto` probes.
+    let backend_choice = if cli.code_backend.eq_ignore_ascii_case("js") {
+        file_face::BackendChoice::Js
+    } else {
+        file_face::BackendChoice::from_env()
+    };
+    let code_road = file_face::resolve_road_with(model_config.code_exec.mode, backend_choice);
 
     let popup_style = model_config
         .ui
@@ -859,6 +865,11 @@ async fn init_logging(
         .init();
 
     tracing::info!(path = %session_log_path.display(), "logging initialized");
+    // The code-road probe ran before logging existed — its audit line is
+    // stashed in file_face and lands here (audit: did code_cell mount).
+    if let Some(audit) = file_face::take_startup_audit() {
+        tracing::info!("{audit}");
+    }
 
     Ok(sink_handle)
 }

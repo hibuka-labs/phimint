@@ -64,6 +64,18 @@ pub struct Cli {
     #[arg(long, default_value_t = 120_000)]
     pub shell_timeout_ms: u64,
 
+    /// Which engine the code cell runs on. `auto` (default) uses Python 3 when
+    /// it is installed and falls back to the embedded QuickJS sandbox
+    /// otherwise. `js` forces QuickJS even on a machine that has Python — for
+    /// exercising the fallback. The same choice can be set with
+    /// `PHIMINT_CODE_BACKEND=js`.
+    #[arg(
+        long = "code-backend",
+        default_value = "auto",
+        value_parser = clap::builder::PossibleValuesParser::new(["auto", "js"])
+    )]
+    pub code_backend: String,
+
     /// Session ID (defaults to PHI_SESSION_ID env, else auto-generated).
     /// Reuse the same ID across runs to append turns to the same log directory.
     #[arg(long, conflicts_with = "resume")]
