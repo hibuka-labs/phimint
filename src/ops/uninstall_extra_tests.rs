@@ -626,6 +626,9 @@ fn the_diagnostics_face_declares_its_path_property() {
 /// interpreter would leave a dead entry on the menu.
 /// fails_when: a road without an interpreter stays on.
 /// no_claim: the notice's wording.
+// `degrade` rides the `code-exec` feature: without the engine there is no
+// road to degrade and no notice to raise.
+#[cfg(feature = "code-exec")]
 #[test]
 fn a_road_without_python_degrades_to_the_file_triad() {
     use crate::model::config::CodeExecMode;
@@ -653,6 +656,9 @@ fn a_road_without_python_degrades_to_the_file_triad() {
 /// noise in every boot.
 /// fails_when: a healthy road produces a notice.
 /// no_claim: whether the machine has Python.
+// `degrade` rides the `code-exec` feature: without the engine there is no
+// road to degrade and no notice to raise.
+#[cfg(feature = "code-exec")]
 #[test]
 fn a_road_with_python_keeps_its_mode_and_stays_quiet() {
     use crate::model::config::CodeExecMode;
@@ -672,6 +678,9 @@ fn a_road_with_python_keeps_its_mode_and_stays_quiet() {
 /// tell them to install Python for a feature they declined.
 /// fails_when: an `off` road produces a notice.
 /// no_claim: the user's reason.
+// `degrade` rides the `code-exec` feature: without the engine there is no
+// road to degrade and no notice to raise.
+#[cfg(feature = "code-exec")]
 #[test]
 fn an_off_road_is_the_users_own_decision_and_stays_quiet() {
     use crate::model::config::CodeExecMode;

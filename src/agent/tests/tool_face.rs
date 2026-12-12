@@ -138,6 +138,10 @@ async fn capture_init_wire(
 /// without a decision is the 44-tool face coming back. fails_when=the
 /// mounted count moves without this number moving. why_new=the face is a
 /// product decision (2026-11-20), not an accident of registration order.
+// The pinned count includes `code_cell`, which only exists when the code
+// engine is compiled in. Without `code-exec` the face is legitimately one
+// tool smaller, so these pins do not describe that build.
+#[cfg(feature = "code-exec")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_init_tool_face_is_pinned() {
     // Token-budget builds install the process-global compactor; hold the
@@ -245,6 +249,10 @@ const WIRE_TOOLS_SCHEMA_BYTES: usize = 28275;
 /// tool schema bytes); fails_when=the captured totals drift without this
 /// pin moving; why_new=review F11 — the named capture had no assertion;
 /// seam=capture_init_wire; no_claim=token estimates (byte/char counts only).
+// The pinned count includes `code_cell`, which only exists when the code
+// engine is compiled in. Without `code-exec` the face is legitimately one
+// tool smaller, so these pins do not describe that build.
+#[cfg(feature = "code-exec")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wire_budget_totals_pinned() {
     let _guard = crate::shell::context_rotation::global_compactor_test_lock()
@@ -286,6 +294,10 @@ fn names_off(face: &crate::agent::faces::FaceProfile) -> Vec<&'static str> {
 /// moves. why_new=the face profile is new. seam=capture_init_wire with
 /// face-lite; the counterfactual probe is `the_init_tool_face_is_pinned` —
 /// same capture, face-default, where every absent name is on that wire.
+// The pinned count includes `code_cell`, which only exists when the code
+// engine is compiled in. Without `code-exec` the face is legitimately one
+// tool smaller, so these pins do not describe that build.
+#[cfg(feature = "code-exec")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_face_lite_face_is_pinned() {
     let _guard = crate::shell::context_rotation::global_compactor_test_lock()

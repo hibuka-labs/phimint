@@ -12,12 +12,19 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use phi_agent::code_cell::ArtifactHub;
 use phi_kernel_tools::spill::SpillSink;
+
+// `ArtifactHub` rides `phi-agent`'s `code-exec` feature. Without it there is no
+// artifact store to spill into, so `HubSpillSink` degrades to an always-
+// unmounted sink: the tools that take one still get theirs, they just always
+// fall back to the plain truncation marker.
+#[cfg(feature = "code-exec")]
+use phi_agent::code_cell::ArtifactHub;
 
 /// Spill sink backed by the session's code-engine artifact hub.
 #[derive(Default)]
 pub struct HubSpillSink {
+    #[cfg(feature = "code-exec")]
     hub: OnceLock<Arc<ArtifactHub>>,
 }
 
@@ -31,26 +38,46 @@ impl HubSpillSink {
     /// Mount the engine's artifact hub. First mount wins — a second engine
     /// sharing this sink keeps the first store (per-session engines open
     /// their own stores for their own spills).
+    
+    /// Without the `code-exec` feature there is no artefact store to mount
+    /// into and no engine to mount it, so this is never called; it stays in
+    /// the API so the assembly point compiles either way.
+    #[cfg(feature = "code-exec")]
     pub fn mount(&self, hub: Arc<ArtifactHub>) {
         let _ = self.hub.set(hub);
+    }
+
+    #[cfg(not(feature = "code-exec"))]
+    pub fn mount(&self, hub: std::convert::Infallible) {
+        match hub {}
     }
 }
 
 impl SpillSink for HubSpillSink {
     fn spill(&self, kind: &str, body: &str) -> Result<PathBuf, String> {
-        let hub = self
-            .hub
-            .get()
-            .ok_or_else(|| "code engine not mounted".to_string())?;
-        // Store-level spill (not `ArtifactHub::spill`): shell overflow is not
-        // a cell event — it just shares the store, its `art_` number pool and
-        // the `kind` discriminator.
-        let artifact = hub.store().spill(kind, body)?;
-        Ok(hub.store().path_of(&artifact.capture_id))
+        #[cfg(feature = "code-exec")]
+        {
+            let hub = self
+                .hub
+                .get()
+                .ok_or_else(|| "code engine not mounted".to_string())?;
+            // Store-level spill (not `ArtifactHub::spill`): shell overflow is
+            // not a cell event — it just shares the store, its `art_` number
+            // pool and the `kind` discriminator.
+            let artifact = hub.store().spill(kind, body)?;
+            Ok(hub.store().path_of(&artifact.capture_id))
+        }
+        #[cfg(not(feature = "code-exec"))]
+        {
+            // No store exists in this build, so a spill always falls back to
+            // the tools' plain truncation marker.
+            let _ = (kind, body);
+            Err("code engine not compiled in".to_string())
+        }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "code-exec"))]
 mod tests {
     use super::*;
 

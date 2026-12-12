@@ -90,7 +90,7 @@ pub(crate) fn mutating_tools() -> Vec<String> {
 /// The per-kind filter below still carves this source (the write-exemption
 /// 对表 with `ControlConfig::write_tools` lives there and must not fork);
 /// this table answers only "what may a child ever hold".
-pub(crate) const CHILD_ROSTER: &[&str] = &[
+pub(crate) const CHILD_ROSTER_BASE: &[&str] = &[
     // read set
     "read_file",
     "list_files",
@@ -102,7 +102,6 @@ pub(crate) const CHILD_ROSTER: &[&str] = &[
     "edit_file",
     // execution (write kinds only, via the mutating set)
     "execute_command",
-    "code_cell",
     // verify bucket — explicit (§3.6): children have no loader
     "verify",
     "diagnostics",
@@ -124,8 +123,30 @@ pub(crate) const CHILD_ROSTER: &[&str] = &[
     "web_fetch",
 ];
 
+/// The roster a child may hold, as a value rather than a `const` slice.
+///
+/// `code_cell` rides the `code-exec` feature: without the engine nothing
+/// registers that tool, and a roster naming it would make the delivery seam
+/// fail the spawn ("Tool 'code_cell' not registered"). A `const` cannot carry
+/// a `cfg`-dependent row, so the table is assembled at call time.
+pub(crate) fn child_roster() -> Vec<&'static str> {
+    let mut roster = CHILD_ROSTER_BASE.to_vec();
+    #[cfg(feature = "code-exec")]
+    {
+        // Placed after the execution row for readability; order is not
+        // semantically load-bearing (the per-kind filter works on sets).
+        let at = roster
+            .iter()
+            .position(|t| *t == "execute_command")
+            .map(|i| i + 1)
+            .unwrap_or(roster.len());
+        roster.insert(at, "code_cell");
+    }
+    roster
+}
+
 /// The per-kind positive face (claw-code `allowed_tools_for_subagent` form):
-/// everything the child's spawn kind may hold out of [`CHILD_ROSTER`].
+/// everything the child's spawn kind may hold out of [`child_roster`].
 ///
 /// - 探查型 (`ReadOnly`/`Researcher`/`Reviewer`): roster minus the
 ///   always-excluded table minus the whole mutating set — 只读 with teeth.
@@ -196,7 +217,7 @@ pub(super) fn child_multi_agent_config(
     // One table, two consumers (the design's 对表): the registration gate and
     // the per-kind face manifest below both derive from it.
     let always_excluded = always_excluded_tools(browser_tools);
-    let roster: Vec<String> = CHILD_ROSTER.iter().map(|s| (*s).to_string()).collect();
+    let roster: Vec<String> = child_roster().iter().map(|s| (*s).to_string()).collect();
     let child_tool_whitelist = {
         let mut map = std::collections::BTreeMap::new();
         for kind in [
@@ -513,12 +534,16 @@ mod kind_face_tests {
     /// even though the root mounts them on events, and a child face is a
     /// pinned shape, not a runtime accident. fails_when=bucket moves strip
     /// the exec face or a face silently changes size. why_new=the roster is
-    /// now an explicit table. seam=CHILD_ROSTER -> per-kind face.
+    /// now an explicit table. seam=child_roster -> per-kind face.
+    ///
+    /// Gated on `code-exec`: the pinned counts include `code_cell`, so they
+    /// describe the shipped build, not one with the engine compiled out.
+    #[cfg(feature = "code-exec")]
     #[test]
     fn the_explicit_roster_pins_the_faces() {
         let exec = allowed_tools_for_subagent(
             ChildKind::Write,
-            &CHILD_ROSTER
+            &child_roster()
                 .iter()
                 .map(|s| s.to_string())
                 .collect::<Vec<_>>(),
@@ -536,7 +561,7 @@ mod kind_face_tests {
         assert_eq!(exec.len(), 18, "the exec face is a pinned shape: {exec:?}");
         let read = allowed_tools_for_subagent(
             ChildKind::ReadOnly,
-            &CHILD_ROSTER
+            &child_roster()
                 .iter()
                 .map(|s| s.to_string())
                 .collect::<Vec<_>>(),

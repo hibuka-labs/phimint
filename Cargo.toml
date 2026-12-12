@@ -22,12 +22,15 @@ path = "src/main.rs"
 # `--no-default-features` drops the engine from the binary entirely — no
 # codexec/phi-ns compiled, no code-cell registration points. On by default
 # (today's behavior); the runtime config switch is layer ③ on top.
-default = ["code-exec"]
+default = ["code-exec", "code-exec-js"]
 code-exec = ["phi-agent/code-exec", "dep:phi-ns", "dep:phi-ns-desktop"]
 # The fallback code road: an embedded QuickJS backend for machines with no
-# Python 3. Off by default — it compiles a C interpreter (QuickJS) and a
-# build that has Python everywhere it runs does not need one. `code-exec`
-# gates the assembly both backends share, so the JS backend requires it.
+# Python 3. On by default so the fallback reaches the people it exists for:
+# a user who installs phimint on a box without Python should get a working
+# `code_cell`, not a notice telling them to rebuild with a feature they
+# cannot reach. Measured cost: +1.2 MB on a 51 MB stripped binary (2%) and
+# +35 s on a cold build (the QuickJS C sources, once per checkout).
+# `--no-default-features` still yields a binary with no code road at all.
 code-exec-js = ["code-exec", "dep:jsexec"]
 
 [dependencies]

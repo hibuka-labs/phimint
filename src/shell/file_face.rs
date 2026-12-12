@@ -426,6 +426,12 @@ pub fn resolve_road(mode: CodeExecMode) -> (CodeExecMode, Option<CodeBackend>) {
 }
 
 /// [`resolve_road`] with an explicit engine pin (`--code-backend js`).
+///
+/// Gated on `code-exec` like its caller: the probe, `degrade` and the startup
+/// notice all live behind that feature, so a build without it has nothing for
+/// this function to resolve against. `main` reaches it through the same seam
+/// either way.
+#[cfg(feature = "code-exec")]
 pub fn resolve_road_with(
     mode: CodeExecMode,
     choice: BackendChoice,
@@ -483,10 +489,20 @@ pub fn resolve_road_with(
 }
 
 /// An engine-less binary has no code road to miss: always the off shape,
-/// never a notice (disable layer ②).
+/// never a notice (disable layer ②). The pin cannot conjure an engine that
+/// was not compiled in, so `resolve_road_with` answers the same.
 #[cfg(not(feature = "code-exec"))]
 pub fn resolve_road(mode: CodeExecMode) -> (CodeExecMode, Option<CodeBackend>) {
     let _ = mode;
+    (CodeExecMode::Off, None)
+}
+
+#[cfg(not(feature = "code-exec"))]
+pub fn resolve_road_with(
+    mode: CodeExecMode,
+    choice: BackendChoice,
+) -> (CodeExecMode, Option<CodeBackend>) {
+    let _ = (mode, choice);
     (CodeExecMode::Off, None)
 }
 
