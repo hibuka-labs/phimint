@@ -906,6 +906,13 @@ pub async fn build_with_code_exec(
         ));
     }
 
+    // Diagnostics-push rescue (tool-adjustment-design §3.7): a text-only
+    // turn end injects the late-findings line as a follow_up. LAST among
+    // the follow_up claimers on purpose — an auto-continue / wrap-up nudge
+    // already holding the slot keeps it (the rescue is advice, never a
+    // hijack), and the ledger's echo suppression keeps it from looping.
+    builder = builder.middleware(crate::agent::diagnostics_push::PushRescueMiddleware::new());
+
     // Tool face (tool-adjustment-design §1.3): the init face is fixed — mount
     // what this shape of work reaches for, name the rest, and let events mount
     // the trigger-bucket tools. The candidates are rendered here because

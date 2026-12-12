@@ -58,50 +58,19 @@ pub fn mount_on_rotation(profile: &FaceProfile, activation: &ToolActivation) {
 //
 // publishDiagnostics is the false-clean rescue: findings that land after the
 // edit returned still reach the model. The LSP hook mounts `diagnostics` and
-// queues one system line; the shell's notice probe (wire.rs `notice_probe`)
-// drains the queue into the transcript — the probe is the delivery seam the
-// TUI already ticks, with product-owned wording and one-shot dedup.
-
-static PUSH_NOTICES: Mutex<std::collections::VecDeque<String>> =
-    Mutex::new(std::collections::VecDeque::new());
-
-/// Queue the rescue line for a non-empty push. Called from the LSP driver
-/// thread — cheap, no allocation beyond the line itself. `actionable`
-/// decides whether the line may tell the model to run `diagnostics`: that
-/// instruction is only honest while the name is actually on the wire
-/// (mounted by this push's row, or still up from an earlier one) — a face
-/// with no `lsp_publish` row and no `tool_search` cannot act on it.
-pub fn push_diagnostics_notice(path: &std::path::Path, count: usize, actionable: bool) {
-    let file = path
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string());
-    let instruct = if actionable {
-        " — run `diagnostics` for the full picture (LSP publish; it may lag the edit)."
-    } else {
-        " (LSP publish; it may lag the edit)."
-    };
-    PUSH_NOTICES
-        .lock()
-        .expect("push notice lock poisoned")
-        .push_back(format!(
-            "~ Diagnostics push: {count} problem(s) in `{file}` arrived after the edit{instruct}"
-        ));
-}
-
-/// Drain one pending push line (the notice probe's per-tick call).
-pub fn take_diagnostics_notice() -> Option<String> {
-    PUSH_NOTICES
-        .lock()
-        .expect("push notice lock poisoned")
-        .pop_front()
-}
+// queues one entry into the coalescing ledger
+// (`crate::agent::diagnostics_push`), whose rescue line rides the next tool
+// result's hint band (see `after_call_hint` below) or a text-only turn end
+// (`PushRescueMiddleware`) — both legs are model-visible and persisted, so
+// the notice never ends at the screen.
 
 /// The LSP publish hook: mount what the profile's `lsp_publish` row wires
-/// and queue the rescue line. The line is the push's own explanation (it
+/// and queue the rescue entry. The line is the push's own explanation (it
 /// always rides — the trigger sentence never teaches `lsp_publish`); a face
 /// that wires no row gets the notice with no mount, and the notice then
 /// stops short of telling the model to run a tool it does not have.
+/// `actionable` is honest only while the name is actually on the wire
+/// (mounted by this push's row, or still up from an earlier one).
 /// Returns the closure code-intel's `LspManager::set_publish_hook` wants;
 /// `activation` is the session's one mount ledger.
 pub fn diagnostics_publish_hook(
@@ -112,7 +81,7 @@ pub fn diagnostics_publish_hook(
         for name in profile.mounts_for_event(EventKind::LspPublish) {
             activation.activate(name);
         }
-        push_diagnostics_notice(path, count, activation.is_active("diagnostics"));
+        crate::agent::diagnostics_push::push(path, count, activation.is_active("diagnostics"));
     })
 }
 
@@ -419,6 +388,9 @@ impl ToolPolicy for TriggerPolicy {
         Ok(())
     }
 
+    /// One-shot hint for the call just made: the first-mount announcement,
+    /// and/or the diagnostics-push rescue line (§3.7) — late findings ride
+    /// this band into the model's context and the transcript.
     fn after_call_hint(
         &self,
         _tool_name: &str,
@@ -426,7 +398,14 @@ impl ToolPolicy for TriggerPolicy {
         _result: &[Content],
         _ctx: &ToolContext,
     ) -> Option<String> {
-        self.pending_hint.lock().expect("hint lock poisoned").take()
+        let mount = self.pending_hint.lock().expect("hint lock poisoned").take();
+        let rescue = crate::agent::diagnostics_push::take_line();
+        match (mount, rescue) {
+            (Some(m), Some(r)) => Some(format!("{m}\n{r}")),
+            (Some(m), None) => Some(m),
+            (None, Some(r)) => Some(r),
+            (None, None) => None,
+        }
     }
 }
 
@@ -568,25 +547,51 @@ mod tests {
         assert!(activation.is_active("history"));
     }
 
+    /// protects: the async push leg's delivery (tool-adjustment-design §3.7
+    /// 推送层) — late findings ride the next tool result's hint band, the
+    /// seam that reaches the model AND the transcript (the old notice-probe
+    /// line reached only the screen). fails_when: the model never hears
+    /// about findings that landed after the edit returned (the display-only
+    /// bug). why_new=the delivery leg is new. seam=push ledger -> hint.
+    #[tokio::test]
+    async fn late_findings_ride_the_next_tool_result_hint() {
+        let _g = crate::agent::diagnostics_push::test_guard();
+        crate::agent::diagnostics_push::push(std::path::Path::new("/w/a.rs"), 2, true);
+        let (policy, _activation) = policy();
+        let out = vec![];
+        policy
+            .after_call("read_file", &json!({"path": "a.rs"}), &out, &ctx())
+            .unwrap();
+        let hint = policy
+            .after_call_hint("read_file", &json!({}), &out, &ctx())
+            .expect("the rescue must reach the hint band");
+        assert!(hint.contains("a.rs"), "{hint}");
+        assert!(hint.contains("run `diagnostics`"), "{hint}");
+    }
+
     /// protects: the async push leg at the seam level (design §3.7 假干净
     /// 救援) — a non-empty publish mounts the diagnostics bucket and queues
-    /// exactly one rescue line for the notice probe to carry. fails_when=the
+    /// exactly one rescue line for the delivery legs to carry. fails_when=the
     /// push is silent (the false-clean bug returns) or double-fires.
     /// why_new=the leg is new.
     #[test]
     fn a_publish_push_mounts_and_queues_the_rescue() {
+        let _g = crate::agent::diagnostics_push::test_guard();
         let activation = ToolActivation::new();
         let hook = diagnostics_publish_hook(FaceProfile::face_default(), activation.clone());
         hook(std::path::Path::new("/w/src/a.rs"), 2);
         assert!(activation.is_active("diagnostics"), "the push must mount");
-        let line = take_diagnostics_notice().expect("the push must be delivered");
+        let line = crate::agent::diagnostics_push::take_line().expect("the push must be delivered");
         assert!(line.contains("2 problem(s)"), "{line}");
         assert!(line.contains("a.rs"), "{line}");
         assert!(
             line.contains("run `diagnostics`"),
             "diagnostics is on the wire — the rescue may name it: {line}"
         );
-        assert!(take_diagnostics_notice().is_none(), "one push, one line");
+        assert!(
+            crate::agent::diagnostics_push::take_line().is_none(),
+            "one push, one line"
+        );
     }
 
     /// protects: the rotation reset (§3.2 hard boundary) — hand-opened tools
@@ -699,6 +704,7 @@ mod tests {
     /// table now. seam=event -> activation.
     #[test]
     fn lifecycle_events_mount_what_the_profile_wires() {
+        let _g = crate::agent::diagnostics_push::test_guard();
         let face = custom_face(json!({
             "name": "t",
             "tools": {"resident": [], "deferred": [],
@@ -716,7 +722,7 @@ mod tests {
             "rotation mounts only what its row names"
         );
 
-        // No `lsp_publish` row on this face: the push queues its own
+        // No `lsp_publish` row on this face: the push still carries its own
         // explanation line but mounts nothing.
         let hook = diagnostics_publish_hook(face, activation.clone());
         hook(std::path::Path::new("/w/src/a.rs"), 1);
@@ -724,7 +730,8 @@ mod tests {
             !activation.is_active("diagnostics"),
             "a face that never wires lsp_publish never mounts on it"
         );
-        let line = take_diagnostics_notice().expect("the push still carries its own line");
+        let line = crate::agent::diagnostics_push::take_line()
+            .expect("the push still carries its own line");
         assert!(
             !line.contains("run `diagnostics`"),
             "the instruction names a tool this face cannot call here: {line}"

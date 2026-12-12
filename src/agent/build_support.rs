@@ -28,8 +28,8 @@ pub(super) fn register_diagnostics(
     );
     // The async push leg (tool-adjustment-design §3.7): a non-empty
     // publishDiagnostics mounts what the profile's `lsp_publish` row wires
-    // and queues the false-clean rescue line; the shell's notice probe
-    // carries it into the transcript.
+    // and queues the false-clean rescue entry; the hint band and the
+    // turn-end rescue carry it to the model (see `diagnostics_push`).
     lsp_manager.set_publish_hook(crate::agent::trigger::diagnostics_publish_hook(
         profile, activation,
     ));

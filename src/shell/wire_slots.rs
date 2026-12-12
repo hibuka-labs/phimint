@@ -136,13 +136,6 @@ pub fn notice_probe() -> NoticeProbe {
         if let Some(notice) = crate::model::auth_watch::take_notice() {
             out.push(notice);
         }
-        // The diagnostics push leg (tool-adjustment-design §3.7 推送层): one
-        // system line per non-empty publishDiagnostics — the false-clean
-        // rescue. The queue is drained one line per tick, matching the
-        // probe's one-shot contract.
-        while let Some(line) = crate::agent::trigger::take_diagnostics_notice() {
-            out.push(line);
-        }
         out
     })
 }

@@ -49,11 +49,11 @@ mod budget;
 mod build;
 mod build_support;
 mod code_road;
-mod diagnostics_push;
 /// The QuickJS fallback's host-call seam (see the JS code-road design).
 #[cfg(feature = "code-exec-js")]
 mod js_host;
 pub mod deferred;
+mod diagnostics_push;
 pub mod faces;
 pub mod gate;
 mod instructions;

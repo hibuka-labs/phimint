@@ -9,7 +9,7 @@
 //! ruby-lsp, intelephense); no server means fall back to a shell build
 //! command (`cargo check` and friends).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,8 +22,13 @@ use serde_json::{Value, json};
 
 /// Upper bound on waiting for an LSP server handshake (cold start is ~1-2 s; this is the fallback).
 const STARTUP_TIMEOUT_MS: u64 = 15_000;
-/// Settle time after sync, letting save-time checks (rust-analyzer's checkOnSave) run.
-const SETTLE_MS: u64 = 2_000;
+/// How long to wait for the servers to answer a changed sync before the
+/// report admits it may lag. Replaces the blind settle: the fast path —
+/// every changed doc answered — returns immediately, and the slow path
+/// waits this long before labeling instead of lying (the false-clean bug).
+const CONVERGE_BUDGET_MS: u64 = 4_000;
+/// Converge poll interval.
+const CONVERGE_POLL_MS: u64 = 250;
 
 /// The tool that pulls current LSP diagnostics (pull-style, multi-server).
 pub struct DiagnosticsTool {
@@ -141,8 +146,26 @@ impl Tool for DiagnosticsTool {
             ))]);
         }
 
-        // 3) Settle: give save-time checks time to run check + publish.
-        tokio::time::sleep(Duration::from_millis(SETTLE_MS)).await;
+        // 3) Converge: a clean cache is only honest once the servers have
+        // answered the changed docs (the false-clean guard). Bounded wait —
+        // the fast path returns as soon as the answers land — and whatever
+        // is still pending goes into the report as a lag note.
+        let unpublished = wait_converged_by(
+            {
+                let clients = clients.clone();
+                move || {
+                    clients
+                        .iter()
+                        .flat_map(|c| c.awaiting_publish())
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .into_iter()
+                        .collect()
+                }
+            },
+            Duration::from_millis(CONVERGE_BUDGET_MS),
+            Duration::from_millis(CONVERGE_POLL_MS),
+        )
+        .await;
 
         // 4) Merge the per-server snapshots, filter by range, format.
         let snapshot: Vec<_> = clients.iter().flat_map(|c| c.snapshot()).collect();
@@ -154,7 +177,11 @@ impl Tool for DiagnosticsTool {
             None => snapshot,
         };
         let summary = format_diagnostics(&filtered, &root);
-        Ok(vec![Content::text(summary)])
+        Ok(vec![Content::text(with_stale_note(
+            summary,
+            &unpublished,
+            &root,
+        ))])
     }
 }
 
@@ -178,6 +205,60 @@ async fn wait_ready(clients: &[Arc<LspClient>]) {
 /// The first health error, or `None` when every server is ready.
 fn first_health_error(clients: &[Arc<LspClient>]) -> Option<String> {
     clients.iter().find_map(|c| c.health().err())
+}
+
+/// Poll the staleness probe until every changed doc has been answered or
+/// the budget expires; returns whatever is still pending. The probe is
+/// injected (the real one unions every client's `awaiting_publish`) so the
+/// timing contract is testable without a live server.
+async fn wait_converged_by<F: Fn() -> Vec<PathBuf>>(
+    probe: F,
+    budget: Duration,
+    tick: Duration,
+) -> Vec<PathBuf> {
+    let deadline = tokio::time::Instant::now() + budget;
+    loop {
+        let pending = probe();
+        if pending.is_empty() {
+            return Vec::new(); // the fast path — the answers landed.
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return pending; // the report must admit the lag.
+        }
+        tokio::time::sleep(tick).await;
+    }
+}
+
+/// The honesty note for still-unanswered docs: names up to five (relative
+/// to the root), counts the rest. `None` when nothing is pending — a
+/// report the servers vouch for needs no disclaimer.
+fn stale_note(unpublished: &[PathBuf], root: &Path) -> Option<String> {
+    if unpublished.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = unpublished
+        .iter()
+        .take(5)
+        .map(|p| p.strip_prefix(root).unwrap_or(p).display().to_string())
+        .collect();
+    let mut files = names.join(", ");
+    if unpublished.len() > 5 {
+        files.push_str(&format!(", +{} more", unpublished.len() - 5));
+    }
+    Some(format!(
+        "note: {} file(s) have not been re-published since their edits ({files}) — \
+         the results above may lag; re-run `diagnostics` or run the build for authority.",
+        unpublished.len()
+    ))
+}
+
+/// Append the honesty note to the summary (pure assembly — the tested part).
+fn with_stale_note(mut summary: String, unpublished: &[PathBuf], root: &Path) -> String {
+    if let Some(note) = stale_note(unpublished, root) {
+        summary.push('\n');
+        summary.push_str(&note);
+    }
+    summary
 }
 
 #[cfg(test)]
@@ -250,5 +331,94 @@ mod tests {
             text(&out)
         );
         assert!(text(&out).contains("cargo check"), "{}", text(&out));
+    }
+
+    // ── The false-clean guard: converge wait + honesty note ─────────────
+
+    /// protects: the fast path — once every changed doc has been answered
+    /// the wait returns immediately (no blind settle on every call).
+    /// fails_when: the tool always pays the full budget.
+    #[tokio::test]
+    async fn converge_returns_early_once_the_answers_land() {
+        let polls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let probe_polls = polls.clone();
+        let pending = wait_converged_by(
+            move || {
+                if probe_polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2 {
+                    vec![PathBuf::from("/w/a.rs")]
+                } else {
+                    vec![]
+                }
+            },
+            Duration::from_millis(500),
+            Duration::from_millis(5),
+        )
+        .await;
+        assert!(pending.is_empty(), "converged — early return");
+        assert!(
+            polls.load(std::sync::atomic::Ordering::SeqCst) <= 3,
+            "returned long before the budget"
+        );
+    }
+
+    /// protects: the slow path — docs still unanswered at the budget are
+    /// reported, so the caller can admit the lag instead of claiming clean
+    /// (the false-clean bug). fails_when: a cold cache is reported as "no
+    /// problems" with no disclaimer.
+    #[tokio::test]
+    async fn converge_reports_the_still_pending_after_the_budget() {
+        let late = wait_converged_by(
+            || vec![PathBuf::from("/w/a.rs")],
+            Duration::from_millis(30),
+            Duration::from_millis(5),
+        )
+        .await;
+        assert_eq!(
+            late,
+            vec![PathBuf::from("/w/a.rs")],
+            "the unanswered doc must be reported"
+        );
+    }
+
+    /// protects: the note is honest and locatable — names the files
+    /// relative to the root, says what it means ("may lag"), and never
+    /// appears for a report the servers vouch for. fails_when: absolute
+    /// paths leak, or a converged report carries a scare note.
+    #[test]
+    fn the_stale_note_names_the_files_relative_to_the_root() {
+        let note = stale_note(&[PathBuf::from("/w/src/a.rs")], Path::new("/w")).expect("note");
+        assert!(note.contains("src/a.rs"), "{note}");
+        assert!(note.contains("may lag"), "{note}");
+        assert!(stale_note(&[], Path::new("/w")).is_none());
+    }
+
+    /// protects: the note only rides a report with unanswered docs — a
+    /// report the servers vouch for comes back untouched. fails_when: every
+    /// report grows a scare note, or a lagging one loses it.
+    #[test]
+    fn the_note_only_rides_a_report_with_unanswered_docs() {
+        let root = Path::new("/w");
+        assert_eq!(
+            with_stale_note("clean".to_string(), &[], root),
+            "clean",
+            "a vouched report needs no disclaimer"
+        );
+        let ridden = with_stale_note("errs".to_string(), &[PathBuf::from("/w/a.rs")], root);
+        assert!(ridden.starts_with("errs\n"), "{ridden}");
+        assert!(ridden.contains("may lag"), "{ridden}");
+    }
+
+    /// protects: the list caps at five with the rest counted (the note is
+    /// one line, not a wall). fails_when: the note floods the report.
+    #[test]
+    fn the_stale_note_caps_the_file_list() {
+        let files: Vec<PathBuf> = (0..7)
+            .map(|i| PathBuf::from(format!("/w/f{i}.rs")))
+            .collect();
+        let note = stale_note(&files, Path::new("/w")).expect("note");
+        assert!(note.contains("f4.rs"), "{note}");
+        assert!(!note.contains("f5.rs"), "the list caps at five: {note}");
+        assert!(note.contains("+2 more"), "{note}");
+        assert!(note.contains("7 file(s)"), "{note}");
     }
 }
