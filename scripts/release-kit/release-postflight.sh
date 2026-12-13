@@ -71,6 +71,32 @@ for r in agent-base agent-works phi-kernel-tools phi-agent phi-tui code-intel ph
   done
 done
 
+say "== ⑤ 安装可达性（mac 可验的用户路径） =="
+if [ -n "$VER" ]; then
+  # 5a. Release 资产活着（installer + sha256 清单）
+  for asset in install.sh install.ps1 sha256sums.txt; do
+    code=$(curl -s -m 8 -o /dev/null -w '%{http_code}' -L \
+      "https://github.com/hibuka-labs/phimint/releases/download/v${VER}/${asset}" 2>/dev/null || echo 000)
+    [ "$code" = 200 ] && pass "资产 ${asset}（HTTP 200）" || fail "资产 ${asset} 不可取（HTTP ${code}）"
+  done
+  # 5b. 沙箱真装一遍（bash 安装路径 = 用户主路径）
+  smoke=$(mktemp -d)
+  if HOME="$smoke" bash -c "curl -fsSL -m 30 https://raw.githubusercontent.com/hibuka-labs/phimint/v${VER}/install.sh 2>/dev/null | bash -s -- --version ${VER}" >/dev/null 2>&1; then
+    pass "install.sh 沙箱安装成功（v${VER}）"
+  else
+    note "install.sh 沙箱装未过——可能安装器不收 --version 参数或资产未同步，人工跑一遍确认"
+  fi
+  rm -rf "$smoke"
+  # 5c. npm / brew 对版
+  nv=$(npm view phimint version 2>/dev/null || true)
+  [ "$nv" = "$VER" ] && pass "npm phimint@${VER}" || note "npm 线上 ${nv:-不可达} ≠ ${VER}（npm 发布滞后可等）"
+  bv=$(curl -s -m 8 "https://raw.githubusercontent.com/hibuka-labs/homebrew-tap/main/Formula/phimint.rb" 2>/dev/null | grep -oE 'version "[0-9.]+"' | head -1 | tr -dc '0-9.')
+  [ "$bv" = "$VER" ] && pass "brew formula ${VER}" || note "brew formula ${bv:-不可达} ≠ ${VER}"
+  note "winget/ps1：Windows 真装只能在 Windows 上验——本闸验到 PR+schema 为止"
+else
+  note "未传 phimint 版本号，安装可达性跳过"
+fi
+
 rm -rf "$tmp"
 say ""
 if [ "$FAIL" = 0 ]; then say "✅ 发布完成——回执/CI/tag 三样全绿"; exit 0
