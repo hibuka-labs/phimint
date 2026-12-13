@@ -18,16 +18,20 @@ note() { printf '  · %s\n' "$*"; }
 
 say "== ① crates.io 回执（矩阵目标列） =="
 tmp=$(mktemp -d)
-grep -oE '^\| [a-z-]+ \| [^|]+ \| \*\*[^*]+\*\*' "$MATRIX" | awk -F'|' '{gsub(/^ | $/,"",$2); t=$3; gsub(/[* ]/,"",t); print $2, t}' > "$tmp/list"
+# The matrix row is: | crate | 当前已发 | 目标 | 依据 |
+# Split on '|', the cells land at $2=crate, $3=already published, $4=target.
+# The target is what the receipt must say — $3 is the column that was
+# published BEFORE this round, so comparing against it reads every crate
+# as wrong.
+grep -oE '^\| [a-z-]+ \| [^|]+ \| \*\*[^*]+\*\*' "$MATRIX" | awk -F'|' '{gsub(/^ | $/,"",$2); t=$4; gsub(/[* ]/,"",t); print $2, t}' > "$tmp/list"
+# Sequential with a pause: nine parallel curls to crates.io get the whole
+# batch rate-limited, and a crate that is merely unreachable reads as a
+# failed receipt.
 while read -r c want; do
-  ( curl -s -m 5 -A "postflight" "https://crates.io/api/v1/crates/${c}" 2>/dev/null \
-      | python3 -c "import sys,json;print(json.load(sys.stdin)['crate']['max_stable_version'])" 2>/dev/null \
-      > "$tmp/${c}.got" || true ) &
-done < "$tmp/list"
-wait
-while read -r c want; do
-  got=$(cat "$tmp/${c}.got" 2>/dev/null || true)
+  got=$(curl -s -m 15 -A "postflight" "https://crates.io/api/v1/crates/${c}" 2>/dev/null \
+      | python3 -c "import sys,json;print(json.load(sys.stdin)['crate']['max_stable_version'])" 2>/dev/null || true)
   [ "$got" = "$want" ] && pass "${c} ${got}" || fail "${c} 目标 ${want}，线上 ${got:-不可达}"
+  sleep 1
 done < "$tmp/list"
 
 say "== ② 家族 CI（等绿，上限 10 分钟） =="
