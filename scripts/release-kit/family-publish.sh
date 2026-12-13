@@ -97,7 +97,10 @@ publish_one() {
 Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
 Co-authored-by: Codex <codex@openai.com>
 Co-authored-by: Cursor <cursoragent@cursor.com>"
-    git push -q origin main && echo "  pushed stripped form" )
+    for rm in $(git remote); do
+      git push -q "$rm" main 2>/dev/null && echo "  pushed → $rm" \
+        || echo "  ⚠ $rm 推送失败——镜像待补（收尾重试）"
+    done )
   # 回执核验（crates.io 可见才算数）
   sleep 5
   curl -s -A "release-check" "https://crates.io/api/v1/crates/$crate" \

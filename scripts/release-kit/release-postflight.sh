@@ -58,6 +58,19 @@ else
   note "未传 phimint 版本号，tag/Release 核对跳过（用法: release-postflight.sh <version>）"
 fi
 
+say "== ④ 镜像同步（origin = gitee / atomgit / codeup） =="
+for r in agent-base agent-works phi-kernel-tools phi-agent phi-tui code-intel phi-agent-tui phimint codexec-js; do
+  d="$WORKSPACE/$r"; [ -d "$d/.git" ] || continue
+  head=$(git -C "$d" ls-remote origin main 2>/dev/null | awk '{print $1}')
+  for rm in $(git -C "$d" remote); do
+    [ "$rm" = origin ] && continue
+    rh=$(git -C "$d" ls-remote "$rm" main 2>/dev/null | awk '{print $1}')
+    if [ -z "$rh" ]; then fail "${r}/${rm} main 不可达"
+    elif [ "$rh" = "$head" ]; then pass "${r}/${rm} 同步"
+    else fail "${r}/${rm} 落后（${rh:0:7} ≠ origin ${head:0:7}）——补: git -C ${r} push ${rm} main"; fi
+  done
+done
+
 rm -rf "$tmp"
 say ""
 if [ "$FAIL" = 0 ]; then say "✅ 发布完成——回执/CI/tag 三样全绿"; exit 0
