@@ -72,7 +72,7 @@ const ENV_FAILURE_MARKERS: [&str; 5] = [
     "no worker available",
     // The QuickJS fallback's deaths carry the same meaning: the interpreter
     // is gone, so the face must flip rather than the model retry code. These
-    // three are the exact strings `jsexec/src/engine.rs` produces — a marker
+    // three are the exact strings `codexec-js/src/engine.rs` produces — a marker
     // that never matches is worse than no marker, because it looks handled.
     "failed to spawn jsexec worker",
     "jsexec worker is gone",
@@ -410,7 +410,7 @@ pub(crate) fn resolve_backend_forced(
 /// Whether this build can run the JS backend.
 #[cfg(feature = "code-exec-js")]
 pub(crate) fn js_available() -> bool {
-    jsexec::available()
+    codexec_js::available()
 }
 
 #[cfg(not(feature = "code-exec-js"))]
@@ -901,7 +901,7 @@ mod tests {
     }
 
     /// A dead JS worker must flip the face exactly like a dead Python worker.
-    /// These are jsexec's real strings (`jsexec/src/engine.rs:177,206,256`) —
+    /// These are jsexec's real strings (`codexec-js/src/engine.rs:177,206,256`) —
     /// the plan's `"could not spawn jsexec worker"` matched nothing, so this
     /// test would have passed against a marker that never fires.
     #[test]

@@ -299,11 +299,11 @@ pub async fn build_with_code_exec(
     ) {
         (Some(crate::shell::file_face::CodeBackend::Js), Some(scope)) => {
             Some(CodeRoadEngine::JsTool {
-                tool: Arc::new(jsexec::JsCellTool::new(
+                tool: Arc::new(codexec_js::JsCellTool::new(
                     Arc::new(crate::agent::js_host::PhimintHostCalls::new(
                         code_artifacts_dir(scope),
                     )),
-                    jsexec::Limits::default(),
+                    codexec_js::Limits::default(),
                 )),
             })
         }

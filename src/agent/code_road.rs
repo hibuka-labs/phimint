@@ -303,7 +303,7 @@ impl CodeRoadEngine {
         match self {
             Self::Tool { engine, .. } | Self::Act { engine, .. } => engine.prompt_face(),
             // The JS backend has no namespace packs — its whole teaching
-            // surface is the tool description (`jsexec::DESCRIPTION`), which
+            // surface is the tool description (`codexec_js::DESCRIPTION`), which
             // the model reads on every call. Nothing to seed here.
             #[cfg(feature = "code-exec-js")]
             Self::JsTool { .. } => String::new(),

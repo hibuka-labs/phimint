@@ -7,8 +7,8 @@
 
 #![cfg(feature = "code-exec-js")]
 
-use jsexec::futures_util_lite::BoxFuture;
-use jsexec::HostCalls;
+use codexec_js::futures_util_lite::BoxFuture;
+use codexec_js::HostCalls;
 use serde_json::Value;
 use std::path::PathBuf;
 
