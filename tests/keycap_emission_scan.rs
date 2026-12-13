@@ -8,7 +8,15 @@ use phi_agent::{RuntimeEvent, SessionId};
 use phi_agent_tui::app::{App, TuiEvent};
 use phi_agent_tui::render;
 use ratatui::Terminal;
+use ratatui::TerminalOptions;
+use ratatui::Viewport;
 use ratatui::backend::CrosstermBackend;
+use ratatui::layout::Rect;
+
+/// The height the scan renders at. The transcript is ~2.4 KB of chunks, which
+/// at the narrowest scanned width (40) needs ~60 lines; 200 leaves room so
+/// nothing is clipped away before the scan reads the bytes.
+const SCAN_H: u16 = 200;
 
 fn text_delta(text: &str) -> TuiEvent {
     TuiEvent::Runtime(RuntimeEvent::TextDelta {
@@ -38,7 +46,19 @@ fn drive(w: u16, chunks: &[&str]) -> Vec<String> {
 
     let sink = SharedSink(Rc::new(RefCell::new(Vec::new())));
     let backend = CrosstermBackend::new(sink.clone());
-    let mut terminal = Terminal::new(backend).expect("terminal");
+    // A FIXED viewport, not the default fullscreen one: `Terminal::new` asks
+    // the ambient terminal for its size, and on a runner with no TTY that
+    // query fails (crossterm falls back to `tput` and returns the stale
+    // errno — EAGAIN / "Resource temporarily unavailable"). The scan reads
+    // the bytes the backend emits, so the size it wants is the width under
+    // test — never the width of whatever terminal the test happens to run in.
+    let mut terminal = Terminal::with_options(
+        backend,
+        TerminalOptions {
+            viewport: Viewport::Fixed(Rect::new(0, 0, w, SCAN_H)),
+        },
+    )
+    .expect("terminal");
     let mut app = App::new();
     let mut findings = Vec::new();
 
