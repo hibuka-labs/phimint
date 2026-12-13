@@ -67,7 +67,24 @@ for r in agent-base agent-works phi-kernel-tools phi-agent phi-tui code-intel ph
     rh=$(git -C "$d" ls-remote "$rm" main 2>/dev/null | awk '{print $1}')
     if [ -z "$rh" ]; then fail "${r}/${rm} main 不可达"
     elif [ "$rh" = "$head" ]; then pass "${r}/${rm} 同步"
-    else fail "${r}/${rm} 落后（${rh:0:7} ≠ origin ${head:0:7}）——补: git -C ${r} push ${rm} main"; fi
+    else
+      # A mirror may carry ONE overlay commit on top of origin's main —
+      # phimint's China mirrors do (scripts/sync-cn.py writes the Chinese
+      # README as a single commit rebuilt on top). So the hashes differ by
+      # design; what matters is that the mirror carries origin's main.
+      # Judge that, and only complain when it does not.
+      carried=0
+      if git -C "$d" fetch -q "$rm" main 2>/dev/null; then
+        if git -C "$d" merge-base --is-ancestor "$head" "$rh" 2>/dev/null; then
+          carried=1
+        fi
+      fi
+      if [ "$carried" = 1 ]; then
+        pass "${r}/${rm} 同步（含中文首页 overlay）"
+      else
+        fail "${r}/${rm} 落后（${rh:0:7} 未包含 origin ${head:0:7}）——补: git -C ${r} push ${rm} main"
+      fi
+    fi
   done
 done
 
