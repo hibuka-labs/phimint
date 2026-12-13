@@ -177,9 +177,17 @@ scoop bucket add hibuka-labs https://github.com/hibuka-labs/scoop-bucket
 scoop install phimint                    # Scoop
 ```
 
+Also on Windows, [winget](https://learn.microsoft.com/windows/package-manager/winget/)
+(the Windows Package Manager, built into Windows 11 and recent Windows 10):
+
+```powershell
+winget install hibuka-labs.phimint       # winget
+```
+
 Upgrade: `phimint update` for one-liner installs, or `brew upgrade phimint` /
 `npm install -g phimint@latest` / `cargo install phimint --force` /
-`scoop update phimint` — matching how you installed.
+`scoop update phimint` / `winget upgrade hibuka-labs.phimint` — matching how
+you installed.
 
 `phimint update` verifies the artifact's SHA-256 *and* its minisign signature
 against the release key embedded in the binary — a checksum that arrives in
