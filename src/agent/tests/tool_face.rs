@@ -272,7 +272,7 @@ async fn wire_budget_totals_pinned() {
         capture_init_wire(&tmp, &crate::agent::faces::FaceProfile::face_default()).await;
     let system_chars: usize = system_prompts
         .iter()
-        .map(|s| normalize_budget_prompt(s).chars().count())
+        .map(|s| normalize_budget_prompt(s, tmp.path()).chars().count())
         .sum();
     let tools_bytes = serde_json::to_vec(&tools).unwrap().len();
     assert_eq!(
@@ -301,7 +301,7 @@ async fn wire_budget_totals_pinned() {
 /// becomes a fixed-length placeholder, and the instruction section (the
 /// user's own files, appended after a `---` fence) is dropped, because it
 /// is the user's content and not the product's prompt at all.
-fn normalize_budget_prompt(prompt: &str) -> String {
+fn normalize_budget_prompt(prompt: &str, workspace: &std::path::Path) -> String {
     // The instruction section is the user's own files: each one is appended
     // after a `---` fence and trails a `<!-- source: FILENAME -->` label.
     // It is user content, not the product's prompt, so it leaves the count.
@@ -316,31 +316,23 @@ fn normalize_budget_prompt(prompt: &str) -> String {
             product_part.replace_range(fence..section_end, "");
         }
     }
-    // The memory root appears twice in the memory block; it is an absolute
-    // path whose length follows the home directory and the workspace path.
-    // Its shape is fixed (`<home>/.claude/projects/<slug>/memory`), so the
-    // whole run is replaced in one pass, whatever the home and slug are.
-    let mut normalized = String::with_capacity(product_part.len());
-    let mut rest = product_part.as_str();
-    while let Some(start) = rest.find("/.claude/projects/") {
-        let tail = &rest[start..];
-        let end = tail.find("/memory").map(|i| i + "/memory".len());
-        match end {
-            Some(end) => {
-                // The home directory sits in front of `.claude/projects/` and
-                // its length varies too, so the run starts at the home root:
-                // the placeholder covers the whole absolute path.
-                let home = crate::paths::home_dir().to_string_lossy().into_owned();
-                let run_start = rest[..start].rfind(&home).unwrap_or(start);
-                normalized.push_str(&rest[..run_start]);
-                normalized.push_str("<memory_root>");
-                rest = &tail[end..];
-            }
-            None => break,
-        }
-    }
-    normalized.push_str(rest);
-    normalized
+    // The memory root appears twice in the memory block. It is an absolute
+    // path — `<home>/.claude/projects/<slug>/memory` — and BOTH halves of it
+    // follow the machine: the home directory, and the slug, which is derived
+    // from the workspace path (`project_slug`: every non-alphanumeric char
+    // becomes `-`). Its length therefore differs per machine and per
+    // workspace, and it is spelled with the OS separator (`/` on unix, `\`
+    // on Windows).
+    //
+    // So the run is replaced by asking the framework for the exact path it
+    // substituted, rather than by matching the path's shape: the same
+    // `MemoryConfig::claude_compatible` the builder used, for the same
+    // workspace. That is exact on every platform — no separator guessing.
+    let memory_root = MemoryConfig::claude_compatible(workspace)
+        .memory_root
+        .display()
+        .to_string();
+    product_part.replace(&memory_root, "<memory_root>")
 }
 /// The names face-lite drops — the sweep list for the batch-face pin below.
 /// Derived, not transcribed: whatever the face does not carry must be
