@@ -30,7 +30,11 @@ bash scripts/release-kit/family-publish.sh
 （记每步起止时间——下次对 45min 预算复盘）。
 
 代理：`deploy/.env` 配 `RELEASE_PROXY=socks5h://127.0.0.1:2222` 即走代理（脚本 3 秒探活，
-不通自动裸连，代理永不阻断发布）；不配就直连。
+不通自动裸连，代理永不阻断发布）；不配就直连。**代理只给国外站（crates.io/GitHub）**，
+国内站（Gitee/npm 镜像等）由 NO_PROXY 放行走直连。
+隧道（临时 ECS）：`.env` 再配 `RELEASE_PROXY_SSH=账号@IP`，`bash scripts/release-kit/proxy-tunnel.sh`
+起/收（`--down`）；密钥免密为先（ECS 创建时注入公钥），密码登录则你手工
+`ssh -C -N -D 2222 账号@IP` 一次（密码不过文件），agent 只用本地端口。
 
 ## 硬规矩
 

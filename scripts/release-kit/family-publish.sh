@@ -14,7 +14,10 @@ if [ "${1:-}" = "--from" ]; then FROM="${2:-}"; fi
 
 say() { printf '\n== %s\n' "$*"; }
 
-# 代理（deploy/.env 的 RELEASE_PROXY）：探活通就用，不通裸连——代理永不阻断发布
+# 代理（deploy/.env 的 RELEASE_PROXY）：探活通就用，不通裸连——代理永不阻断发布。
+# 只给国外站点用：NO_PROXY 放行国内（gitee 镜像、npm 镜像等）走直连。
+NO_PROXY="${NO_PROXY:-localhost,127.0.0.1,.cn,gitee.com,.gitee.io,npmmirror.com,aliyuncs.com,taobao.org,oschina.net}"
+export NO_PROXY
 if [ -z "${ALL_PROXY:-}${HTTPS_PROXY:-}" ] && [ -f "$WORKSPACE/phimint/deploy/.env" ]; then
   P=$(grep '^RELEASE_PROXY=' "$WORKSPACE/phimint/deploy/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true)
   if [ -n "$P" ] && curl -s -m 3 -x "$P" -o /dev/null https://crates.io 2>/dev/null; then
