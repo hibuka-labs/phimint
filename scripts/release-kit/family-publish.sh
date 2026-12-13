@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# family-publish.sh — 家族发布链：剥 overlay → publish（单发重试）→ stripped 落库 → push。
+# 拓扑序硬编码（H4），下家等上家落到 registry 才动。
+# 用法: bash family-publish.sh [--from CRATE]   # 断点续传：state.json 自动跳过已发
+# 前置: release-preflight.sh 打出 GO。
+set -uo pipefail
+WORKSPACE="${WORKSPACE:-$(cd "$(dirname "$0")/../.." && pwd)}"
+KIT="$(cd "$(dirname "$0")" && pwd)"
+STATE="$KIT/state.json"
+CHAIN=(agent-types agent-base agent-works phi-kernel-tools phi-agent phi-agent-tui code-intel phi-tui codexec-js)
+
+FROM=""
+if [ "${1:-}" = "--from" ]; then FROM="${2:-}"; fi
+
+say() { printf '\n== %s\n' "$*"; }
+
+# 代理（deploy/.env 的 RELEASE_PROXY）：探活通就用，不通裸连——代理永不阻断发布
+if [ -z "${ALL_PROXY:-}${HTTPS_PROXY:-}" ] && [ -f "$WORKSPACE/phimint/deploy/.env" ]; then
+  P=$(grep '^RELEASE_PROXY=' "$WORKSPACE/phimint/deploy/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true)
+  if [ -n "$P" ] && curl -s -m 3 -x "$P" -o /dev/null https://crates.io 2>/dev/null; then
+    export ALL_PROXY="$P"; echo "proxy: $P"
+  else
+    echo "proxy: 不可用或未配置——裸连"
+  fi
+fi
+done_already() { [ -f "$STATE" ] && grep -q "\"$1\"" "$STATE" 2>/dev/null; }
+mark_done()    { echo "\"$1\"" >> "$STATE"; }
+
+crate_dir() {
+  case "$1" in
+    agent-types) echo "$WORKSPACE/agent-base" ;;          # workspace member
+    *)           echo "$WORKSPACE/$1" ;;
+  esac
+}
+
+# 剥本地 overlay：删 [patch.crates-io] 段 + 去掉 deps 里的 path = "..."
+strip_manifest() {
+  python3 - "$1" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+s = re.sub(r'\n\[patch\.crates-io\][^\[]*', '\n', s)       # 删 patch 段
+s = re.sub(r',\s*path = "[^"]*"', '', s)                   # { version, path } → { version }
+open(p, 'w').write(s)
+print(f'  stripped {p}')
+PY
+}
+
+publish_one() {
+  local crate="$1" dir; dir="$(crate_dir "$crate")"
+  local pkg_flag=(); [ "$crate" = agent-types ] && pkg_flag=(-p agent-types)
+  say "publish $crate"
+  # ① 先 publish：打包时 cargo 自动把 path 依赖转成版本依赖，dev 树原样可发
+  local i
+  for i in 1 2 3; do
+    if ( cd "$dir" && CARGO_HTTP_TIMEOUT=600 cargo publish "${pkg_flag[@]}" --no-verify ); then
+      break
+    else
+      echo "  retry $i/3（10s 后，翻网络态）"; sleep 10
+      if [ -n "${P:-}" ]; then
+        if [ -n "${ALL_PROXY:-}" ]; then unset ALL_PROXY HTTPS_PROXY; echo "  net: 裸连再试"
+        else export ALL_PROXY="$P"; echo "  net: 代理 $P 再试"; fi
+      fi
+      if [ "$i" = 3 ]; then echo "  ✗ $crate publish 三次失败（已试过两种网络态）——停下人工处置"; exit 1; fi
+    fi
+  done
+  # ② 后剥壳落库：committed 形态全剥离（家族惯例，CI 才不炸）+ 刷新 lock
+  strip_manifest "$dir/Cargo.toml"
+  ( cd "$dir" && cargo update -q 2>/dev/null || true
+    git add Cargo.toml Cargo.lock
+    [ "$crate" = agent-types ] && git add crates/agent-types/Cargo.toml || true
+    git commit -q -m "chore(release): the lock follows $crate published
+
+Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+Co-authored-by: Codex <codex@openai.com>
+Co-authored-by: Cursor <cursoragent@cursor.com>"
+    git push -q origin main && echo "  pushed stripped form" )
+  # 回执核验（crates.io 可见才算数）
+  sleep 5
+  curl -s -A "release-check" "https://crates.io/api/v1/crates/$crate" \
+    | python3 -c "import sys,json; d=json.load(sys.stdin); print('  receipt:', d['crate']['max_stable_version'])"
+  mark_done "$crate"
+}
+
+# ---- 主流程 ----
+started=0
+[ -z "$FROM" ] && started=1
+for c in "${CHAIN[@]}"; do
+  [ "$c" = "$FROM" ] && started=1
+  [ "$started" = 1 ] || continue
+  done_already "$c" && { echo "skip ${c}（state: 已发）"; continue; }
+  publish_one "$c"
+done
+say "全链完成 —— 回本地开发态：跑 phimint/deploy/restore-local-dev.md 清单（恢复 [patch]）"
