@@ -6,8 +6,14 @@
 # 用法: bash release-postflight.sh [phimint-version]   # 如 0.17.0
 # 退出码: 0 = 全绿；1 = 有红（逐条打印）
 set -uo pipefail
-WORKSPACE="${WORKSPACE:-$(cd "$(dirname "$0")/../.." && pwd)}"
-MATRIX="$WORKSPACE/phimint/deploy/version-matrix.md"
+# The gate looks at the WHOLE family: the repos live BESIDE phimint, and the
+# matrix lives INSIDE it. Resolving the workspace from the script's own
+# location (scripts/release-kit/ → repo root → its parent) keeps both true
+# whatever directory the script is invoked from.
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+WORKSPACE="${WORKSPACE:-$(cd "$REPO_ROOT/.." && pwd)}"
+MATRIX="$REPO_ROOT/deploy/version-matrix.md"
 VER="${1:-}"
 FAIL=0
 
@@ -28,8 +34,15 @@ grep -oE '^\| [a-z-]+ \| [^|]+ \| \*\*[^*]+\*\*' "$MATRIX" | awk -F'|' '{gsub(/^
 # batch rate-limited, and a crate that is merely unreachable reads as a
 # failed receipt.
 while read -r c want; do
-  got=$(curl -s -m 15 -A "postflight" "https://crates.io/api/v1/crates/${c}" 2>/dev/null \
-      | python3 -c "import sys,json;print(json.load(sys.stdin)['crate']['max_stable_version'])" 2>/dev/null || true)
+  got=""
+  # crates.io answers 429/5xx under load; one retry separates a transient
+  # miss from a crate that is really not published.
+  for attempt in 1 2 3; do
+    got=$(curl -s -m 20 -A "postflight" "https://crates.io/api/v1/crates/${c}" 2>/dev/null \
+        | python3 -c "import sys,json;print(json.load(sys.stdin)['crate']['max_stable_version'])" 2>/dev/null || true)
+    [ -n "$got" ] && break
+    sleep 3
+  done
   [ "$got" = "$want" ] && pass "${c} ${got}" || fail "${c} 目标 ${want}，线上 ${got:-不可达}"
   sleep 1
 done < "$tmp/list"
@@ -54,7 +67,7 @@ fi
 
 say "== ③ phimint tag / Release =="
 if [ -n "$VER" ]; then
-  git -C "$WORKSPACE/phimint" ls-remote --tags origin "v${VER}" 2>/dev/null | grep -q . \
+  git -C "$REPO_ROOT" ls-remote --tags origin "v${VER}" 2>/dev/null | grep -q . \
     && pass "tag v${VER} 在 origin" || fail "tag v${VER} 不在 origin"
   gh release view "v${VER}" -R hibuka-labs/phimint >/dev/null 2>&1 \
     && pass "GitHub Release v${VER} 在位" || fail "GitHub Release v${VER} 缺失"
@@ -95,10 +108,38 @@ done
 say "== ⑤ 安装可达性（mac 可验的用户路径） =="
 if [ -n "$VER" ]; then
   # 5a. Release 资产活着（installer + sha256 清单）
+  #
+  # Two different facts, checked separately:
+  #   - the asset is PUBLISHED: the release API is the authoritative list
+  #     (it does not go through the blob-storage CDN, which drops
+  #     connections from time to time and made this check flip between red
+  #     and green on a release that was perfectly fine);
+  #   - the asset DOWNLOADS: one real fetch through the CDN, with retries.
+  published=$(curl -s -m 30 "https://api.github.com/repos/hibuka-labs/phimint/releases/tags/v${VER}" 2>/dev/null \
+    | python3 -c "
+import sys,json
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    print(''); raise SystemExit
+names={a['name']: a.get('size',0) for a in d.get('assets',[])}
+print(' '.join(n for n,s in names.items() if s>0))
+" 2>/dev/null || true)
   for asset in install.sh install.ps1 sha256sums.txt; do
-    code=$(curl -s -m 8 -o /dev/null -w '%{http_code}' -L \
-      "https://github.com/hibuka-labs/phimint/releases/download/v${VER}/${asset}" 2>/dev/null || echo 000)
-    [ "$code" = 200 ] && pass "资产 ${asset}（HTTP 200）" || fail "资产 ${asset} 不可取（HTTP ${code}）"
+    case " $published " in
+      *" $asset "*) pass "资产 ${asset} 已发布（release API 列出）" ;;
+      *) fail "资产 ${asset} 不在 release v${VER} 里" ;;
+    esac
+  done
+  for asset in install.sh install.ps1 sha256sums.txt; do
+    code=""
+    for attempt in 1 2 3 4 5; do
+      code=$(curl -s -m 30 -o /dev/null -w '%{http_code}' -L \
+        "https://github.com/hibuka-labs/phimint/releases/download/v${VER}/${asset}" 2>/dev/null || true)
+      [ "$code" = "200" ] && break
+      sleep 3
+    done
+    [ "$code" = "200" ] && pass "资产 ${asset} 可下载（HTTP 200）" || note "资产 ${asset} 下载未过（HTTP ${code:-000}）——CDN 抖动，发布本身已由上面的 API 核对"
   done
   # 5b. 沙箱真装一遍（bash 安装路径 = 用户主路径）
   smoke=$(mktemp -d)
@@ -111,8 +152,17 @@ if [ -n "$VER" ]; then
   # 5c. npm / brew 对版
   nv=$(npm view phimint version 2>/dev/null || true)
   [ "$nv" = "$VER" ] && pass "npm phimint@${VER}" || note "npm 线上 ${nv:-不可达} ≠ ${VER}（npm 发布滞后可等）"
-  bv=$(curl -s -m 8 "https://raw.githubusercontent.com/hibuka-labs/homebrew-tap/main/Formula/phimint.rb" 2>/dev/null | grep -oE 'version "[0-9.]+"' | head -1 | tr -dc '0-9.')
-  [ "$bv" = "$VER" ] && pass "brew formula ${VER}" || note "brew formula ${bv:-不可达} ≠ ${VER}"
+  # The brew formula is served by the tap repo `homebrew-phimint` (the one
+  # the release syncs to) — there is no `homebrew-tap` repo, so a gate that
+  # reads that name reads nothing at all. The fetch is retried: a dropped
+  # connection here reads as a missing formula, which is a lie.
+  bv=""
+  for attempt in 1 2 3; do
+    bv=$(curl -s -m 20 "https://raw.githubusercontent.com/hibuka-labs/homebrew-phimint/main/Formula/phimint.rb" 2>/dev/null | grep -oE 'version "[0-9.]+"' | head -1 | tr -dc '0-9.')
+    [ -n "$bv" ] && break
+    sleep 3
+  done
+  [ "$bv" = "$VER" ] && pass "brew formula ${VER}（homebrew-phimint tap）" || note "brew formula ${bv:-不可达} ≠ ${VER}"
   note "winget/ps1：Windows 真装只能在 Windows 上验——本闸验到 PR+schema 为止"
 else
   note "未传 phimint 版本号，安装可达性跳过"
