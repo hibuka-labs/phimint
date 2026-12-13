@@ -25,7 +25,9 @@ bash scripts/release-kit/family-publish.sh
 bash scripts/release-kit/release-postflight.sh <version>
 ```
 
-收尾：`deploy/restore-local-dev.md`（恢复 [patch]）→ 进度文件 `deploy/history/release-<date>-phimint.md`
+收尾：`deploy/restore-local-dev.md`（恢复 [patch]）→ **winget 渠道**
+（`bash winget/tools/release.sh <version>`：manifest → 校验 → PR，已有 PR 自动跳过）→
+进度文件 `deploy/history/release-<date>-phimint.md`
 （世界现状/交接/每步起止时间记这里——下次复盘 45min 预算）。
 
 ## 硬规矩
@@ -56,5 +58,6 @@ bash scripts/release-kit/release-postflight.sh <version>
 | 闸 ✗「CI=failure」 | 剥壳落库后 CI 会重跑；先发链，红留观 |
 | publish 报「version already exists」 | 该 crate 已发过 → 记进 state.json，跳过 |
 | 网络超时/连接失败（代理是活的，会断会好） | **先换网络态重试一次**：配了代理就 `env -u ALL_PROXY <命令>` 裸连试，没配就起隧道再试；两种都不通才是真网络故障，停下报告 |
+| winget PR 推不动（microsoft/winget-pkgs 在境外） | 起隧道后重跑 `winget/tools/release.sh`；它认已有 PR 会跳过，报「已有」即成功态 |
 | 依赖解析 failed to select | 下家先发（拓扑序）；或剥壳剥掉了 workspace 内部 path——恢复 `path = "crates/…"` |
 | 超预算 | 立即停下，报告已发清单 + 卡点，别恋战 |
