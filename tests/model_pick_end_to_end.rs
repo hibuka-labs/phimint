@@ -271,7 +271,7 @@ async fn harness(config: ModelConfig) -> Harness {
         seen: Arc::clone(&boot_seen),
     });
     let model_store = Arc::new(Mutex::new(ModelStore::new(config, Arc::clone(&provider))));
-    let (agent, _resolver, _telemetry, _bg, _canvas) = phimint::agent::build(
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face) = phimint::agent::build(
         provider,
         approval,
         policy,
@@ -324,6 +324,8 @@ async fn pick_main_model(
         Arc::clone(&h.router),
         external,
         Some(h.pick_tx.clone()),
+        phimint::agent::trigger::FaceState::detached(),
+        phimint::shell::wire::SessionPointer::default(),
     );
     let action = commands
         .iter()
@@ -334,6 +336,7 @@ async fn pick_main_model(
     let command = tokio::spawn(async move {
         match action("/model".to_string()).await {
             ShellFlow::Answer(text) => text,
+            ShellFlow::AnswerMarkdown(text) => text,
             ShellFlow::Unhandled => panic!("bare /model must be answered by the model face"),
         }
     });
@@ -362,6 +365,8 @@ async fn typed(h: &Harness, input: &str) -> String {
         Arc::clone(&h.router),
         external,
         Some(h.pick_tx.clone()),
+        phimint::agent::trigger::FaceState::detached(),
+        phimint::shell::wire::SessionPointer::default(),
     );
     let name = input
         .split_whitespace()
@@ -376,6 +381,7 @@ async fn typed(h: &Harness, input: &str) -> String {
         .clone();
     match action(input.to_string()).await {
         ShellFlow::Answer(text) => text,
+        ShellFlow::AnswerMarkdown(text) => text,
         ShellFlow::Unhandled => panic!("{input} must be answered by the model face"),
     }
 }
@@ -479,6 +485,8 @@ async fn the_model_tier_actions_are_discoverable_in_the_slash_picker() {
         h.router,
         external,
         Some(h.pick_tx.clone()),
+        phimint::agent::trigger::FaceState::detached(),
+        phimint::shell::wire::SessionPointer::default(),
     );
     for name in ["model", "lite", "advanced", "focus"] {
         let spec = commands
@@ -524,6 +532,8 @@ async fn models_stays_typable_but_out_of_the_picker() {
         h.router,
         external,
         Some(h.pick_tx.clone()),
+        phimint::agent::trigger::FaceState::detached(),
+        phimint::shell::wire::SessionPointer::default(),
     );
     let spec = commands
         .iter()

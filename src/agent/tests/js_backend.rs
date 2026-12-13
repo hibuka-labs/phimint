@@ -25,7 +25,7 @@ async fn wire_tool_names(plan: RoadPlan) -> Vec<String> {
     });
     let (approval, policy, _approval_rx, _mode) =
         crate::approval::build_live_approval("auto", None);
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity) =
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) =
         crate::agent::build::build_with_code_exec(
             plan,
             None,

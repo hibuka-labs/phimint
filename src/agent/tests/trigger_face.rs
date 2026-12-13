@@ -127,7 +127,7 @@ async fn a_write_grows_the_next_requests_tool_face() {
     ]));
     let (approval, policy, _approval_rx, _mode) =
         crate::approval::build_live_approval("auto", None);
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity) =
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) =
         crate::agent::build::build_with_code_exec(
             crate::model::config::CodeExecMode::Tool,
             None,

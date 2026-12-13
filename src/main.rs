@@ -469,7 +469,7 @@ async fn run() -> Result<()> {
             as agent::gate::WritesProbe
     };
 
-    let (agent, skill_resolver, skill_telemetry, bg_registry, canvas_activity) =
+    let (agent, skill_resolver, skill_telemetry, bg_registry, canvas_activity, face_state) =
         agent::build_with_code_exec(
             code_road,
             Some(interact_slot.clone()),
@@ -554,6 +554,9 @@ async fn run() -> Result<()> {
     // tool-socket P3: the socket board (five config surfaces merged). Loading
     // the files is sync; the startup merge (register/connect) is the boot
     // work right below — the live agent is the ToolHost.
+    // The live session pointer: `session_boot` (on the wire) re-points it, the
+    // command side reads it to find `session_metrics.json` for `/tools`.
+    let session_pointer = wire::SessionPointer::default();
     let external = Arc::new(tokio::sync::Mutex::new(
         external::state::ExternalState::load(&base_dir, &workspace, external_ledger),
     ));
@@ -566,6 +569,8 @@ async fn run() -> Result<()> {
     let mut startup_notices = {
         let host = external::PhiToolHost {
             agent: agent.clone(),
+            face_state: Arc::clone(&face_state),
+            session_pointer: session_pointer.clone(),
         };
         let mut state = external.lock().await;
         state.start(&host).await
@@ -619,6 +624,8 @@ async fn run() -> Result<()> {
         router.clone(),
         Arc::clone(&external),
         Some(pick_tx),
+        face_state.clone(),
+        session_pointer.clone(),
     );
 
     // T7c: the product side of the shell seam — one wire handing the shell
@@ -632,6 +639,7 @@ async fn run() -> Result<()> {
         canvas_activity,
         interact_slot,
         profile,
+        session_pointer.clone(),
     );
 
     // T2 seam cut: two-stage wire-up — `ShellSpec` (data) + `ShellHandles`

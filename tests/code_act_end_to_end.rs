@@ -169,7 +169,7 @@ async fn the_model_acts_in_code_and_the_session_survives_between_steps() {
         Arc::clone(&gate) as Arc<dyn phi_agent::ApprovalHandler>
     ));
     let session_id = "code-act-e2e".to_string();
-    let (agent, _resolver, _telemetry, _bg, _canvas) = phimint::agent::build_with_code_exec(
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face) = phimint::agent::build_with_code_exec(
         CodeExecMode::Act,
         Some(slot),
         provider.clone() as Arc<dyn LlmProvider>,
@@ -373,7 +373,7 @@ async fn the_file_chain_lands_whole_in_one_step_with_no_code_cell_in_the_menu() 
         Arc::clone(&gate) as Arc<dyn phi_agent::ApprovalHandler>
     ));
     let session_id = "code-act-gate".to_string();
-    let (agent, _resolver, _telemetry, _bg, _canvas) = phimint::agent::build_with_code_exec(
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face) = phimint::agent::build_with_code_exec(
         CodeExecMode::Act,
         Some(slot),
         provider.clone() as Arc<dyn LlmProvider>,

@@ -118,25 +118,26 @@ async fn build_with_skills(
     let workspace = tempfile::tempdir().unwrap();
     let (approval, policy, _approval_rx, _mode) =
         phimint::approval::build_live_approval("auto", None);
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity) = phimint::agent::build(
-        provider.clone() as Arc<dyn LlmProvider>,
-        approval,
-        policy,
-        1_000,
-        workspace.path().to_path_buf(),
-        1024,
-        "low",
-        "mock-model".to_string(),
-        vec![tmp.path().join("skills")],
-        None,
-        None,
-        None,
-        Default::default(),
-        phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
-        None,                                               // ttfb_timeout: the shipped default
-    )
-    .await
-    .unwrap();
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) =
+        phimint::agent::build(
+            provider.clone() as Arc<dyn LlmProvider>,
+            approval,
+            policy,
+            1_000,
+            workspace.path().to_path_buf(),
+            1024,
+            "low",
+            "mock-model".to_string(),
+            vec![tmp.path().join("skills")],
+            None,
+            None,
+            None,
+            Default::default(),
+            phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
+            None,                                               // ttfb_timeout: the shipped default
+        )
+        .await
+        .unwrap();
     let session = agent.create_session().await;
     (provider, agent, session, tmp)
 }

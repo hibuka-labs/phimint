@@ -140,6 +140,38 @@ impl FaceState {
         &self.activation
     }
 
+    /// The face declaration (the panel's MODE column) — `Arc` clone, no lock.
+    pub fn profile(&self) -> std::sync::Arc<FaceProfile> {
+        std::sync::Arc::clone(&self.profile)
+    }
+
+    /// name -> the turn it was last called on, or first seen mounted. A clone:
+    /// the caller must not hold the map lock while rendering. NOTE: `note_mounts`
+    /// also writes here (a mount counts as use), so a value does not prove a
+    /// *call* — `CALLS` from `session_metrics.json` is the real count; this
+    /// backs the approximate `LAST USED` column only.
+    pub fn seen_snapshot(&self) -> std::collections::HashMap<String, usize> {
+        self.seen.lock().expect("seen poisoned").clone()
+    }
+
+    /// A process-wide detached face for hosts and tests that never wire a live
+    /// one: it carries the default declaration and an empty activation ledger,
+    /// so `Direct` tools read `live`, `Deferred` read `dormant`, and MODE
+    /// follows `face-default`.
+    pub fn detached() -> std::sync::Arc<Self> {
+        static DETACHED: std::sync::OnceLock<std::sync::Arc<FaceState>> =
+            std::sync::OnceLock::new();
+        DETACHED
+            .get_or_init(|| {
+                std::sync::Arc::new(FaceState::new(
+                    phi_agent::ToolActivation::new(),
+                    None,
+                    FaceProfile::face_default(),
+                ))
+            })
+            .clone()
+    }
+
     pub fn turn(&self) -> usize {
         self.turns.load(std::sync::atomic::Ordering::Relaxed)
     }

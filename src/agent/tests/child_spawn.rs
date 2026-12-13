@@ -51,33 +51,34 @@ async fn a_spawn_delivers_the_face_it_promises() {
             provider.clone() as Arc<dyn LlmProvider>,
         ),
     ));
-    let (agent, _resolver, _telemetry, _bg, _canvas) = crate::agent::build::build_with_code_exec(
-        crate::model::config::CodeExecMode::Tool,
-        None,
-        provider.clone() as Arc<dyn LlmProvider>,
-        approval,
-        policy,
-        1_000,
-        tmp.path().to_path_buf(),
-        1024,
-        "low",
-        "mock-model".to_string(),
-        vec![tmp.path().join("skills")],
-        Some(TokenBudgetOptions {
-            budget: 210_000,
-            retention_days: 30,
-            base_dir: tmp.path().to_path_buf(),
-            session_id: "child-spawn".to_string(),
-        }),
-        Some(model_store),
-        None,
-        None,
-        Default::default(),
-        crate::agent::faces::FaceProfile::face_default(),
-        None,
-    )
-    .await
-    .unwrap();
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face) =
+        crate::agent::build::build_with_code_exec(
+            crate::model::config::CodeExecMode::Tool,
+            None,
+            provider.clone() as Arc<dyn LlmProvider>,
+            approval,
+            policy,
+            1_000,
+            tmp.path().to_path_buf(),
+            1024,
+            "low",
+            "mock-model".to_string(),
+            vec![tmp.path().join("skills")],
+            Some(TokenBudgetOptions {
+                budget: 210_000,
+                retention_days: 30,
+                base_dir: tmp.path().to_path_buf(),
+                session_id: "child-spawn".to_string(),
+            }),
+            Some(model_store),
+            None,
+            None,
+            Default::default(),
+            crate::agent::faces::FaceProfile::face_default(),
+            None,
+        )
+        .await
+        .unwrap();
 
     let spawn = {
         let registry = agent.runtime().tools_mut();
@@ -174,33 +175,34 @@ async fn a_child_kit_only_promises_names_on_the_face() {
         )
         .unwrap(),
     );
-    let (agent, _resolver, _telemetry, _bg, _canvas) = crate::agent::build::build_with_code_exec(
-        crate::model::config::CodeExecMode::Tool,
-        None,
-        provider.clone() as Arc<dyn LlmProvider>,
-        approval,
-        policy,
-        1_000,
-        tmp.path().to_path_buf(),
-        1024,
-        "low",
-        "mock-model".to_string(),
-        vec![tmp.path().join("skills")],
-        Some(TokenBudgetOptions {
-            budget: 210_000,
-            retention_days: 30,
-            base_dir: tmp.path().to_path_buf(),
-            session_id: "child-spawn-lean".to_string(),
-        }),
-        Some(model_store),
-        None,
-        None,
-        Default::default(),
-        lean,
-        None,
-    )
-    .await
-    .unwrap();
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face) =
+        crate::agent::build::build_with_code_exec(
+            crate::model::config::CodeExecMode::Tool,
+            None,
+            provider.clone() as Arc<dyn LlmProvider>,
+            approval,
+            policy,
+            1_000,
+            tmp.path().to_path_buf(),
+            1024,
+            "low",
+            "mock-model".to_string(),
+            vec![tmp.path().join("skills")],
+            Some(TokenBudgetOptions {
+                budget: 210_000,
+                retention_days: 30,
+                base_dir: tmp.path().to_path_buf(),
+                session_id: "child-spawn-lean".to_string(),
+            }),
+            Some(model_store),
+            None,
+            None,
+            Default::default(),
+            lean,
+            None,
+        )
+        .await
+        .unwrap();
 
     let spawn = {
         let registry = agent.runtime().tools_mut();

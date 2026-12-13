@@ -243,25 +243,26 @@ async fn canvas_open_narrows_the_face_mid_session_and_close_restores_it() {
     let provider = Arc::new(ScriptedProvider::new(script));
     let (approval, policy, _approval_rx, _mode) =
         phimint::approval::build_live_approval("auto", None);
-    let (agent, _resolver, _telemetry, _bg_registry, canvas_activity) = phimint::agent::build(
-        provider.clone() as Arc<dyn LlmProvider>,
-        approval,
-        policy,
-        1_000,
-        workspace.path().to_path_buf(),
-        1024,
-        "low",
-        "mock-model".to_string(),
-        vec![],
-        None,
-        None,
-        None,
-        Default::default(),
-        phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
-        None,                                               // ttfb_timeout: the shipped default
-    )
-    .await
-    .unwrap();
+    let (agent, _resolver, _telemetry, _bg_registry, canvas_activity, _face) =
+        phimint::agent::build(
+            provider.clone() as Arc<dyn LlmProvider>,
+            approval,
+            policy,
+            1_000,
+            workspace.path().to_path_buf(),
+            1024,
+            "low",
+            "mock-model".to_string(),
+            vec![],
+            None,
+            None,
+            None,
+            Default::default(),
+            phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
+            None,                                               // ttfb_timeout: the shipped default
+        )
+        .await
+        .unwrap();
 
     // The canvas side of a session, wired exactly like `run()` does: the
     // three canvas tools on the root registry, the session's CanvasTools

@@ -7,6 +7,10 @@ struct FakeHost {
     registry: Arc<RwLock<ToolRegistry>>,
     attached: std::sync::Mutex<Vec<String>>,
     detached: std::sync::Mutex<Vec<String>>,
+    /// When set, `face_state()` / `session_dir()` return these instead of the
+    /// detached-face / `None` defaults (the panel tests drive real state).
+    face: std::sync::Mutex<Option<Arc<crate::agent::trigger::FaceState>>>,
+    session_dir: std::sync::Mutex<Option<PathBuf>>,
 }
 
 impl FakeHost {
@@ -15,6 +19,8 @@ impl FakeHost {
             registry: Arc::new(RwLock::new(ToolRegistry::default())),
             attached: Default::default(),
             detached: Default::default(),
+            face: std::sync::Mutex::new(None),
+            session_dir: std::sync::Mutex::new(None),
         }
     }
 
@@ -66,6 +72,16 @@ impl ToolHost for FakeHost {
     }
     async fn detach_mcp(&self, name: &str) {
         self.detached.lock().unwrap().push(name.to_string());
+    }
+    fn face_state(&self) -> Arc<crate::agent::trigger::FaceState> {
+        self.face
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(crate::agent::trigger::FaceState::detached)
+    }
+    fn session_dir(&self) -> Option<PathBuf> {
+        self.session_dir.lock().unwrap().clone()
     }
 }
 
@@ -486,7 +502,7 @@ async fn toggle_off_then_on_roundtrips_through_table() {
 }
 
 #[tokio::test]
-async fn tools_panel_shows_source_namespace_tier_and_switch() {
+async fn tools_panel_rows_show_source_mode_state_and_toggle() {
     let tmp = tempfile::tempdir().unwrap();
     let mut state = test_state(tmp.path());
     let host = FakeHost::new();
@@ -494,12 +510,23 @@ async fn tools_panel_shows_source_namespace_tier_and_switch() {
     host.registry().write().await.register_arc(tool);
 
     let panel = state.render_tools_panel(&host).await;
-    assert!(panel.contains("script.deploy"), "{panel}");
-    assert!(panel.contains("1 on · 0 off"), "{panel}");
+    // A markdown table with the source/mode/state row for the script tool.
+    assert!(
+        panel.contains("| TOOL | SOURCE | MODE | STATE |"),
+        "{panel}"
+    );
+    assert!(
+        panel.contains("| script.deploy | script.deploy | resident | live |"),
+        "{panel}"
+    );
+    // Toggling it off moves the row to STATE=off (a disabled tool is not in
+    // the registry, so it reads `off`).
     state.toggle_tool(&host, &identity, false).await;
     let panel = state.render_tools_panel(&host).await;
-    assert!(panel.contains("0 on · 1 off"), "{panel}");
-    assert!(panel.contains("off  script.deploy"), "{panel}");
+    assert!(
+        panel.contains("| script.deploy | script.deploy | resident | off |"),
+        "{panel}"
+    );
 }
 
 #[tokio::test]

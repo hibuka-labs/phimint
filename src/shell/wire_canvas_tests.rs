@@ -55,6 +55,7 @@ fn empty_wire_with(opener: RecordingOpener) -> Arc<Wire> {
         activity,
         interact_slot,
         crate::agent::faces::FaceProfile::face_default(),
+        crate::shell::wire::SessionPointer::default(),
         opener.opener(),
     )
 }

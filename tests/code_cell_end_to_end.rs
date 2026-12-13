@@ -159,7 +159,7 @@ async fn the_model_steps_code_cells_and_the_session_survives_between_them() {
     let (approval, policy, _approval_rx, _mode) =
         phimint::approval::build_live_approval("auto", None);
     let session_id = "code-cell-e2e".to_string();
-    let (agent, _resolver, _telemetry, _bg, _canvas) = phimint::agent::build(
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face) = phimint::agent::build(
         provider.clone() as Arc<dyn LlmProvider>,
         approval,
         policy,

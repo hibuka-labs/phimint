@@ -23,7 +23,7 @@ async fn the_ttfb_knob_reaches_the_engine() {
     });
     let (approval, policy, _approval_rx, _mode) =
         crate::approval::build_live_approval("auto", None);
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity) =
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) =
         crate::agent::build::build(
             provider.clone() as Arc<dyn LlmProvider>,
             approval,
@@ -63,7 +63,7 @@ async fn an_absent_knob_keeps_the_shipped_default() {
     });
     let (approval, policy, _approval_rx, _mode) =
         crate::approval::build_live_approval("auto", None);
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity) =
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) =
         crate::agent::build::build(
             provider.clone() as Arc<dyn LlmProvider>,
             approval,

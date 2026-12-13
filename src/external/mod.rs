@@ -112,6 +112,11 @@ where
 /// (attach registers `mcp.{server}.*`, detach removes it).
 pub struct PhiToolHost {
     pub agent: Arc<phi_agent::PhiAgent>,
+    /// The session's face-maintenance state (MODE / STATE / LAST USED). Carried
+    /// out of the build so the panel reads the live ledger, not a copy.
+    pub face_state: Arc<crate::agent::trigger::FaceState>,
+    /// The live session pointer — CALLS reads `session_metrics.json` from it.
+    pub session_pointer: crate::shell::wire::SessionPointer,
 }
 
 #[async_trait::async_trait]
@@ -129,6 +134,14 @@ impl state::ToolHost for PhiToolHost {
 
     async fn detach_mcp(&self, name: &str) {
         self.agent.detach_mcp(name).await;
+    }
+
+    fn face_state(&self) -> Arc<crate::agent::trigger::FaceState> {
+        Arc::clone(&self.face_state)
+    }
+
+    fn session_dir(&self) -> Option<std::path::PathBuf> {
+        self.session_pointer.session_dir()
     }
 }
 

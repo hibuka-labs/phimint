@@ -26,8 +26,8 @@ pub enum ExternalCommand {
     ConnectCatalog { name: String },
     /// `/connect <json…>`: paste → wizard.
     ConnectPaste { text: String },
-    /// `/tools`: the panel.
-    ToolsList,
+    /// `/tools`: the panel. Carries the parsed view (filter + page + `all`).
+    ToolsPanel(crate::external::state::tools_panel::ToolsView),
     /// `/tools off <key>` / `/tools on <key>`: per-tool toggle (takes effect
     /// immediately).
     ToolToggle { key: String, on: bool },
@@ -65,26 +65,55 @@ pub fn parse_command(input: &str) -> Option<ExternalCommand> {
             }
         }
         "tools" => {
+            use crate::external::state::tools_panel::{ToolsView, filter_from_token};
             if tail.is_empty() {
-                return Some(ExternalCommand::ToolsList);
+                return Some(ExternalCommand::ToolsPanel(ToolsView::default()));
             }
             let mut args = tail.splitn(2, char::is_whitespace);
-            let sub = args.next()?;
+            let sub = args.next().unwrap_or("");
             let arg = args.next().unwrap_or("").trim();
+            // Legacy toggle/remove keep their spelling; a KEY after `on`/`off`
+            // makes it the original semantics (not the STATE filter).
             match sub {
-                "on" if !arg.is_empty() => Some(ExternalCommand::ToolToggle {
-                    key: arg.to_string(),
-                    on: true,
-                }),
-                "off" if !arg.is_empty() => Some(ExternalCommand::ToolToggle {
-                    key: arg.to_string(),
-                    on: false,
-                }),
-                "remove" if !arg.is_empty() => Some(ExternalCommand::ToolRemove {
-                    name: arg.to_string(),
-                }),
-                _ => Some(ExternalCommand::ToolsList),
+                "on" if !arg.is_empty() => {
+                    return Some(ExternalCommand::ToolToggle {
+                        key: arg.to_string(),
+                        on: true,
+                    });
+                }
+                "off" if !arg.is_empty() => {
+                    return Some(ExternalCommand::ToolToggle {
+                        key: arg.to_string(),
+                        on: false,
+                    });
+                }
+                "remove" if !arg.is_empty() => {
+                    return Some(ExternalCommand::ToolRemove {
+                        name: arg.to_string(),
+                    });
+                }
+                _ => {}
             }
+            // `/tools <token> [<page>]`. The token is `all`, a page number, a
+            // filter word, or a source prefix — in that priority.
+            let mut view = ToolsView {
+                page: arg.parse::<usize>().ok().unwrap_or(1).max(1),
+                ..ToolsView::default()
+            };
+            match sub {
+                "all" => view.all = true,
+                // A bare number in the token slot is a page request (no
+                // filter), and it must not also be read as a source prefix.
+                n if n.parse::<usize>().is_ok() => {
+                    view.page = n.parse::<usize>().unwrap().max(1);
+                }
+                token => {
+                    if let Some(f) = filter_from_token(token) {
+                        view.filter = f;
+                    }
+                }
+            }
+            Some(ExternalCommand::ToolsPanel(view))
         }
         "plugin" => {
             // Bare `/plugin` = this namespace's view, consistent with
@@ -119,7 +148,13 @@ const USAGE_CONNECT: &str = "connect commands:
   /connect <name>          connect a catalog entry
   /connect <json...>       paste a config to open the wizard";
 const USAGE_TOOLS: &str = "tools commands:
-  /tools                   panel: source / namespace / tier / switches
+  /tools                   table: tool · source · mode · state · calls · last used
+  /tools all               everything, no paging
+  /tools <page>            next page (past 60 tools)
+  /tools live|dormant|off  filter by STATE
+  /tools resident|on-demand|triggered  filter by MODE
+  /tools mcp.notion        filter by source prefix
+  /tools never|failing|unknown  never called · had a failure · source unknown
   /tools on|off <key>      toggle one tool (takes effect immediately)
   /tools remove <key>      delete a global script tool (key as the panel shows)";
 const USAGE_PLUGIN: &str = "plugin commands:
@@ -174,7 +209,8 @@ mod tests {
 
     #[test]
     fn tools_forms() {
-        assert_eq!(parse_command("/tools"), Some(ExternalCommand::ToolsList));
+        let default_view = ExternalCommand::ToolsPanel(Default::default());
+        assert_eq!(parse_command("/tools"), Some(default_view));
         assert_eq!(
             parse_command("/tools off mcp.figma.get_file"),
             Some(ExternalCommand::ToolToggle {
@@ -194,6 +230,49 @@ mod tests {
             Some(ExternalCommand::ToolRemove {
                 name: "deploy".into()
             })
+        );
+    }
+
+    #[test]
+    fn tools_filter_and_page_forms() {
+        use crate::external::state::tools_panel::{ToolsFilter, ToolsView};
+        let view =
+            |filter, page, all| Some(ExternalCommand::ToolsPanel(ToolsView { filter, page, all }));
+
+        // `off` with no key is the STATE filter (a key makes it a toggle —
+        // pinned by `tools_forms` above).
+        assert_eq!(
+            parse_command("/tools off"),
+            view(ToolsFilter::Off, 1, false)
+        );
+        assert_eq!(
+            parse_command("/tools live"),
+            view(ToolsFilter::Live, 1, false)
+        );
+        assert_eq!(
+            parse_command("/tools on-demand"),
+            view(ToolsFilter::OnDemand, 1, false)
+        );
+        assert_eq!(
+            parse_command("/tools never"),
+            view(ToolsFilter::Never, 1, false)
+        );
+        // `all` is not a filter — it flags the whole table.
+        assert_eq!(
+            parse_command("/tools all"),
+            view(ToolsFilter::None, 1, true)
+        );
+        // A bare number is a page.
+        assert_eq!(parse_command("/tools 2"), view(ToolsFilter::None, 2, false));
+        // A filter plus a page.
+        assert_eq!(
+            parse_command("/tools live 2"),
+            view(ToolsFilter::Live, 2, false)
+        );
+        // An unknown word is a SOURCE prefix.
+        assert_eq!(
+            parse_command("/tools mcp.notion"),
+            view(ToolsFilter::Prefix("mcp.notion".into()), 1, false)
         );
     }
 

@@ -33,6 +33,7 @@ fn test_wire(resolver: SkillResolver) -> Arc<Wire> {
         activity,
         interact_slot,
         crate::agent::faces::FaceProfile::face_default(),
+        crate::shell::wire::SessionPointer::default(),
         crate::testutil::RecordingOpener::new().opener(),
     )
 }

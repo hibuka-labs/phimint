@@ -25,7 +25,7 @@ async fn the_three_purpose_columns_land_on_the_wire() {
     });
     let (approval, policy, _approval_rx, _mode) =
         crate::approval::build_live_approval("auto", None);
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity) =
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) =
         crate::agent::build::build_with_code_exec(
             crate::model::config::CodeExecMode::Tool,
             None,

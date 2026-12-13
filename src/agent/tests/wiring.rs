@@ -54,7 +54,7 @@ async fn session_scope_bake_reaches_live_prompt() {
     });
     let (approval, policy, _approval_rx, _mode) =
         crate::approval::build_live_approval("auto", None);
-    let (agent, resolver, _telemetry, _bg_registry, _canvas_activity) = build(
+    let (agent, resolver, _telemetry, _bg_registry, _canvas_activity, _face) = build(
         provider.clone() as Arc<dyn LlmProvider>,
         approval,
         policy,

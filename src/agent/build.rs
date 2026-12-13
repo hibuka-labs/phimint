@@ -19,6 +19,7 @@ pub type BuildOutput = (
     Arc<SkillTelemetry>,
     Arc<BackgroundTaskRegistry>,
     Arc<crate::tools::canvas::CanvasActivity>,
+    Arc<crate::agent::trigger::FaceState>,
 );
 
 /// `base_agent_builder` already registers the file tools (read/write/edit/list).
@@ -1029,5 +1030,6 @@ pub async fn build_with_code_exec(
         skill_telemetry,
         bg_registry,
         canvas_activity,
+        face_state,
     ))
 }

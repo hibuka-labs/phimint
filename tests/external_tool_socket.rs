@@ -312,18 +312,21 @@ async fn command_face_drives_socket_board() {
         .await
         .register_arc(Arc::new(NamedNoop("read_file")));
 
-    // /tools: source/namespace/tier/toggle all visible on one screen.
+    // /tools: a markdown table — the row shows source/mode/state.
     let cmd = commands::parse_command("/tools").expect("parse /tools");
-    assert_eq!(cmd, ExternalCommand::ToolsList);
+    assert!(
+        matches!(cmd, ExternalCommand::ToolsPanel(_)),
+        "parse /tools: {cmd:?}"
+    );
     let panel = state.handle(&host, &NoConfirm, cmd).await;
     assert!(panel.contains("read_file"), "panel: {panel}");
     assert!(
-        panel.contains("on "),
-        "panel must show the toggle state: {panel}"
+        panel.contains("| TOOL | SOURCE | MODE | STATE |"),
+        "panel must be a markdown table: {panel}"
     );
     assert!(
-        panel.contains("toggle: /tools on|off <key>"),
-        "panel: {panel}"
+        panel.contains("| read_file | builtin | resident | live |"),
+        "the row shows source/mode/state: {panel}"
     );
 
     // One-key per-tool off (takes effect immediately) → back on.

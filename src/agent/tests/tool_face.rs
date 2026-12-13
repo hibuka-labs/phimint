@@ -80,7 +80,7 @@ async fn capture_init_wire(
     let interact_slot = Arc::new(phi_agent_tui::InteractSlot::new(
         Arc::clone(&approval) as Arc<dyn phi_agent::ApprovalHandler>
     ));
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity) =
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) =
         crate::agent::build::build_with_code_exec(
             crate::model::config::CodeExecMode::Tool,
             Some(interact_slot),

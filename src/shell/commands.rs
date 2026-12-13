@@ -44,6 +44,8 @@ pub fn command_table(
     router: Arc<PhimintRouter>,
     external: Arc<Mutex<ExternalState>>,
     pick_tx: Option<mpsc::UnboundedSender<PickItem>>,
+    face_state: Arc<crate::agent::trigger::FaceState>,
+    session_pointer: crate::shell::wire::SessionPointer,
 ) -> Vec<CommandSpec> {
     /// `mid_turn` marks the model-tier family: typed while a turn streams,
     /// these run at once through the mid-turn lane (the pick pops now), while
@@ -102,16 +104,35 @@ pub fn command_table(
     let socket_action: CommandAction = {
         let external = Arc::clone(&external);
         let agent = Arc::clone(&agent);
+        let face_state = Arc::clone(&face_state);
+        let session_pointer = session_pointer.clone();
         Arc::new(move |input: String| {
             let external = Arc::clone(&external);
             let agent = Arc::clone(&agent);
+            let face_state = Arc::clone(&face_state);
+            let session_pointer = session_pointer.clone();
             Box::pin(async move {
                 if let Some(cmd) = crate::external::commands::parse_command(&input) {
-                    let host = crate::external::PhiToolHost { agent };
+                    // `/tools` answers a markdown table — route it through the
+                    // markdown channel so the TUI draws the box; every other
+                    // command stays a plain system answer.
+                    let is_tools = matches!(
+                        cmd,
+                        crate::external::commands::ExternalCommand::ToolsPanel(_)
+                    );
+                    let host = crate::external::PhiToolHost {
+                        agent,
+                        face_state,
+                        session_pointer,
+                    };
                     let mut state = external.lock().await;
                     let confirm = state.confirm_gate();
                     let response = state.handle(&host, confirm.as_ref(), cmd).await;
-                    ShellFlow::Answer(response)
+                    if is_tools {
+                        ShellFlow::AnswerMarkdown(response)
+                    } else {
+                        ShellFlow::Answer(response)
+                    }
                 } else if let Some(usage) = crate::external::commands::usage_for(&input) {
                     ShellFlow::Answer(usage.to_string())
                 } else {

@@ -205,7 +205,7 @@ async fn boot(config_path: &std::path::Path) -> Harness {
         .lock()
         .await
         .set_config_path(Some(config_path.to_path_buf()));
-    let (agent, _resolver, _telemetry, _bg, _canvas) = phimint::agent::build(
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face) = phimint::agent::build(
         provider,
         approval,
         policy,
@@ -257,6 +257,8 @@ async fn pick_main_model(
         Arc::clone(&h.router),
         external,
         Some(h.pick_tx.clone()),
+        phimint::agent::trigger::FaceState::detached(),
+        phimint::shell::wire::SessionPointer::default(),
     );
     let action = commands
         .iter()
@@ -267,6 +269,7 @@ async fn pick_main_model(
     let command = tokio::spawn(async move {
         match action("/model".to_string()).await {
             ShellFlow::Answer(text) => text,
+            ShellFlow::AnswerMarkdown(text) => text,
             ShellFlow::Unhandled => panic!("bare /model must be answered by the model face"),
         }
     });
@@ -295,6 +298,8 @@ async fn typed(h: &Harness, input: &str) -> String {
         Arc::clone(&h.router),
         external,
         Some(h.pick_tx.clone()),
+        phimint::agent::trigger::FaceState::detached(),
+        phimint::shell::wire::SessionPointer::default(),
     );
     let name = input
         .split_whitespace()
@@ -309,6 +314,7 @@ async fn typed(h: &Harness, input: &str) -> String {
         .clone();
     match action(input.to_string()).await {
         ShellFlow::Answer(text) => text,
+        ShellFlow::AnswerMarkdown(text) => text,
         ShellFlow::Unhandled => panic!("{input} must be answered by the model face"),
     }
 }

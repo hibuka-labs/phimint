@@ -45,6 +45,7 @@ fn empty_wire() -> Arc<Wire> {
         activity,
         interact_slot,
         crate::agent::faces::FaceProfile::face_default(),
+        crate::shell::wire::SessionPointer::default(),
         crate::testutil::RecordingOpener::new().opener(),
     )
 }

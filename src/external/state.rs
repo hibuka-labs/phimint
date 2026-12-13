@@ -54,6 +54,22 @@ pub trait ToolHost: Send + Sync {
     async fn attach_mcp(&self, config: McpServerConfig) -> Result<(), String>;
     /// Disconnect and unhook `mcp.{server}.*`.
     async fn detach_mcp(&self, name: &str);
+
+    /// This session's face-maintenance state: the MODE declaration
+    /// ([`FaceState::profile`]), the mount ledger (STATE's `dormant`), and the
+    /// per-tool `seen` map (LAST USED). Defaults to a detached face so hosts
+    /// that never wire one (tests, fakes) still render.
+    fn face_state(&self) -> Arc<crate::agent::trigger::FaceState> {
+        crate::agent::trigger::FaceState::detached()
+    }
+
+    /// The current session's directory (`…/sessions/<id>`) — the panel reads
+    /// `session_metrics.json` from it for CALLS. `None` when unknown (tests,
+    /// pre-boot), in which case the observability columns degrade to `-` /
+    /// `never` rather than lying.
+    fn session_dir(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Human-review-before-install surface (pops the full picture, waits for a
@@ -86,6 +102,12 @@ pub enum Source {
     Script { name: String },
     /// Plugin (`plugin.{plugin}.*`).
     Plugin { name: String },
+    /// Anything else: no known prefix and not a member of [`KNOWN_TOOLS`].
+    /// The old fall-through claimed `Builtin` for every unrecognized name,
+    /// which made "builtin" mean "not shaped like an external tool" rather
+    /// than "is a real builtin" — an attacker-registered `deploy` looked
+    /// exactly like `read_file`. This variant is the truthful anchor.
+    Unknown,
 }
 
 impl Source {
@@ -102,7 +124,11 @@ impl Source {
             Some("plugin") => Self::Plugin {
                 name: segs.next().unwrap_or_default().to_string(),
             },
-            _ => Self::Builtin,
+            // A bare name is a builtin only if it is one the binary knows —
+            // `KNOWN_TOOLS` is a compile-time array baked into the binary, so
+            // tools.json / MCP config / a plugin pack cannot forge membership.
+            _ if crate::agent::faces::KNOWN_TOOLS.contains(&identity) => Self::Builtin,
+            _ => Self::Unknown,
         }
     }
 
@@ -112,6 +138,7 @@ impl Source {
             Self::Connection { name } => format!("mcp.{name}.*"),
             Self::Script { name } => format!("script.{name}"),
             Self::Plugin { name } => format!("plugin.{name}.*"),
+            Self::Unknown => "⚠ unknown".into(),
         }
     }
 }
@@ -282,7 +309,7 @@ impl ExternalState {
             C::ConnectHelp => super::catalog::render_catalog(),
             C::ConnectCatalog { name } => self.connect_catalog(host, &name).await,
             C::ConnectPaste { text } => self.connect_paste(host, &text).await,
-            C::ToolsList => self.render_tools_panel(host).await,
+            C::ToolsPanel(view) => tools_panel::render(self, host, &view).await,
             C::ToolToggle { key, on } => self.toggle_tool(host, &key, on).await,
             C::ToolRemove { name } => self.remove_script_tool(host, &name).await,
             C::PluginList => self.render_plugin_panel(host).await,
@@ -387,6 +414,12 @@ impl ExternalState {
 
     // ── /tools ───────────────────────────────────────────────────────────
 
+    /// The keys currently switched off (removed from the table, kept here).
+    /// The panel needs this set to place a row in the STATE=`off` bucket.
+    pub(crate) fn disabled_keys(&self) -> Vec<String> {
+        self.disabled.keys().cloned().collect()
+    }
+
     /// Tier display for one tool row (builtins are not in the ledger and
     /// show `-`).
     fn key_tier(&self, key: &str) -> String {
@@ -396,42 +429,12 @@ impl ExternalState {
         }
     }
 
-    /// `/tools` panel: source / namespace / tier / switches (one screen).
+    /// `/tools` panel. The one-screen source/tier view is gone; the panel is
+    /// now a read-only markdown table (source · mode · state · observability)
+    /// rendered by [`tools_panel`]. This delegate keeps the historical entry
+    /// point for callers that ask for the default (unfiltered) view.
     pub async fn render_tools_panel(&self, host: &dyn ToolHost) -> String {
-        let registry = host.registry();
-        let guard = registry.read().await;
-        let mut names: Vec<String> = guard.metadatas().iter().map(|m| m.name.clone()).collect();
-        names.sort();
-        let mut disabled_keys: Vec<String> = self.disabled.keys().cloned().collect();
-        disabled_keys.sort();
-
-        let total = names.len() + disabled_keys.len();
-        let mut out = format!(
-            "tools — {total} total · {} on · {} off\n",
-            names.len(),
-            self.disabled.len()
-        );
-        // Group by source (namespace column + tier column).
-        let mut groups: BTreeMap<String, Vec<(String, bool)>> = BTreeMap::new();
-        for n in names {
-            let source = Source::of(&n);
-            groups.entry(source.label()).or_default().push((n, true));
-        }
-        for n in disabled_keys {
-            let source = Source::of(&n);
-            groups.entry(source.label()).or_default().push((n, false));
-        }
-        for (label, rows) in groups {
-            let group_tier = match Source::of(&rows[0].0) {
-                Source::Builtin => "builtin (3-tier approval)".to_string(),
-                _ => tier_label(self.ledger.tier_of(&rows[0].0)).to_string(),
-            };
-            push_panel_group(&mut out, &label, &rows, &group_tier, &|key| {
-                self.key_tier(key)
-            });
-        }
-        out.push_str("toggle: /tools on|off <key> · remove script tool: /tools remove <key>");
-        out
+        tools_panel::render(self, host, &tools_panel::ToolsView::default()).await
     }
 
     /// `/plugin list` (bare `/plugin` takes the same path): installed plugins
@@ -974,9 +977,15 @@ pub fn parse_plugin_source(spec: &str) -> Result<PluginSource, String> {
 mod render;
 use render::*;
 
+pub(crate) mod tools_panel;
+
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 #[path = "state/commands_tests.rs"]
 mod commands_tests;
+
+#[cfg(test)]
+#[path = "state/panel_tests.rs"]
+mod panel_tests;

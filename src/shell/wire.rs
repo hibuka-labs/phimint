@@ -112,6 +112,32 @@ struct SessionKit {
     shared: Arc<Mutex<PanelShared>>,
 }
 
+/// The current session's `(session_id, base_dir)`, shared so the command side
+/// (which has no `ExternalState`) can locate `session_metrics.json`. A `std`
+/// mutex: one short write per session boot, sync reads, never held across an
+/// await. Cloned into both `Wire` (writes on `session_boot`) and the command
+/// table (reads on `/tools`).
+#[derive(Clone, Default)]
+pub struct SessionPointer(Arc<Mutex<Option<(String, PathBuf)>>>);
+
+impl SessionPointer {
+    /// Re-point at the session the shell just booted (`/resume` switches
+    /// included).
+    pub fn set(&self, session_id: &str, base_dir: &Path) {
+        *self.0.lock().unwrap() = Some((session_id.to_string(), base_dir.to_path_buf()));
+    }
+
+    /// The live session's directory: `base_dir/sessions/<id>`. `None` before
+    /// the first boot.
+    pub fn session_dir(&self) -> Option<PathBuf> {
+        self.0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|(id, base)| base.join("sessions").join(id))
+    }
+}
+
 /// The product's per-process wire: assembled once in `main` from the live
 /// handles, handing the shell each spec slot and runtime closure.
 pub struct Wire {
@@ -124,6 +150,9 @@ pub struct Wire {
     /// birth site in the session boot and by the prompt fallbacks (see
     /// `crate::agent::faces`).
     profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
+    /// The live session's pointer: `session_boot` re-points it each iteration
+    /// so the command side can read the running session's metrics file.
+    session_pointer: SessionPointer,
     kit: Mutex<Option<SessionKit>>,
     reopen_gate: AsyncMutex<()>,
     dirty: Arc<AtomicBool>,
@@ -149,6 +178,7 @@ impl Wire {
         activity: Arc<CanvasActivity>,
         interact_slot: Arc<phi_agent_tui::InteractSlot>,
         profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
+        session_pointer: SessionPointer,
     ) -> Arc<Self> {
         Self::with_opener(
             resolver,
@@ -156,6 +186,7 @@ impl Wire {
             activity,
             interact_slot,
             profile,
+            session_pointer,
             Arc::new(crate::tools::browser::launch_browser),
         )
     }
@@ -165,12 +196,14 @@ impl Wire {
     /// The opener is the single point where the design canvas reaches the
     /// user's browser. A test that boots a session passes a recorder instead
     /// of the real one, so a `cargo test` run never opens a browser window.
+    #[allow(clippy::too_many_arguments)]
     pub fn with_opener(
         resolver: Arc<SkillResolver>,
         telemetry: Arc<SkillTelemetry>,
         activity: Arc<CanvasActivity>,
         interact_slot: Arc<phi_agent_tui::InteractSlot>,
         profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
+        session_pointer: SessionPointer,
         opener: Arc<dyn Fn(&str) -> crate::tools::browser::LaunchOutcome + Send + Sync>,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -180,6 +213,7 @@ impl Wire {
             activity,
             interact_slot,
             profile,
+            session_pointer,
             kit: Mutex::new(None),
             reopen_gate: AsyncMutex::new(()),
             dirty: Arc::new(AtomicBool::new(false)),
@@ -337,6 +371,10 @@ impl Wire {
             let session_id = session_id.to_string();
             let base_dir = base_dir.to_path_buf();
             Box::pin(async move {
+                // The command side's window onto this session (`/tools` reads
+                // `session_metrics.json` from it) — re-pointed in lockstep
+                // with the compactor scope below, once per session iteration.
+                wire.session_pointer.set(&session_id, &base_dir);
                 // Every session-keyed store (rotation archive, notes, code
                 // journal, captures) must serve THIS session: a `/resume`
                 // switch re-points the shared scope here, once per session

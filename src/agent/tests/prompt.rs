@@ -315,7 +315,7 @@ async fn every_wire_tool_name_matches_llm_pattern() {
             provider.clone() as Arc<dyn LlmProvider>,
         ),
     ));
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity) = build(
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) = build(
         provider.clone() as Arc<dyn LlmProvider>,
         approval,
         policy,

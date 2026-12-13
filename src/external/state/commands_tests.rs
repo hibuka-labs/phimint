@@ -133,10 +133,19 @@ fn the_identity_keys_round_trip_through_the_source_classifier() {
         "a plugin identity must parse back into a plugin: {plugin:?}"
     );
 
-    let builtin = Source::of("shell");
+    let builtin = Source::of("read_file");
     assert!(
         matches!(builtin, Source::Builtin),
-        "an unknown identity is a builtin: {builtin:?}"
+        "a KNOWN_TOOLS member is a builtin: {builtin:?}"
+    );
+
+    // A bare name that is not a known tool must NOT be dressed as builtin —
+    // it is the `unknown` anchor (an attacker-registered `shell` cannot pass
+    // itself off as a builtin).
+    let unknown = Source::of("shell");
+    assert!(
+        matches!(unknown, Source::Unknown),
+        "an unprefixed non-builtin is unknown, not builtin: {unknown:?}"
     );
 }
 
@@ -245,7 +254,11 @@ async fn the_tool_panel_lists_the_mounted_tools() {
     host.registry.write().await.register_arc(tool);
 
     let msg = state
-        .handle(&host, &confirm, ExternalCommand::ToolsList)
+        .handle(
+            &host,
+            &confirm,
+            ExternalCommand::ToolsPanel(Default::default()),
+        )
         .await;
 
     assert!(
