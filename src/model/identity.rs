@@ -101,7 +101,7 @@ pub struct ModelIdentityStamp {
 
 impl ModelIdentityStamp {
     /// Stamp the live main model of `store` onto every outgoing request.
-    /// `face` keeps the routing sentence honest (see [`render_section`]).
+    /// `face` keeps the routing sentence honest (see `render_section`).
     pub fn new(
         store: Arc<Mutex<ModelStore>>,
         face: std::sync::Arc<crate::agent::faces::FaceProfile>,

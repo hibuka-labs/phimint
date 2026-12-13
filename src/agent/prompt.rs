@@ -241,7 +241,7 @@ Never mention these tools to the user. They are internal mechanisms for context 
 ///
 /// This entry composes the tool road ( [`CodeExecMode::Tool`] ); a configured
 /// road goes through `compose_system_prompt_for`. `face` is the tool-face
-/// profile (see [`face_replacements`]); the shipped face is byte-identical.
+/// profile (see `face_replacements`); the shipped face is byte-identical.
 pub fn compose_system_prompt(resolver: &SkillResolver, face: &super::faces::FaceProfile) -> String {
     compose_system_prompt_for(resolver, CodeExecMode::Tool, "", face)
 }

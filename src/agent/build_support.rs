@@ -1,6 +1,11 @@
-//! Assembly helpers for [`super::build`]: the diagnostics mount, the memory
+//! Assembly helpers for [`super::build()`]: the diagnostics mount, the memory
 //! write-path limits, the reasoning-loop guard config and the reasoning-effort
 //! mapping. Split out of `build.rs` to respect the 1000-line file rule.
+//!
+//! The link carries parentheses on purpose: `super::build` names both the
+//! module (`agent::build`) and the function inside it (`agent::build::build`),
+//! and rustdoc refuses an ambiguous intra-doc link — with `-D warnings` that
+//! is a hard error, not a warning.
 
 use super::*;
 use phi_agent::AgentBuilder;

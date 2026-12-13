@@ -372,7 +372,7 @@ pub(crate) fn resolve_backend(
     resolve_backend_forced(mode, python_found, js_available, BackendChoice::Auto)
 }
 
-/// [`resolve_backend`] with the caller's engine pin folded in.
+/// `resolve_backend` (the `Auto` rule) with the caller's engine pin folded in.
 ///
 /// A pin of [`BackendChoice::Js`] deliberately **ignores** `python_found`: that
 /// is the whole point of the flag — exercising the JS road on a machine that
@@ -421,7 +421,7 @@ pub(crate) fn js_available() -> bool {
 /// Resolve the configured road against this machine (startup seam): probe
 /// for Python, degrade to the JS backend or the no-engine shape if it is
 /// missing, and stash the notice for the UI shell. The hermetic rules are
-/// [`resolve_backend`] (with a probe) and the `resolved()` twins in
+/// `resolve_backend` (with a probe) and the `resolved()` twins in
 /// [`crate::model::config`] (without the feature).
 #[cfg(feature = "code-exec")]
 pub fn resolve_road(mode: CodeExecMode) -> (CodeExecMode, Option<CodeBackend>) {

@@ -165,7 +165,8 @@ impl FaceProfile {
     }
 
     /// The typed parse of a profile document (shape errors name their
-    /// field path; the cross-field rules run in [`validate`]).
+    /// field path; the cross-field rules run in
+    /// [`ModelConfig::validate`](crate::model::config::ModelConfig::validate)).
     pub fn from_value(source: &str, v: &Value) -> Result<Self> {
         let obj = v
             .as_object()
