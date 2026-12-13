@@ -12,7 +12,13 @@
 #   4. 提 PR 到 microsoft/winget-pkgs
 #
 # 为什么需要 fork：winget-pkgs 不接受外部直接推送，新包必须先进 fork
-# 再提 PR。fork 的 master 与上游同步，上面的提交只含本包的新增文件。
+# 再提 PR。fork 与上游同步，上面的提交只含本包的新增文件。
+#
+# 每个版本用一条独立分支（manifest-<version>），不是共用的 master：
+#   · 上游不接受一个 PR 里出现两个版本目录；
+#   · GitHub 不允许同一 (head, base) 对存在第二个开放 PR。
+# 共用 master 时，新版本的 manifest 会落在旧版本 PR 背后的那条分支上，
+# 把那个 PR 撑成两个版本，上游直接打回。
 #
 # 失败不阻断发布：winget 是增量渠道，晚一天上线不影响其他渠道的可用性。
 # 失败时脚本会打印可手动执行的命令，人工补一次即可。
@@ -20,6 +26,7 @@
 # 环境变量:
 #   SKIP_WINGET=1        跳过整个 winget 流程
 #   WINGET_FORK=...      fork 仓库（默认 hibuka-labs/winget-pkgs）
+#   WINGET_BRANCH=...    fork 分支（默认 manifest-<version>）
 #   WINGET_DIST=...      本地产物目录（默认 deploy/dist-<version>）
 
 set -uo pipefail
@@ -30,7 +37,13 @@ PUBLISHER=hibuka-labs
 PACKAGE=$PUBLISHER.$REPO
 UPSTREAM=microsoft/winget-pkgs
 FORK=${WINGET_FORK:-$PUBLISHER/winget-pkgs}
-BRANCH=master
+# 每个版本一条独立分支。上游拒绝一个 PR 里出现两个版本目录
+# （"The pull request contains more than one manifest"），而 GitHub 又
+# 不允许同一 (head, base) 对存在第二个开放 PR——两者相撞时，只有把
+# 每个版本推到自己的分支上，才能既拆得开、又各提一个 PR。
+# 共用一个 master 分支的后果是：新版本的 manifest 落在旧版本 PR 背后
+# 的那条分支上，把那个 PR 撑成两个版本，上游直接打回。
+BRANCH=${WINGET_BRANCH:-manifest-$VERSION}
 
 # Windows 产物名（release 产物的命名契约：phimint-<ver>-windows-x86_64.zip）
 ARCHIVE="phimint-$VERSION-windows-x86_64.zip"
@@ -163,12 +176,16 @@ fi
 # ── 5. 推到 fork ──────────────────────────────────────────────────────────
 # 用 GitHub API 逐个文件 PUT，而不是 clone 整个 winget-pkgs（那仓库 1GB+，
 # clone 会很慢且容易在网络上失败）。
+# 分支不存在时先建：PUT contents 会自动建分支（branch= 字段），但把
+# 分支基线钉在上游 master 上——fork 的 master 可能落后上游，而
+# winget-pkgs 的 manifest 校验要求 PR 的 diff 是干净的。
+UPSTREAM_SHA=$(gh api "repos/$UPSTREAM/commits/master" --jq '.sha' 2>/dev/null || true)
 REMOTE_PREFIX="manifests/$(echo "$PUBLISHER" | cut -c1)/$PUBLISHER/$REPO/$VERSION"
 PUSH_OK=1
 for f in "$PACKAGE.yaml" "$PACKAGE.locale.en-US.yaml" "$PACKAGE.installer.yaml"; do
     REMOTE_PATH="$REMOTE_PREFIX/$f"
     # 已有同名文件（版本重发）→ PUT 必须带 sha 才能覆盖；不存在则新建。
-    EXISTING_SHA=$(gh api "repos/$FORK/contents/$REMOTE_PATH" --jq '.sha' 2>/dev/null || true)
+    EXISTING_SHA=$(gh api "repos/$FORK/contents/$REMOTE_PATH?ref=$BRANCH" --jq '.sha' 2>/dev/null || true)
     python3 -c "
 import base64, json, sys
 path, sha = sys.argv[1], sys.argv[2]
@@ -188,8 +205,21 @@ print(json.dumps(body))
     if gh api "repos/$FORK/contents/$REMOTE_PATH" -X PUT --input /tmp/winget-body.json >/dev/null 2>&1; then
         echo "  ✓ $f"
     else
-        echo "  ✗ $f 推送失败"
-        PUSH_OK=0
+        # 分支不存在时 contents PUT 不会建分支（base commit 缺失），补一个
+        # explicit branch creation, based on upstream master.
+        if [ -n "$UPSTREAM_SHA" ] && gh api "repos/$FORK/git/refs" -X POST \
+             -f "ref=refs/heads/$BRANCH" -f "sha=$UPSTREAM_SHA" >/dev/null 2>&1; then
+            echo "    · 已从上游 master 创建分支 $BRANCH，重试"
+            if gh api "repos/$FORK/contents/$REMOTE_PATH" -X PUT --input /tmp/winget-body.json >/dev/null 2>&1; then
+                echo "  ✓ $f"
+            else
+                echo "  ✗ $f 推送失败"
+                PUSH_OK=0
+            fi
+        else
+            echo "  ✗ $f 推送失败"
+            PUSH_OK=0
+        fi
     fi
 done
 rm -f /tmp/winget-body.json
@@ -198,7 +228,7 @@ if [ "$PUSH_OK" -ne 1 ]; then
     echo ""
     echo "⚠️  winget manifest 推送失败，PR 未创建。手动补："
     echo "   1. 把 $MANIFEST_DIR/ 下的三个 yaml 复制到你的 fork："
-    echo "      $FORK 的 $REMOTE_PREFIX/ 目录"
+    echo "      $FORK 的分支 $BRANCH 上的 $REMOTE_PREFIX/ 目录"
     echo "   2. 提 PR 到 $UPSTREAM 的 master 分支"
     exit 0
 fi
@@ -234,28 +264,20 @@ The \`InstallerSha256\` was cross-checked against three independent sources: the
 EOF
 )
 
-# 已经有同版本 PR 就别重复提
-EXISTING_PR=$(gh search prs --repo "$UPSTREAM" "$PACKAGE version $VERSION" --limit 5 \
-    --json number,title,state 2>/dev/null | python3 -c "
-import json, sys
-try:
-    for pr in json.load(sys.stdin):
-        if pr['title'] == '$PR_TITLE' and pr['state'] == 'open':
-            print(pr['number'])
-            break
-except Exception:
-    pass
-" || true)
+# 已经有同版本 PR 就别重复提。按 head 分支找（而不是只按标题）：标题会变，
+# 而「同一 head 分支已有开放 PR」正是 GitHub 拒绝新建的那个条件。
+EXISTING_PR=$(gh api "repos/$UPSTREAM/pulls?state=open&head=$PUBLISHER:$BRANCH" \
+    --jq '.[0].number' 2>/dev/null || true)
 
-if [ -n "$EXISTING_PR" ]; then
-    echo "  已存在同版本 PR #${EXISTING_PR}，跳过"
+if [ -n "$EXISTING_PR" ] && [ "$EXISTING_PR" != "null" ]; then
+    echo "  已存在同分支 PR #${EXISTING_PR}，跳过"
     exit 0
 fi
 
 PR_URL=$(gh api "repos/$UPSTREAM/pulls" -X POST \
     -f "title=$PR_TITLE" \
     -f "head=$PUBLISHER:$BRANCH" \
-    -f "base=$BRANCH" \
+    -f "base=master" \
     -f "body=$PR_BODY" \
     -f "maintainer_can_modify=true" \
     --jq '.html_url' 2>/dev/null || true)
@@ -268,6 +290,6 @@ if [ -n "$PR_URL" ]; then
 else
     echo ""
     echo "⚠️  PR 创建失败。manifest 已推到 fork，手动提 PR："
-    echo "   gh pr create --repo $UPSTREAM --head $PUBLISHER:$BRANCH --base $BRANCH \\"
+    echo "   gh pr create --repo $UPSTREAM --head $PUBLISHER:$BRANCH --base master \\"
     echo "     --title '$PR_TITLE' --body-file <body>"
 fi
