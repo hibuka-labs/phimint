@@ -182,11 +182,16 @@ fi
 UPSTREAM_SHA=$(gh api "repos/$UPSTREAM/commits/master" --jq '.sha' 2>/dev/null || true)
 REMOTE_PREFIX="manifests/$(echo "$PUBLISHER" | cut -c1)/$PUBLISHER/$REPO/$VERSION"
 PUSH_OK=1
-for f in "$PACKAGE.yaml" "$PACKAGE.locale.en-US.yaml" "$PACKAGE.installer.yaml"; do
-    REMOTE_PATH="$REMOTE_PREFIX/$f"
-    # 已有同名文件（版本重发）→ PUT 必须带 sha 才能覆盖；不存在则新建。
-    EXISTING_SHA=$(gh api "repos/$FORK/contents/$REMOTE_PATH?ref=$BRANCH" --jq '.sha' 2>/dev/null || true)
-    python3 -c "
+
+# 推一个文件。每次尝试都重新读远端的 sha：contents PUT 要拿当前 blob 的
+# sha 才能覆盖，而上一次尝试可能已经把它写进去了（重发同一版本时尤其
+# 容易撞上——拿旧的 sha 覆盖新的文件，GitHub 直接 409）。
+push_manifest() {
+    local path="$1" file="$2" attempt
+    for attempt in 1 2 3; do
+        local sha
+        sha=$(gh api "repos/$FORK/contents/$path?ref=$BRANCH" --jq '.sha' 2>/dev/null || true)
+        python3 -c "
 import base64, json, sys
 path, sha = sys.argv[1], sys.argv[2]
 body = {
@@ -197,29 +202,28 @@ body = {
 if sha:
     body['sha'] = sha
 print(json.dumps(body))
-" "$MANIFEST_DIR/$f" "$EXISTING_SHA" > /tmp/winget-body.json || {
-        echo "  ✗ $f 构造请求体失败"
-        PUSH_OK=0
-        continue
-    }
-    if gh api "repos/$FORK/contents/$REMOTE_PATH" -X PUT --input /tmp/winget-body.json >/dev/null 2>&1; then
+" "$file" "$sha" > /tmp/winget-body.json || return 1
+        if gh api "repos/$FORK/contents/$path" -X PUT --input /tmp/winget-body.json >/dev/null 2>&1; then
+            return 0
+        fi
+        # 分支不存在时 contents PUT 不会建分支（base commit 缺失），补一个
+        # 显式的分支创建：以游 master 为基线开一条空分支。
+        if [ -n "$UPSTREAM_SHA" ] && ! gh api "repos/$FORK/git/refs/heads/$BRANCH" >/dev/null 2>&1; then
+            gh api "repos/$FORK/git/refs" -X POST \
+                -f "ref=refs/heads/$BRANCH" -f "sha=$UPSTREAM_SHA" >/dev/null 2>&1 || true
+        fi
+        sleep 2
+    done
+    return 1
+}
+
+for f in "$PACKAGE.yaml" "$PACKAGE.locale.en-US.yaml" "$PACKAGE.installer.yaml"; do
+    REMOTE_PATH="$REMOTE_PREFIX/$f"
+    if push_manifest "$REMOTE_PATH" "$MANIFEST_DIR/$f"; then
         echo "  ✓ $f"
     else
-        # 分支不存在时 contents PUT 不会建分支（base commit 缺失），补一个
-        # explicit branch creation, based on upstream master.
-        if [ -n "$UPSTREAM_SHA" ] && gh api "repos/$FORK/git/refs" -X POST \
-             -f "ref=refs/heads/$BRANCH" -f "sha=$UPSTREAM_SHA" >/dev/null 2>&1; then
-            echo "    · 已从上游 master 创建分支 $BRANCH，重试"
-            if gh api "repos/$FORK/contents/$REMOTE_PATH" -X PUT --input /tmp/winget-body.json >/dev/null 2>&1; then
-                echo "  ✓ $f"
-            else
-                echo "  ✗ $f 推送失败"
-                PUSH_OK=0
-            fi
-        else
-            echo "  ✗ $f 推送失败"
-            PUSH_OK=0
-        fi
+        echo "  ✗ $f 推送失败"
+        PUSH_OK=0
     fi
 done
 rm -f /tmp/winget-body.json
@@ -279,17 +283,20 @@ PR_URL=$(gh api "repos/$UPSTREAM/pulls" -X POST \
     -f "head=$PUBLISHER:$BRANCH" \
     -f "base=master" \
     -f "body=$PR_BODY" \
-    -f "maintainer_can_modify=true" \
+    -F "maintainer_can_modify=true" \
     --jq '.html_url' 2>/dev/null || true)
 
-if [ -n "$PR_URL" ]; then
+if [ -n "$PR_URL" ] && printf '%s' "$PR_URL" | grep -q '^https://'; then
     echo "  ✓ PR: $PR_URL"
     echo ""
     echo "  winget 包上线后需要过上游的自动校验（通常 1~2 小时），"
     echo "  合并后 winget 用户就能装了。"
 else
+    # gh api --jq 会把 API 的错误 JSON 也吐出来，那不是 PR 链接。
+    # 「PR 创建失败」必须真的被当成失败，否则打印一个成功的样子。
     echo ""
     echo "⚠️  PR 创建失败。manifest 已推到 fork，手动提 PR："
+    [ -n "$PR_URL" ] && echo "   API 返回：$PR_URL"
     echo "   gh pr create --repo $UPSTREAM --head $PUBLISHER:$BRANCH --base master \\"
     echo "     --title '$PR_TITLE' --body-file <body>"
 fi
