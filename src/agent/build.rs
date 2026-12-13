@@ -217,99 +217,98 @@ pub async fn build_with_code_exec(
     // engine itself is built later, once the agent builder exists to
     // receive the tool/backend.
     #[cfg(feature = "code-exec")]
-    let code_engine: Option<CodeRoadEngine> = match (code_road.mode.resolved(), session_scope.as_ref()) {
-        (CodeExecMode::Off, _) | (_, None) => None,
-        (CodeExecMode::Tool, Some(scope)) => {
-            // M2 road: `code_cell` on the tool-call protocol. The whole step
-            // already passes phimint's approval gate (`code_cell` classifies
-            // Sensitive — see approval.rs), so the cell's own mechanics ride
-            // it; what the step cannot express on its own is a *device*
-            // effect, so the device pack's methods carry their own consent
-            // posture (posture B: reads and pointer moves flow, every
-            // mutating input asks a human — see `desk_consent`).
-            let limits = Limits::default();
-            let engine = ExecutorBuilder::new(code_exec_journal(scope)?)
-                .with_policy(ConsentPolicy::tool_road())
-                .with_limits(limits)
-                .with_ns(PhiNsShell::builtin())
-                .with_artifacts(code_artifacts_dir(scope));
-            // desk.* unmounted — see the note at the factory above.
-            // The consent bridge: a held device action reaches the human
-            // through the product's approval popup — the same queue, mode
-            // switch and ledger a tool call uses. No bridge (no slot) means
-            // a held action stays a hold: fail-closed, never a silent run.
-            // One handle for both ends (the engine's mount and the
-            // factory's fallback engine), so a standing grant the human
-            // gives is remembered by the same bridge.
-            let consent = interact
-                .as_ref()
-                .map(|slot| Arc::new(ConsentBridge::new(Arc::clone(slot))));
-            let engine = match consent.as_ref() {
-                Some(bridge) => {
-                    engine.with_consent(Arc::clone(bridge) as Arc<dyn InteractionBridge>)
-                }
-                None => engine,
-            };
-            Some(CodeRoadEngine::Tool {
-                engine,
-                limits,
-                consent,
-            })
-        }
-        (CodeExecMode::Act, Some(scope)) => {
-            // M3 road: text turns are code steps through the action backend
-            // (T10c). No tool-gate approval sits on this road, so the engine
-            // policy IS the human gate: a cell's own mechanics ride (the
-            // journal audits every effect), and every external-effect class
-            // suspends to the consent popup through the interaction channel —
-            // `sh.run` today, `desk.*` now that the device pack mounts (the
-            // device methods follow the same posture as the tool road —
-            // reads and pointer moves flow, mutating input asks), the net
-            // pack when it installs. The `ExecCtxBridge` is one handle on
-            // both ends: long-lived in the engine, armed per step by the
-            // adapter. (The single resident executor pins this session's
-            // journal/captures paths for the life of the process — the
-            // act road has no per-session factory to re-point; see the
-            // Tool road's `CellSessions`.)
-            let bridge = Arc::new(ExecCtxBridge::new());
-            let limits = Limits::default();
-            let engine = ExecutorBuilder::new(code_exec_journal(scope)?)
-                .with_policy(ConsentPolicy::act_road())
-                .with_limits(limits)
-                .with_ns(PhiNsShell::builtin())
-                .with_artifacts(code_artifacts_dir(scope))
-                .with_interaction(bridge.clone());
-            // desk.* unmounted — see the note at the factory above.
-            Some(CodeRoadEngine::Act {
-                engine,
-                limits,
-                bridge,
-            })
-        }
-    };
+    let code_engine: Option<CodeRoadEngine> =
+        match (code_road.mode.resolved(), session_scope.as_ref()) {
+            (CodeExecMode::Off, _) | (_, None) => None,
+            (CodeExecMode::Tool, Some(scope)) => {
+                // M2 road: `code_cell` on the tool-call protocol. The whole step
+                // already passes phimint's approval gate (`code_cell` classifies
+                // Sensitive — see approval.rs), so the cell's own mechanics ride
+                // it; what the step cannot express on its own is a *device*
+                // effect, so the device pack's methods carry their own consent
+                // posture (posture B: reads and pointer moves flow, every
+                // mutating input asks a human — see `desk_consent`).
+                let limits = Limits::default();
+                let engine = ExecutorBuilder::new(code_exec_journal(scope)?)
+                    .with_policy(ConsentPolicy::tool_road())
+                    .with_limits(limits)
+                    .with_ns(PhiNsShell::builtin())
+                    .with_artifacts(code_artifacts_dir(scope));
+                // desk.* unmounted — see the note at the factory above.
+                // The consent bridge: a held device action reaches the human
+                // through the product's approval popup — the same queue, mode
+                // switch and ledger a tool call uses. No bridge (no slot) means
+                // a held action stays a hold: fail-closed, never a silent run.
+                // One handle for both ends (the engine's mount and the
+                // factory's fallback engine), so a standing grant the human
+                // gives is remembered by the same bridge.
+                let consent = interact
+                    .as_ref()
+                    .map(|slot| Arc::new(ConsentBridge::new(Arc::clone(slot))));
+                let engine = match consent.as_ref() {
+                    Some(bridge) => {
+                        engine.with_consent(Arc::clone(bridge) as Arc<dyn InteractionBridge>)
+                    }
+                    None => engine,
+                };
+                Some(CodeRoadEngine::Tool {
+                    engine,
+                    limits,
+                    consent,
+                })
+            }
+            (CodeExecMode::Act, Some(scope)) => {
+                // M3 road: text turns are code steps through the action backend
+                // (T10c). No tool-gate approval sits on this road, so the engine
+                // policy IS the human gate: a cell's own mechanics ride (the
+                // journal audits every effect), and every external-effect class
+                // suspends to the consent popup through the interaction channel —
+                // `sh.run` today, `desk.*` now that the device pack mounts (the
+                // device methods follow the same posture as the tool road —
+                // reads and pointer moves flow, mutating input asks), the net
+                // pack when it installs. The `ExecCtxBridge` is one handle on
+                // both ends: long-lived in the engine, armed per step by the
+                // adapter. (The single resident executor pins this session's
+                // journal/captures paths for the life of the process — the
+                // act road has no per-session factory to re-point; see the
+                // Tool road's `CellSessions`.)
+                let bridge = Arc::new(ExecCtxBridge::new());
+                let limits = Limits::default();
+                let engine = ExecutorBuilder::new(code_exec_journal(scope)?)
+                    .with_policy(ConsentPolicy::act_road())
+                    .with_limits(limits)
+                    .with_ns(PhiNsShell::builtin())
+                    .with_artifacts(code_artifacts_dir(scope))
+                    .with_interaction(bridge.clone());
+                // desk.* unmounted — see the note at the factory above.
+                Some(CodeRoadEngine::Act {
+                    engine,
+                    limits,
+                    bridge,
+                })
+            }
+        };
 
     // The QuickJS fallback replaces the whole codexec assembly: no worker
     // process, no namespace packs, no journal. It only ever serves the tool
     // road — the act road needs a full interpreter, so `resolve_backend`
     // never resolves JS for it.
     #[cfg(feature = "code-exec-js")]
-    let code_engine: Option<CodeRoadEngine> = match (
-        code_road.backend_or_default(),
-        session_scope.as_ref(),
-    ) {
-        (Some(crate::shell::file_face::CodeBackend::Js), Some(scope)) => {
-            Some(CodeRoadEngine::JsTool {
-                tool: Arc::new(codexec_js::JsCellTool::new(
-                    Arc::new(crate::agent::js_host::PhimintHostCalls::new(
-                        code_artifacts_dir(scope),
+    let code_engine: Option<CodeRoadEngine> =
+        match (code_road.backend_or_default(), session_scope.as_ref()) {
+            (Some(crate::shell::file_face::CodeBackend::Js), Some(scope)) => {
+                Some(CodeRoadEngine::JsTool {
+                    tool: Arc::new(codexec_js::JsCellTool::new(
+                        Arc::new(crate::agent::js_host::PhimintHostCalls::new(
+                            code_artifacts_dir(scope),
+                        )),
+                        codexec_js::Limits::default(),
                     )),
-                    codexec_js::Limits::default(),
-                )),
-            })
-        }
-        // Python, or no session scope: whatever the match above decided.
-        _ => code_engine,
-    };
+                })
+            }
+            // Python, or no session scope: whatever the match above decided.
+            _ => code_engine,
+        };
 
     // The ns seed the act section splices in — the engine's own face, or
     // nothing when no engine mounts (off road / no session context /

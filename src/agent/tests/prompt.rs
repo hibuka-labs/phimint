@@ -967,7 +967,10 @@ fn face_prompts_teach_only_tools_the_face_carries() {
     let resolver =
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
     let faces = [
-        ("face-default", crate::agent::faces::FaceProfile::face_default()),
+        (
+            "face-default",
+            crate::agent::faces::FaceProfile::face_default(),
+        ),
         ("face-lite", crate::agent::faces::FaceProfile::face_lite()),
     ];
     // The universe of tool names: every name any face carries. Words outside

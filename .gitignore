@@ -11,6 +11,9 @@ __pycache__/
 # superpowers visual-companion session artifacts
 .superpowers/
 
+# release kit's publish-chain checkpoint (machine-local progress; never shipped)
+scripts/release-kit/state.json
+
 # local Claude Code session state
 .claude/
 

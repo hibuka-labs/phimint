@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-13
+
 ### Added
 
 - **The code road falls back to QuickJS when Python 3 is absent.** `code_cell`
@@ -17,7 +19,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   third-party libraries, so file work and network access go through `sh.run`.
   Python remains the preferred backend and is used whenever it is found; the
   CodeAct action road still requires it and resolves to the tool road without.
-  Build with the `code-exec-js` feature to include the fallback.
+  The fallback ships ON by default (`code-exec-js` is in `default`), so a user
+  who installs phimint on a box without Python gets a working `code_cell`
+  rather than a notice telling them to rebuild. `--code-backend js` forces the
+  QuickJS engine; `--no-default-features` still yields a binary with no code
+  road at all.
+
+- **A tool face per kind, selected by `--profile`.** The roster of tools a
+  session carries used to be one flat table, so a batch run and an interactive
+  session paid for each other's menus. `--profile` now selects the face, and
+  behavior beats config.json: the profile decides what the roster contains,
+  what each tool teaches, and what the enforcement layer allows. Two profiles
+  ship embedded — `face-default` and `face-lite` — and the lite face drops
+  diagnostics from the unattended runs. `agent.tool_face.deny` subtracts from
+  whatever the profile allows.
+
+- **`write_handoff` at rotation, and the handoff pipeline wired through.** A
+  structured handoff block replaces the free-text note when the context
+  rotates: fixed sections, an artifact index, and one structured write entry
+  point. The rotation metrics now count what actually happened — the churn
+  window and the two re-read baselines are numbers, not claims.
+
+- **The first-byte watchdog has a knob.** `agent.llm_ttfb_timeout_secs` sets
+  how long the shell waits for the model's first byte before it treats the
+  transport as dead. The default is 600s; the wrap-up nudge is configurable
+  and a one-shot task mode ends a turn without waiting for more.
+
+- **Windows Package Manager is a channel.** `winget install
+  hibuka-labs.phimint` now works — the manifest and its PR tooling live in
+  the repo.
+
+### Changed
+
+- **The output ceiling is 128K, not 24K.** The provider's limit was read from
+  the wrong field, so long answers were cut far below what the model could
+  return.
+
+- **A dead JS worker flips the face.** The env-death markers still named the
+  crate's old name (`jsexec`), so a QuickJS worker that died never matched
+  and the model was told to retry code that could not run. The markers move
+  with the rename (`codexec-js`), and the test now asserts the engine's real
+  strings instead of a string that never fires.
+
+- **Diagnostics no longer report a false clean.** The wait converged too
+  early and a late finding was never rescued; both are fixed, so a green
+  diagnostics verdict now means the pass actually finished.
+
+- **A child kit only promises names its face declares.** The roster is
+  rendered from the profile, so a spawned kit can no longer advertise a tool
+  it does not carry.
+
+- **The local-dev `[patch]` section stays out of the tree.** Six family repos
+  had committed their local overlay — `[patch.crates-io]` and the sibling
+  inline paths — which point at checkouts that exist on one machine only. Every
+  CI clone failed to resolve them. The committed form now carries versions
+  only, and the overlay lives in the working tree where it belongs.
+
+### Fixed
+
+- **A landing nudge before reasoning-only runs die.** A run whose turn budget
+  was spent on reasoning alone now lands with what it has instead of dying
+  mid-flight.
+
+- **The unattended face no longer opens a browser.** `PHIMINT_NO_BROWSER=1`
+  and `BROWSER=none` kill the browser tools; the canvas tests launch through
+  the wire's own opener rather than a real browser.
+
+- **The `rtk` face rewrites shell commands and says so.** The swap is
+  announced instead of happening behind the model's back.
+
+- **The frame-log trio is off by default**, and a `sessions.py` search tool
+  joins it.
 
 ## [0.16.0] - 2026-12-04
 

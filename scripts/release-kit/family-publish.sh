@@ -41,14 +41,18 @@ crate_dir() {
   esac
 }
 
-# 剥本地 overlay：删 [patch.crates-io] 段 + 去掉 deps 里的 path = "..."
+# 剥本地 overlay：删 [patch.crates-io] 段 + 去掉 deps 里的仓外 path = "..."
+# ⚠️ 只剥仓外路径（`../` 开头）：workspace 内部成员的 path（如 agent-base 的
+# `crates/agent-types`）必须留下——剥掉后 agent-types 既不在工作区解析得到、
+# 也不在 crates.io（0.9.2 本轮才发）→ 依赖解析 failed to select。
+# 仓外 path 剥掉后 cargo publish 在打包时自动转成 version 依赖。
 strip_manifest() {
   python3 - "$1" <<'PY'
 import re, sys
 p = sys.argv[1]
 s = open(p).read()
 s = re.sub(r'\n\[patch\.crates-io\][^\[]*', '\n', s)       # 删 patch 段
-s = re.sub(r',\s*path = "[^"]*"', '', s)                   # { version, path } → { version }
+s = re.sub(r',\s*path = "\.\.[^"]*"', '', s)                 # 仓外 path → { version }
 open(p, 'w').write(s)
 print(f'  stripped {p}')
 PY
@@ -64,9 +68,15 @@ publish_one() {
   [ ${#pkg_flag[@]} -gt 0 ] && pkg_expand=("${pkg_flag[@]}")
   say "publish $crate"
   # ① 先 publish：打包时 cargo 自动把 path 依赖转成版本依赖，dev 树原样可发
+  #    ⚠️ cargo publish 拒绝脏工作区（"files in the working directory contain
+  #    changes that were not yet committed"）。本仓的脏改动正是本地 overlay
+  #    的剥壳态（发布链边发边剥）——先把它落库，再 publish；--allow-dirty 兜底
+  #    锁文件等残余改动。
+  #    ⚠️ agent-types 是 workspace 成员：`cargo publish -p agent-types` 要求
+  #    整个 workspace 干净 → agent-base 的 manifest 脏也会挡住它。
   local i
   for i in 1 2 3; do
-    if ( cd "$dir" && CARGO_HTTP_TIMEOUT=600 cargo publish ${pkg_expand[@]+"${pkg_expand[@]}"} --no-verify ); then
+    if ( cd "$dir" && CARGO_HTTP_TIMEOUT=600 cargo publish ${pkg_expand[@]+"${pkg_expand[@]}"} --no-verify --allow-dirty ); then
       break
     else
       echo "  retry $i/3（10s 后，翻网络态）"; sleep 10

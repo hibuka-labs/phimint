@@ -74,9 +74,9 @@ const ENV_FAILURE_MARKERS: [&str; 5] = [
     // is gone, so the face must flip rather than the model retry code. These
     // three are the exact strings `codexec-js/src/engine.rs` produces — a marker
     // that never matches is worse than no marker, because it looks handled.
-    "failed to spawn jsexec worker",
-    "jsexec worker is gone",
-    "jsexec worker died",
+    "failed to spawn codexec-js worker",
+    "codexec-js worker is gone",
+    "codexec-js worker died",
 ];
 
 /// The observation line prefix the act road renders for every step result
@@ -901,15 +901,18 @@ mod tests {
     }
 
     /// A dead JS worker must flip the face exactly like a dead Python worker.
-    /// These are jsexec's real strings (`codexec-js/src/engine.rs:177,206,256`) —
+    /// These are codexec-js's real strings (`codexec-js/src/engine.rs:177,206,256`) —
     /// the plan's `"could not spawn jsexec worker"` matched nothing, so this
-    /// test would have passed against a marker that never fires.
+    /// test would have passed against a marker that never fires. The crate was
+    /// renamed after the marker list was written, so the strings moved with it:
+    /// a marker that no longer matches the engine is exactly the bug this test
+    /// exists to catch.
     #[test]
     fn js_worker_death_is_an_env_failure() {
         for marker in [
-            "failed to spawn jsexec worker",
-            "jsexec worker is gone",
-            "jsexec worker died",
+            "failed to spawn codexec-js worker",
+            "codexec-js worker is gone",
+            "codexec-js worker died",
         ] {
             assert!(
                 ENV_FAILURE_MARKERS.iter().any(|m| marker.contains(m)),
@@ -917,7 +920,10 @@ mod tests {
             );
         }
         // And an ordinary cell error must NOT look like a death.
-        for ordinary in ["ReferenceError: x is not defined", "cell timed out after 2s"] {
+        for ordinary in [
+            "ReferenceError: x is not defined",
+            "cell timed out after 2s",
+        ] {
             assert!(
                 !ENV_FAILURE_MARKERS.iter().any(|m| ordinary.contains(m)),
                 "{ordinary:?} must not flip the face"
@@ -929,11 +935,7 @@ mod tests {
     #[test]
     fn without_the_engine_the_road_is_always_off() {
         for mode in [CodeExecMode::Act, CodeExecMode::Tool, CodeExecMode::Off] {
-            assert_eq!(
-                resolve_road(mode),
-                (CodeExecMode::Off, None),
-                "{mode:?}"
-            );
+            assert_eq!(resolve_road(mode), (CodeExecMode::Off, None), "{mode:?}");
         }
         assert!(take_startup_notice().is_none(), "nothing to announce");
     }
