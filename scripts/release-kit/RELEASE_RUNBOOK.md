@@ -12,17 +12,21 @@
 
 ## 命令流（三步，顺序不可换）
 
+**闸 GO 后零复核直跑：核实已被闸（事前）和链内回执（事后）覆盖，中间不做人工安检、
+不重查闸已查过的内容（分支/CI/dep/凭据）。有疑虑的项写进进度文件，不挡发车。**
+
 ```bash
 # ① GO/NO-GO 闸（只读；NO-GO 就按 ✗ 逐条修到 GO）
 bash scripts/release-kit/release-preflight.sh
 
-# ② 家族链发布（剥壳→publish 单发重试→stripped 落库→push→回执；state.json 断点续传）
-#    前置：codexec-js 建仓（首发仓，闸里跳过 CI）
-#    cd ../codexec-js && git add -A && git commit -m "codexec-js 0.1.0" &&
-#    gh repo create hibuka-labs/codexec-js --source . --public --push
+# ② 前置：codexec-js 建仓（首发仓；下面四行是完整动作，勿再探索）
+cd ../codexec-js && git add -A && git commit -m "codexec-js 0.1.0: QuickJS code-road backend" || true
+gh repo create hibuka-labs/codexec-js --source . --public --push 2>/dev/null || git push -u origin master
+
+# ③ 家族链发布（剥壳→publish 单发重试→stripped 落库→push→回执；state.json 断点续传）
 bash scripts/release-kit/family-publish.sh
 
-# ③ phimint 本体（自有流程：剥 path、打 tag、多渠道）
+# ④ phimint 本体（自有流程：剥 path、打 tag、多渠道）
 ./deploy/release.sh 0.17.0
 ```
 
