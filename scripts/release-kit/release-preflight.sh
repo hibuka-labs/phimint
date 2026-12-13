@@ -13,7 +13,9 @@ fail() { printf '  ✗ %s\n' "$*"; FAIL=1; }
 note() { printf '  · %s\n' "$*"; NOTES+=("$*"); }
 
 # 拓扑序（version-matrix H4 的机器可执行形态；改矩阵必须同步改这里）
-CHAIN=(agent-types agent-base agent-works phi-kernel-tools phi-agent phi-agent-tui code-intel phi-tui codexec-js)
+# ⚠️ phi-tui 必须排在 phi-agent-tui 之前：phi-agent-tui 0.7.1 依赖 phi-tui 0.7.0，
+# registry 上只有 0.6.0 → 原序 publish phi-agent-tui 会 failed to select。
+CHAIN=(agent-types agent-base agent-works phi-kernel-tools phi-tui code-intel phi-agent phi-agent-tui codexec-js)
 
 say "== 1. 矩阵在位 =="
 [ -f "$MATRIX" ] && pass "version-matrix.md" || fail "version-matrix.md 缺失（W1 真源没了）"
@@ -80,6 +82,26 @@ if [ -f "$PROXY_CFG" ] && grep -q '^RELEASE_PROXY=' "$PROXY_CFG"; then
   fi
 else
   note "未配置 RELEASE_PROXY（deploy/.env）——直连"
+fi
+
+say "== 6. 版本对账（矩阵「当前已发」vs crates.io，并行一次；不通则跳过） =="
+if [ -f "$MATRIX" ]; then
+  tmp=$(mktemp -d)
+  grep -oE '^\| [a-z-]+ \| (无|[0-9][^|]*) \|' "$MATRIX" | awk -F'|' '{gsub(/^ | $/,"",$2); gsub(/^ | $/,"",$3); print $2, $3}' > "$tmp/list"
+  while read -r c want; do
+    ( curl -s -m 5 -A "preflight" "https://crates.io/api/v1/crates/${c}" 2>/dev/null \
+        | python3 -c "import sys,json;print(json.load(sys.stdin)['crate']['max_stable_version'])" 2>/dev/null \
+        > "$tmp/${c}.got" || true ) &
+  done < "$tmp/list"
+  wait
+  while read -r c want; do
+    got=$(cat "$tmp/${c}.got" 2>/dev/null || true)
+    if [ -z "$got" ]; then note "${c} 线上不可达——以矩阵（${want}）为准"
+    elif [ "$got" = "$want" ]; then pass "${c} 线上 ${got} = 矩阵"
+    elif [ "$want" = "无" ]; then note "${c} 线上已有 ${got}，矩阵记「无」——发版后更新矩阵"
+    else note "${c} 线上 ${got} ≠ 矩阵 ${want}——发版后更新矩阵，不现场考古"; fi
+  done < "$tmp/list"
+  rm -rf "$tmp"
 fi
 
 say ""

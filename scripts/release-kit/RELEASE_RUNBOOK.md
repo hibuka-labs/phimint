@@ -20,6 +20,9 @@ bash scripts/release-kit/family-publish.sh
 
 # ③ phimint 本体（自有流程：剥 path、打 tag、多渠道）——版本号取矩阵本轮目标
 ./deploy/release.sh <version>
+
+# ④ 发布后验收闸（发完≠发成）：crates.io 回执 + 全家族 CI 绿 + tag/Release 在位
+bash scripts/release-kit/release-postflight.sh <version>
 ```
 
 收尾：`deploy/restore-local-dev.md`（恢复 [patch]）→ 进度文件 `deploy/history/release-<date>-phimint.md`
@@ -28,8 +31,11 @@ bash scripts/release-kit/family-publish.sh
 ## 硬规矩
 
 - 长命令开工即后台，禁裸 `sleep` 轮询（见 RELEASE_SKILL 关键原则 8）
+- **版本号以矩阵为准，中途不查线上**：crates.io 只出现在闸的批量对账（一次）和发布回执（每包一次）；
+  发现矩阵与线上不一致 → 更新矩阵，不现场考古
 - publish 三次失败 = 停下人工处置，不整链重跑（state.json 记进度，`--from CRATE` 续跑）
 - 发布回执以 crates.io API 可见为准；push 以 `git ls-remote` 可见为准
+- **发完 ≠ 发成**：postflight 三样（回执/CI/tag）全绿才收工；CI 红不要猜，`gh run view --log-failed` 看真因
 - 矩阵说了算：版本号/发不发/前置条款与文档冲突时，以矩阵为准并把修正写回矩阵
 
 ## 代理（临时 ECS，可选）

@@ -7,7 +7,12 @@ set -uo pipefail
 WORKSPACE="${WORKSPACE:-$(cd "$(dirname "$0")/../.." && pwd)}"
 KIT="$(cd "$(dirname "$0")" && pwd)"
 STATE="$KIT/state.json"
-CHAIN=(agent-types agent-base agent-works phi-kernel-tools phi-agent phi-agent-tui code-intel phi-tui codexec-js)
+# 拓扑序（真源 deploy/version-matrix.md H4 的机器可执行形态）。
+# ⚠️ 矩阵 H4 原序把 phi-tui 排在 phi-agent-tui 之后，但 phi-agent-tui 0.7.1 依赖
+# `phi-tui 0.7.0`（registry 上只有 0.6.0）→ 按原序 publish phi-agent-tui 会
+# "failed to select a version"。实际序：phi-tui 必须前置。
+# 改动矩阵必须同步改这里 + release-preflight.sh 的 CHAIN。
+CHAIN=(agent-types agent-base agent-works phi-kernel-tools phi-tui code-intel phi-agent phi-agent-tui codexec-js)
 
 FROM=""
 if [ "${1:-}" = "--from" ]; then FROM="${2:-}"; fi
@@ -51,12 +56,17 @@ PY
 
 publish_one() {
   local crate="$1" dir; dir="$(crate_dir "$crate")"
-  local pkg_flag=(); [ "$crate" = agent-types ] && pkg_flag=(-p agent-types)
+  # ⚠️ bash 3.2 (macOS 自带) 在 `set -u` 下展开空数组报 "unbound variable" →
+  # 直接把发布链打断。条件式展开（${arr[@]+...}）是 3.2 的安全写法。
+  local pkg_flag=()
+  [ "$crate" = agent-types ] && pkg_flag=(-p agent-types)
+  local pkg_expand=()
+  [ ${#pkg_flag[@]} -gt 0 ] && pkg_expand=("${pkg_flag[@]}")
   say "publish $crate"
   # ① 先 publish：打包时 cargo 自动把 path 依赖转成版本依赖，dev 树原样可发
   local i
   for i in 1 2 3; do
-    if ( cd "$dir" && CARGO_HTTP_TIMEOUT=600 cargo publish "${pkg_flag[@]}" --no-verify ); then
+    if ( cd "$dir" && CARGO_HTTP_TIMEOUT=600 cargo publish ${pkg_expand[@]+"${pkg_expand[@]}"} --no-verify ); then
       break
     else
       echo "  retry $i/3（10s 后，翻网络态）"; sleep 10

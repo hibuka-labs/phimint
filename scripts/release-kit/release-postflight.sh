@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# release-postflight.sh — 发布后验收闸：发完 ≠ 发成，三样齐了才收工。
+#   ① crates.io 回执 = 矩阵「目标」列
+#   ② 全家族 CI 绿（剥壳落库会触发重跑；轮询等，上限 10 分钟）
+#   ③ phimint tag + GitHub Release 在位
+# 用法: bash release-postflight.sh [phimint-version]   # 如 0.17.0
+# 退出码: 0 = 全绿；1 = 有红（逐条打印）
+set -uo pipefail
+WORKSPACE="${WORKSPACE:-$(cd "$(dirname "$0")/../.." && pwd)}"
+MATRIX="$WORKSPACE/phimint/deploy/version-matrix.md"
+VER="${1:-}"
+FAIL=0
+
+say()  { printf '\n== %s\n' "$*"; }
+pass() { printf '  ✓ %s\n' "$*"; }
+fail() { printf '  ✗ %s\n' "$*"; FAIL=1; }
+note() { printf '  · %s\n' "$*"; }
+
+say "== ① crates.io 回执（矩阵目标列） =="
+tmp=$(mktemp -d)
+grep -oE '^\| [a-z-]+ \| [^|]+ \| \*\*[^*]+\*\*' "$MATRIX" | awk -F'|' '{gsub(/^ | $/,"",$2); t=$3; gsub(/[* ]/,"",t); print $2, t}' > "$tmp/list"
+while read -r c want; do
+  ( curl -s -m 5 -A "postflight" "https://crates.io/api/v1/crates/${c}" 2>/dev/null \
+      | python3 -c "import sys,json;print(json.load(sys.stdin)['crate']['max_stable_version'])" 2>/dev/null \
+      > "$tmp/${c}.got" || true ) &
+done < "$tmp/list"
+wait
+while read -r c want; do
+  got=$(cat "$tmp/${c}.got" 2>/dev/null || true)
+  [ "$got" = "$want" ] && pass "${c} ${got}" || fail "${c} 目标 ${want}，线上 ${got:-不可达}"
+done < "$tmp/list"
+
+say "== ② 家族 CI（等绿，上限 10 分钟） =="
+if command -v gh >/dev/null; then
+  for r in agent-base agent-works phi-kernel-tools phi-agent phi-tui code-intel phi-agent-tui phimint; do
+    ok=""
+    for _ in $(seq 1 20); do
+      st=$(gh run list -R "hibuka-labs/${r}" --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"' 2>/dev/null || echo "? ?")
+      case "$st" in
+        "completed success") ok=1; break ;;
+        "completed "*) break ;;
+      esac
+      sleep 30
+    done
+    [ -n "$ok" ] && pass "${r} CI green" || fail "${r} CI 非绿（${st:-不可查}）——查 \`gh run list -R hibuka-labs/${r}\`"
+  done
+else
+  fail "gh 不可用，CI 无法验收"
+fi
+
+say "== ③ phimint tag / Release =="
+if [ -n "$VER" ]; then
+  git -C "$WORKSPACE/phimint" ls-remote --tags origin "v${VER}" 2>/dev/null | grep -q . \
+    && pass "tag v${VER} 在 origin" || fail "tag v${VER} 不在 origin"
+  gh release view "v${VER}" -R hibuka-labs/phimint >/dev/null 2>&1 \
+    && pass "GitHub Release v${VER} 在位" || fail "GitHub Release v${VER} 缺失"
+else
+  note "未传 phimint 版本号，tag/Release 核对跳过（用法: release-postflight.sh <version>）"
+fi
+
+rm -rf "$tmp"
+say ""
+if [ "$FAIL" = 0 ]; then say "✅ 发布完成——回执/CI/tag 三样全绿"; exit 0
+else say "❌ 未完成——修上面 ✗ 后重跑本闸"; exit 1; fi
