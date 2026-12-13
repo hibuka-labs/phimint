@@ -76,12 +76,23 @@ else
 fi
 
 say "== ④ 镜像同步（origin = gitee / atomgit / codeup） =="
+# ls-remote 会偶发地空返回（连接被掐断），空返回与「镜像不存在」长得
+# 一模一样，却完全是两回事。重试几次再下结论。
+remote_head() {
+    local repo="$1" remote="$2" out=""
+    for attempt in 1 2 3; do
+        out=$(git -C "$repo" ls-remote "$remote" main 2>/dev/null | awk '{print $1}')
+        [ -n "$out" ] && break
+        sleep 3
+    done
+    printf '%s' "$out"
+}
 for r in agent-base agent-works phi-kernel-tools phi-agent phi-tui code-intel phi-agent-tui phimint codexec-js; do
   d="$WORKSPACE/$r"; [ -d "$d/.git" ] || continue
-  head=$(git -C "$d" ls-remote origin main 2>/dev/null | awk '{print $1}')
+  head=$(remote_head "$d" origin)
   for rm in $(git -C "$d" remote); do
     [ "$rm" = origin ] && continue
-    rh=$(git -C "$d" ls-remote "$rm" main 2>/dev/null | awk '{print $1}')
+    rh=$(remote_head "$d" "$rm")
     if [ -z "$rh" ]; then fail "${r}/${rm} main 不可达"
     elif [ "$rh" = "$head" ]; then pass "${r}/${rm} 同步"
     else
