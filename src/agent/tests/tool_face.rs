@@ -242,7 +242,16 @@ fn the_face_buckets_are_pinned() {
 /// prompt section or a schema grows; this pin makes the move a decision.
 /// Measured 2026-12-07 on the production-shaped default build (skills dir
 /// empty) — the same capture the budget table cites.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 12334;
+/// The wire budget, measured on the **product** prompt: the system prompt
+/// with the machine-shaped parts normalized away (see
+/// `normalize_budget_prompt` below).
+///
+/// 2026-12-13: re-pinned from 12334 to 12112. The old number counted the
+/// author's own `~/.claude/CLAUDE.md` and the absolute memory root — both
+/// machine-shaped, so the pin could only hold on the machine that wrote it
+/// (CI measured 12190 and went red for a reason that said nothing about
+/// the product). The normalized count is the same on every machine.
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 12112;
 const WIRE_TOOLS_SCHEMA_BYTES: usize = 28275;
 
 /// Value: protects=the §3.7 budget table's wire totals (system prompt +
@@ -261,7 +270,10 @@ async fn wire_budget_totals_pinned() {
     let tmp = tempfile::tempdir().unwrap();
     let (system_prompts, tools) =
         capture_init_wire(&tmp, &crate::agent::faces::FaceProfile::face_default()).await;
-    let system_chars: usize = system_prompts.iter().map(|s| s.chars().count()).sum();
+    let system_chars: usize = system_prompts
+        .iter()
+        .map(|s| normalize_budget_prompt(s).chars().count())
+        .sum();
     let tools_bytes = serde_json::to_vec(&tools).unwrap().len();
     assert_eq!(
         system_chars, WIRE_SYSTEM_PROMPT_CHARS,
@@ -273,6 +285,63 @@ async fn wire_budget_totals_pinned() {
     );
 }
 
+/// The budget measures the **product** prompt, so the two machine-shaped
+/// parts of it are normalized away before counting.
+///
+/// Without this the pin could only ever be true on the machine that wrote
+/// it: the system prompt carries (a) the user's own `~/.claude/CLAUDE.md`
+/// and (b) the memory root's absolute path
+/// (`~/.claude/projects/<slug-of-workspace-path>/memory/`, twice). Both
+/// change with the home directory and the workspace path, so the same
+/// commit measured 12334 chars on the author's Mac and 12190 on CI — a
+/// red that said nothing about the product.
+///
+/// The replacements keep the length contribution of each part stable
+/// while removing the machine's identity from the count: the memory root
+/// becomes a fixed-length placeholder, and the instruction section (the
+/// user's own files, appended after a `---` fence) is dropped, because it
+/// is the user's content and not the product's prompt at all.
+fn normalize_budget_prompt(prompt: &str) -> String {
+    // The instruction section is the user's own files: each one is appended
+    // after a `---` fence and trails a `<!-- source: FILENAME -->` label.
+    // It is user content, not the product's prompt, so it leaves the count.
+    // Only the section carrying that label is dropped — the other fences in
+    // the prompt separate product sections (memory, multi-agent) and stay.
+    let mut product_part = prompt.to_string();
+    if let Some(fence) = product_part.find("\n\n---\n\n") {
+        let after = fence + "\n\n---\n\n".len();
+        let next_fence = product_part[after..].find("\n\n---\n\n");
+        let section_end = after + next_fence.unwrap_or(product_part.len() - after);
+        if product_part[after..section_end].contains("<!-- source: ") {
+            product_part.replace_range(fence..section_end, "");
+        }
+    }
+    // The memory root appears twice in the memory block; it is an absolute
+    // path whose length follows the home directory and the workspace path.
+    // Its shape is fixed (`<home>/.claude/projects/<slug>/memory`), so the
+    // whole run is replaced in one pass, whatever the home and slug are.
+    let mut normalized = String::with_capacity(product_part.len());
+    let mut rest = product_part.as_str();
+    while let Some(start) = rest.find("/.claude/projects/") {
+        let tail = &rest[start..];
+        let end = tail.find("/memory").map(|i| i + "/memory".len());
+        match end {
+            Some(end) => {
+                // The home directory sits in front of `.claude/projects/` and
+                // its length varies too, so the run starts at the home root:
+                // the placeholder covers the whole absolute path.
+                let home = crate::paths::home_dir().to_string_lossy().into_owned();
+                let run_start = rest[..start].rfind(&home).unwrap_or(start);
+                normalized.push_str(&rest[..run_start]);
+                normalized.push_str("<memory_root>");
+                rest = &tail[end..];
+            }
+            None => break,
+        }
+    }
+    normalized.push_str(rest);
+    normalized
+}
 /// The names face-lite drops — the sweep list for the batch-face pin below.
 /// Derived, not transcribed: whatever the face does not carry must be
 /// absent from the wire and untaught in the prompt (the old `SWE_DENY`
