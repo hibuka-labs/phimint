@@ -23,6 +23,12 @@ bash scripts/release-kit/family-publish.sh
 
 # ④ 发布后验收闸（发完≠发成）：crates.io 回执 + 全家族 CI 绿 + tag/Release 在位
 bash scripts/release-kit/release-postflight.sh <version>
+
+# ⑤ Codeup 镜像（buka/tools）——家族 21 个仓的 main + tags 推到阿里云 Codeup。
+#    幂等：已存在的仓只补推差异，建仓/默认分支才需要 CODEUP_TOKEN。
+#    日常升版走 SSH（git@buka:，与 phimint 同一个 key），不需要令牌。
+bash scripts/sync-codeup.sh           # 推送
+bash scripts/sync-codeup.sh --check   # 只读对账（发版前/后都可跑）
 ```
 
 **两级完成口径**：闸的「核心发布完成」（回执/CI/tag）达标即可对外宣布发版；
@@ -31,7 +37,8 @@ bash scripts/release-kit/release-postflight.sh <version>
 
 收尾：`deploy/restore-local-dev.md`（恢复 [patch]，脚本化：`python3 -I deploy/restore-local-dev.py`）→
 **镜像特例**：phimint 的 gitee/atomgit **不能直推**（中文首页 overlay 是重建的单提交，
-直推 non-FF）——走 `python3 -I scripts/sync-cn.py`；codeup 可直推 →
+直推 non-FF）——走 `python3 -I scripts/sync-cn.py`；codeup **可直推**，走
+`bash scripts/sync-codeup.sh`（家族全量，含 tags）→
 **winget 渠道**（`bash winget/tools/release.sh <version>`：manifest → 校验 → PR，已有 PR 自动跳过）→
 进度文件 `deploy/history/release-<date>-phimint.md`
 （世界现状/交接/每步起止时间记这里——下次复盘 45min 预算）。

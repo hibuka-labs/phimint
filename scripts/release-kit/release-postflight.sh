@@ -98,7 +98,12 @@ remote_head() {
     done
     printf '%s' "$out"
 }
-for r in agent-base agent-works phi-kernel-tools phi-agent phi-tui code-intel phi-agent-tui phimint codexec-js; do
+# The whole family, not a hand-picked nine: a mirror gate that only looks at
+# half the crates reports green while the other half is stale.
+FAMILY="agent-base agent-works code-intel codexec codexec-js llm-providers log-core \
+phi-agent phi-agent-tui phi-canvas phi-cap phi-kernel-tools phi-ns phi-ns-browser \
+phi-ns-desktop phi-ns-mobile phi-telemetry phi-tools phi-tui phi-wire phimint"
+for r in $FAMILY; do
   d="$WORKSPACE/$r"; [ -d "$d/.git" ] || continue
   head=$(remote_head "$d" origin)
   for rm in $(git -C "$d" remote); do
