@@ -45,9 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transport as dead. The default is 600s; the wrap-up nudge is configurable
   and a one-shot task mode ends a turn without waiting for more.
 
-- **Windows Package Manager is a channel.** `winget install
-  hibuka-labs.phimint` now works — the manifest and its PR tooling live in
-  the repo.
+- **The Windows Package Manager manifest is ready.** The manifest and its PR
+  tooling live in the repo, and the upstream PR
+  ([microsoft/winget-pkgs#505467](https://github.com/microsoft/winget-pkgs/pull/505467))
+  has passed validation and is waiting on a community moderator — the package
+  is not upstream yet, so `winget install hibuka-labs.phimint` does not resolve
+  yet. Scoop is the Windows channel that works today.
 
 ### Changed
 

@@ -42,11 +42,12 @@ Windows (PowerShell): `irm https://github.com/hibuka-labs/phimint/releases/lates
 Uninstall: `phimint uninstall` — removes the binary and `~/.phimint/` in one command.
 
 > [!NOTE]
-> **What's new in v0.16.0** — `phimint doctor` gives the provider probe a verdict a
-> CI can gate (exit code, not a vibe); a model **fallback chain** takes over when the
-> lane breaks, and the hop is accounted per session; `/model` grows **endpoint
-> presets**; `phimint completion <shell>` gives the shell completion for the CLI it
-> parses; copying works over SSH with no clipboard daemon. Full notes:
+> **What's new in v0.17.0** — `code_cell` keeps working on machines with no
+> Python 3 (an embedded QuickJS fallback, on by default); `--profile` picks the
+> tool face per job, so batch runs and interactive sessions stop carrying each
+> other's menus; `write_handoff` takes over context rotation, and the first-byte
+> watchdog has a knob; the output ceiling is 128K, not 24K (the provider's limit
+> was read from the wrong field). Full notes:
 > [CHANGELOG.md](CHANGELOG.md).
 
 ## By the numbers
@@ -177,17 +178,13 @@ scoop bucket add hibuka-labs https://github.com/hibuka-labs/scoop-bucket
 scoop install phimint                    # Scoop
 ```
 
-Also on Windows, [winget](https://learn.microsoft.com/windows/package-manager/winget/)
-(the Windows Package Manager, built into Windows 11 and recent Windows 10):
-
-```powershell
-winget install hibuka-labs.phimint       # winget
-```
+The Windows Package Manager manifest is ready and under review upstream
+([PR](https://github.com/microsoft/winget-pkgs/pull/505467)); `winget install
+hibuka-labs.phimint` does not resolve yet. Use Scoop in the meantime.
 
 Upgrade: `phimint update` for one-liner installs, or `brew upgrade phimint` /
 `npm install -g phimint@latest` / `cargo install phimint --force` /
-`scoop update phimint` / `winget upgrade hibuka-labs.phimint` — matching how
-you installed.
+`scoop update phimint` — matching how you installed.
 
 `phimint update` verifies the artifact's SHA-256 *and* its minisign signature
 against the release key embedded in the binary — a checksum that arrives in
@@ -346,7 +343,7 @@ terminal shell; the layers under it are released as their own crates:
 
 phimint is on **0.x**: every released version installs, runs, and self-updates, but the **public API is not
 guaranteed to be backward compatible**. If you use it as a library, pin the exact version
-(`phimint = "=0.16.0"`); API stability is promised from 1.0 onwards.
+(`phimint = "=0.17.0"`); API stability is promised from 1.0 onwards.
 
 Details: [docs/versioning-policy.md](docs/versioning-policy.md).
 
