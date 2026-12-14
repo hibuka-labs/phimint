@@ -20,7 +20,16 @@ FAIL=0
 say()  { printf '\n== %s\n' "$*"; }
 pass() { printf '  ✓ %s\n' "$*"; }
 fail() { printf '  ✗ %s\n' "$*"; FAIL=1; }
+# 渠道/收尾项的红：不阻断「核心发布完成」判定（两级完成），--strict 时照旧阻断
+fail_ch() { printf '  ✗ %s\n' "$*"; CH=1; [ "${STRICT:-}" = 1 ] && FAIL=1; }
 note() { printf '  · %s\n' "$*"; }
+# 网络态翻面：代理是活物（一会断一会好），同态重试三次不如换态一次
+flip_net() {
+  if [ -n "${ALL_PROXY:-}${HTTPS_PROXY:-}" ]; then unset ALL_PROXY HTTPS_PROXY
+  elif [ -n "${RELEASE_PROXY:-}" ]; then export ALL_PROXY="$RELEASE_PROXY"; fi
+}
+[ -f "$REPO_ROOT/deploy/.env" ] && RELEASE_PROXY="${RELEASE_PROXY:-$(grep '^RELEASE_PROXY=' "$REPO_ROOT/deploy/.env" 2>/dev/null | tail -1 | cut -d= -f2-)}"
+CH=0
 
 say "== ① crates.io 回执（矩阵目标列） =="
 tmp=$(mktemp -d)
@@ -41,6 +50,7 @@ while read -r c want; do
     got=$(curl -s -m 20 -A "postflight" "https://crates.io/api/v1/crates/${c}" 2>/dev/null \
         | python3 -c "import sys,json;print(json.load(sys.stdin)['crate']['max_stable_version'])" 2>/dev/null || true)
     [ -n "$got" ] && break
+    [ "$attempt" = 2 ] && flip_net
     sleep 3
   done
   [ "$got" = "$want" ] && pass "${c} ${got}" || fail "${c} 目标 ${want}，线上 ${got:-不可达}"
@@ -83,6 +93,7 @@ remote_head() {
     for attempt in 1 2 3; do
         out=$(git -C "$repo" ls-remote "$remote" main 2>/dev/null | awk '{print $1}')
         [ -n "$out" ] && break
+        [ "$attempt" = 2 ] && flip_net
         sleep 3
     done
     printf '%s' "$out"
@@ -93,7 +104,7 @@ for r in agent-base agent-works phi-kernel-tools phi-agent phi-tui code-intel ph
   for rm in $(git -C "$d" remote); do
     [ "$rm" = origin ] && continue
     rh=$(remote_head "$d" "$rm")
-    if [ -z "$rh" ]; then fail "${r}/${rm} main 不可达"
+    if [ -z "$rh" ]; then fail_ch "${r}/${rm} main 不可达"
     elif [ "$rh" = "$head" ]; then pass "${r}/${rm} 同步"
     else
       # A mirror may carry ONE overlay commit on top of origin's main —
@@ -110,7 +121,7 @@ for r in agent-base agent-works phi-kernel-tools phi-agent phi-tui code-intel ph
       if [ "$carried" = 1 ]; then
         pass "${r}/${rm} 同步（含中文首页 overlay）"
       else
-        fail "${r}/${rm} 落后（${rh:0:7} 未包含 origin ${head:0:7}）——补: git -C ${r} push ${rm} main"
+        fail_ch "${r}/${rm} 落后（${rh:0:7} 未包含 origin ${head:0:7}）——补: git -C ${r} push ${rm} main"
       fi
     fi
   done
@@ -139,7 +150,7 @@ print(' '.join(n for n,s in names.items() if s>0))
   for asset in install.sh install.ps1 sha256sums.txt; do
     case " $published " in
       *" $asset "*) pass "资产 ${asset} 已发布（release API 列出）" ;;
-      *) fail "资产 ${asset} 不在 release v${VER} 里" ;;
+      *) fail_ch "资产 ${asset} 不在 release v${VER} 里" ;;
     esac
   done
   for asset in install.sh install.ps1 sha256sums.txt; do
@@ -148,6 +159,7 @@ print(' '.join(n for n,s in names.items() if s>0))
       code=$(curl -s -m 30 -o /dev/null -w '%{http_code}' -L \
         "https://github.com/hibuka-labs/phimint/releases/download/v${VER}/${asset}" 2>/dev/null || true)
       [ "$code" = "200" ] && break
+      [ "$attempt" = 3 ] && flip_net
       sleep 3
     done
     [ "$code" = "200" ] && pass "资产 ${asset} 可下载（HTTP 200）" || note "资产 ${asset} 下载未过（HTTP ${code:-000}）——CDN 抖动，发布本身已由上面的 API 核对"
@@ -181,5 +193,12 @@ fi
 
 rm -rf "$tmp"
 say ""
-if [ "$FAIL" = 0 ]; then say "✅ 发布完成——回执/CI/tag 三样全绿"; exit 0
-else say "❌ 未完成——修上面 ✗ 后重跑本闸"; exit 1; fi
+# 两级完成：核心（回执/CI/tag）达标即可宣布「发布完成」；渠道（镜像/安装面）
+# 允许异步隔日收口——跨境长尾不该拖住发布判定。--strict 则一票否决。
+if [ "$FAIL" = 0 ] && [ "$CH" = 0 ]; then
+  say "✅ 发布完成——核心+渠道全绿"; exit 0
+elif [ "$FAIL" = 0 ]; then
+  say "✅ 核心发布完成（回执/CI/tag 全绿）——渠道待收：见上方 ✗/· 项，可异步隔日补齐"; exit 0
+else
+  say "❌ 核心未完成——修上面 ✗ 后重跑本闸"; exit 1
+fi
