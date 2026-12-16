@@ -97,6 +97,15 @@ pub struct Cli {
     #[arg(long, default_value = "off")]
     pub frame_log: String,
 
+    /// Screen-integrity forensics: once a second while idle, ask the terminal
+    /// where the cursor is and compare it with where the app parked the
+    /// composer caret. A drift means the real terminal grid moved under the
+    /// diff renderer — the "composer band vanished, Ctrl+L fixes it" family.
+    /// Findings land in the session log; the probe never repaints on its own.
+    /// Default `off` (one DSR round-trip per idle second while armed).
+    #[arg(long, default_value = "off")]
+    pub screen_probe: String,
+
     /// Color scheme for the startup banner: `auto` (default, detects terminal
     /// background), `dark` or `light` (override).
     #[arg(long, default_value = "auto")]
