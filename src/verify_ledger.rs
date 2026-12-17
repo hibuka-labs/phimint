@@ -147,7 +147,9 @@ impl Unverified {
                 } else {
                     format!(
                         "Code changed with no green verification {}; run `verify` (or the \
-                         project's build command) to a pass first, then report again.",
+                         project's build command) to a pass first, then report again. \
+                         A passing build is not a passing test suite — run the tests \
+                         around the change too.",
                         edited_files(edited)
                     )
                 }
@@ -720,6 +722,10 @@ mod tests {
         edit(&mut a);
         let lazy = a.unverified(VerifyKind::Check).unwrap().nudge();
         assert!(lazy.contains("no green verification"), "{lazy}");
+        assert!(
+            lazy.contains("passing build is not a passing test suite"),
+            "a build pass is not a suite pass — the SWE 350 regression cluster: {lazy}"
+        );
 
         let mut b = EvidenceLedger::new();
         b.set_compile_layer(true);

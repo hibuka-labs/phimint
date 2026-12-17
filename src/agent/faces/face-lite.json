@@ -16,5 +16,5 @@
     {"on": "window_rotation",
       "mount": ["history", "notes_read", "write_handoff"]}
   ],
-  "behavior": { "wrap_up_nudge": "off" }
+  "behavior": { "wrap_up_nudge": "off", "finishing": true }
 }

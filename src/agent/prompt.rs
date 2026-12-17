@@ -307,6 +307,21 @@ pub fn token_budget_suffix(face: &super::faces::FaceProfile) -> String {
     }
 }
 
+/// The finishing protocol (batch faces only): the end-of-task checklist that
+/// a long unattended run otherwise skips — run the repo's existing tests
+/// around the change, check the request's acceptance points, keep the diff
+/// source-only. Worded for any repository and task (no benchmark vocabulary);
+/// an unattended batch face turns it on through `behavior.finishing`.
+pub(super) const FINISHING_PROMPT: &str = r#"
+# Finishing
+
+Before reporting done: run the repository's existing tests around your change
+(widen to the full suite where it is practical) and fix what your change broke
+— a fix that regresses tests that passed before is not finished. Check the
+change against each point of the request. Keep the diff source-only: no
+generated files, lockfiles, or scratch files.
+"#;
+
 /// [`compose_system_prompt`] for a configured code road (M3 T10d prompt
 /// switching): tool keeps the base prompt under the child-kit rewrite, act
 /// swaps the `code_cell` line for the code protocol section, off just drops
@@ -318,14 +333,18 @@ pub fn token_budget_suffix(face: &super::faces::FaceProfile) -> String {
 ///
 /// `face` filters the tool-face teaching (see [`face_replacements`]) and the
 /// skills catalog: a face without `skill` gets no catalog, whatever the
-/// resolver scanned.
+/// resolver scanned; a face with `behavior.finishing` gets the finishing
+/// protocol appended (the shipped face renders byte-identical without it).
 pub fn compose_system_prompt_for(
     resolver: &SkillResolver,
     code_road: CodeExecMode,
     ns_face: &str,
     face: &super::faces::FaceProfile,
 ) -> String {
-    let base = face_replacements(code_road_prompt(code_road, ns_face), face);
+    let mut base = face_replacements(code_road_prompt(code_road, ns_face), face);
+    if face.behavior().finishing {
+        base.push_str(FINISHING_PROMPT);
+    }
     if !face.has("skill") {
         return base;
     }

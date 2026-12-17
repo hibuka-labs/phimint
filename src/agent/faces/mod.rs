@@ -140,6 +140,12 @@ impl TriggerRow {
 pub struct Behavior {
     pub wrap_up_nudge: Option<WrapUpWindow>,
     pub llm_ttfb_timeout_secs: Option<u64>,
+    /// Whether the prompt carries the finishing protocol (run the repo's
+    /// existing tests around the change before reporting, check acceptance
+    /// points, keep the diff source-only). A batch-only section: the
+    /// interactive face leaves it off (Codex does the same split on its
+    /// approval mode — `gpt_5_2_prompt.md:148`).
+    pub finishing: bool,
 }
 
 /// One parsed, validated tool face. Bucket vectors keep declaration order —
@@ -558,9 +564,14 @@ fn parse_behavior(source: &str, v: &Value) -> Result<Behavior> {
         source,
         "behavior",
         obj,
-        &["wrap_up_nudge", "llm_ttfb_timeout_secs"],
+        &["wrap_up_nudge", "llm_ttfb_timeout_secs", "finishing"],
     )?;
     let mut behavior = Behavior::default();
+    if let Some(v) = obj.get("finishing") {
+        behavior.finishing = v
+            .as_bool()
+            .ok_or_else(|| anyhow::anyhow!("{source}: behavior.finishing: expected a boolean"))?;
+    }
     if let Some(v) = obj.get("wrap_up_nudge") {
         behavior.wrap_up_nudge = Some(serde_json::from_value(v.clone()).map_err(|e| {
             anyhow::anyhow!("{source}: behavior.wrap_up_nudge: expected a turn count or `off`: {e}")
