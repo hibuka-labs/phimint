@@ -739,9 +739,9 @@ async fn run() -> Result<()> {
         on_submit: Some(wire.on_submit()),
         on_reopen: Some(wire.on_reopen()),
         exit_dump: exit_dump_mode,
-        // Screen-integrity forensics: opt-in (`--screen-probe on`). The trio's
-        // file log is separate; this one writes cursor-drift findings to the
-        // session log at warn level.
+        // Screen-integrity forensics: on by default (`--screen-probe off`
+        // disarms). The trio's file log is separate; this one writes
+        // cursor-drift findings to the session log at warn level.
         screen_probe: cli.screen_probe != "off",
     };
     let handles = phi_agent_tui::ShellHandles {

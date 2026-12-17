@@ -102,8 +102,10 @@ pub struct Cli {
     /// composer caret. A drift means the real terminal grid moved under the
     /// diff renderer — the "composer band vanished, Ctrl+L fixes it" family.
     /// Findings land in the session log; the probe never repaints on its own.
-    /// Default `off` (one DSR round-trip per idle second while armed).
-    #[arg(long, default_value = "off")]
+    /// Default `on` (one DSR round-trip per idle second while armed) — the
+    /// drift is rare and hard to reproduce, so a session without it armed
+    /// cannot report the evidence after the fact. Pass `off` to disarm.
+    #[arg(long, default_value = "on")]
     pub screen_probe: String,
 
     /// Color scheme for the startup banner: `auto` (default, detects terminal
@@ -490,6 +492,22 @@ mod tests {
         assert_eq!(cli.frame_log, "on");
         let cli = Cli::try_parse_from(["phimint", "--frame-log", "off"]).unwrap();
         assert_eq!(cli.frame_log, "off");
+    }
+
+    /// protects: the screen-integrity probe is armed by default — the drift
+    /// is rare and hard to reproduce, so a session without it armed cannot
+    /// report evidence after the fact; `--screen-probe off` disarms.
+    /// fails_when: the default flips back to `off` or the flag stops parsing.
+    /// no_claim: what the shell does with the value (main.rs maps `!= "off"`
+    /// to `ShellSpec.screen_probe`).
+    #[test]
+    fn the_screen_probe_flag_defaults_on_and_disarms_with_off() {
+        let cli = Cli::try_parse_from(["phimint"]).unwrap();
+        assert_eq!(cli.screen_probe, "on");
+        let cli = Cli::try_parse_from(["phimint", "--screen-probe", "off"]).unwrap();
+        assert_eq!(cli.screen_probe, "off");
+        let cli = Cli::try_parse_from(["phimint", "--screen-probe", "on"]).unwrap();
+        assert_eq!(cli.screen_probe, "on");
     }
 
     /// protects: the one-shot-task knobs parse as documented —
