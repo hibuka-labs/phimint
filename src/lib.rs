@@ -11,6 +11,7 @@ pub mod cli;
 pub mod command;
 pub mod evals;
 pub mod external;
+pub mod headless;
 pub mod model;
 pub mod ops;
 pub mod paths;

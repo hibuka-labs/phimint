@@ -7,7 +7,7 @@
 use phimint::{
     agent, approval, banner,
     cli::{Cli, Commands},
-    external,
+    external, headless,
     model::{auth_watch, bootstrap, config, config_cmd, doctor_cmd, router, store, title},
     session::{birthplace, history},
     shell::{commands, file_face, skills, wire},
@@ -129,6 +129,13 @@ async fn run() -> Result<()> {
             return run_completion_command(shell);
         }
         None => {}
+    }
+
+    // Headless mode refuses flag combinations that need a human at the
+    // terminal before anything is loaded or built (`--approval ask`,
+    // `--resume`, a missing `--prompt-file`): fail fast, not mid-turn.
+    if cli.headless {
+        headless::validate_cli(&cli)?;
     }
 
     // Resolve the workspace to an absolute path and `cd` into it, so that both
@@ -489,6 +496,7 @@ async fn run() -> Result<()> {
             wrap_up,
             profile.clone(),
             ttfb_timeout,
+            cli.max_turns,
         )
         .await?;
     // Shared ownership from here on: the shell takes `Arc<PhiAgent>` (T5d —
@@ -529,6 +537,13 @@ async fn run() -> Result<()> {
     } else {
         (agent.create_session().await, None)
     };
+
+    // Headless mode: one non-interactive turn, the result JSON, exit. The
+    // engine above is the same one the TUI drives; only the presentation
+    // layer (ShellSpec / phi_agent_tui::run below) is skipped.
+    if cli.headless {
+        return headless::run(agent, &cli, &session_ctx, session).await;
+    }
 
     let show_banner = cli.banner != "off";
     let version = env!("CARGO_PKG_VERSION");

@@ -84,6 +84,7 @@ pub async fn build(
         wrap_up,
         profile,
         ttfb_timeout,
+        None,
     )
     .await
 }
@@ -133,6 +134,11 @@ pub async fn build_with_code_exec(
     // one request may wait for the provider's first byte before it is cut
     // into a retryable error. `None` = the engine's shipped default (600 s).
     ttfb_timeout: Option<std::time::Duration>,
+    // Per-run turn cap (`execution_max_turns`): the headless runner's
+    // `--max-turns`. `None` = the shipped backstop (256). `Some(n)` replaces
+    // it so a benchmark budget (`--max-turns 300`) actually reaches the
+    // engine.
+    max_turns: Option<u32>,
 ) -> Result<BuildOutput> {
     // The backend rides along with the mode; a bare `CodeExecMode` (tests,
     // `build()`) converts to the plan its mode implies.
@@ -680,8 +686,9 @@ pub async fn build_with_code_exec(
         // drives `MaxTurnsNudgeMiddleware` near the cap, which is a last resort,
         // not the "say something" nudge. That one is `WrapUpNudgeMiddleware`
         // (the silent-turn window above), so this stays a backstop against a
-        // runaway loop.
-        .execution_max_turns(256);
+        // runaway loop. A caller that sets its own budget (headless
+        // `--max-turns`) replaces the ceiling, not the nudge.
+        .execution_max_turns(max_turns.unwrap_or(256));
 
     // The LSP-backed `diagnostics` tool + its publish hook: the whole leg
     // (server processes included) belongs to the face that names it.

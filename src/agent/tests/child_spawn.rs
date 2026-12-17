@@ -76,6 +76,7 @@ async fn a_spawn_delivers_the_face_it_promises() {
             Default::default(),
             crate::agent::faces::FaceProfile::face_default(),
             None,
+            None,
         )
         .await
         .unwrap();
@@ -199,6 +200,7 @@ async fn a_child_kit_only_promises_names_on_the_face() {
             None,
             Default::default(),
             lean,
+            None,
             None,
         )
         .await

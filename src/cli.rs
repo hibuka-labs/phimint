@@ -178,6 +178,28 @@ pub struct Cli {
     #[arg(short = 'v', long)]
     pub verbose: bool,
 
+    /// Headless mode (benchmark / CI / scripted agent): run ONE turn without
+    /// starting the TUI, write the result JSON, exit. Requires `--prompt-file`.
+    #[arg(long)]
+    pub headless: bool,
+
+    /// Task description for `--headless`: a file path, or `-` to read stdin.
+    #[arg(long, value_name = "PATH")]
+    pub prompt_file: Option<PathBuf>,
+
+    /// Where `--headless` writes its result JSON (default: stdout).
+    #[arg(long, value_name = "PATH")]
+    pub output_json: Option<PathBuf>,
+
+    /// Per-run turn cap for this run (overrides the shipped backstop of 256).
+    #[arg(long)]
+    pub max_turns: Option<u32>,
+
+    /// Wall-clock deadline for the whole `--headless` run, in seconds.
+    /// On expiry the run is cancelled and reported as `finish_reason: timeout`.
+    #[arg(long)]
+    pub timeout: Option<u64>,
+
     /// Subcommands (`phimint update`) that run without starting the TUI.
     #[command(subcommand)]
     pub command: Option<Commands>,
@@ -560,6 +582,52 @@ mod tests {
         assert!(
             Cli::try_parse_from(["phimint", "--profile"]).is_err(),
             "the flag takes a value"
+        );
+    }
+
+    /// protects: the headless flag surface parses as documented — `--headless`
+    /// defaults off (the TUI), `--prompt-file` / `--output-json` / `--timeout`
+    /// arrive raw, and `--max-turns` takes a number. fails_when: a flag is
+    /// silently dropped, a value is unvalidated, or headless defaults on.
+    /// no_claim: what the headless runner does with the values (the e2e test
+    /// owns that).
+    #[test]
+    fn the_headless_flags_parse_and_default_off() {
+        let cli = Cli::try_parse_from(["phimint"]).unwrap();
+        assert!(!cli.headless);
+        assert_eq!(cli.prompt_file, None);
+        assert_eq!(cli.output_json, None);
+        assert_eq!(cli.max_turns, None);
+        assert_eq!(cli.timeout, None);
+
+        let cli = Cli::try_parse_from([
+            "phimint",
+            "--headless",
+            "--prompt-file",
+            "task.md",
+            "--output-json",
+            "out.json",
+            "--max-turns",
+            "300",
+            "--timeout",
+            "3600",
+        ])
+        .unwrap();
+        assert!(cli.headless);
+        assert_eq!(
+            cli.prompt_file.as_deref(),
+            Some(std::path::Path::new("task.md"))
+        );
+        assert_eq!(
+            cli.output_json.as_deref(),
+            Some(std::path::Path::new("out.json"))
+        );
+        assert_eq!(cli.max_turns, Some(300));
+        assert_eq!(cli.timeout, Some(3600));
+
+        assert!(
+            Cli::try_parse_from(["phimint", "--max-turns", "abc"]).is_err(),
+            "a garbage turn cap must fail at parse"
         );
     }
 }

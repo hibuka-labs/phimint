@@ -53,6 +53,7 @@ async fn wire_tool_names(plan: RoadPlan) -> Vec<String> {
             Default::default(),
             crate::agent::faces::FaceProfile::face_default(),
             None,
+            None,
         )
         .await
         .unwrap();

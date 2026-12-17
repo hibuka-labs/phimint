@@ -45,6 +45,7 @@ async fn the_three_purpose_columns_land_on_the_wire() {
             Default::default(),
             crate::agent::faces::FaceProfile::face_default(), // profile: the shipped face
             None,                                             // ttfb_timeout: the shipped default
+            None,                                             // max_turns: the shipped backstop
         )
         .await
         .unwrap();

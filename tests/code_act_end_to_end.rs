@@ -193,6 +193,7 @@ async fn the_model_acts_in_code_and_the_session_survives_between_steps() {
         Default::default(),
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
+        None,                                               // max_turns: the shipped backstop
     )
     .await
     .unwrap();
@@ -397,6 +398,7 @@ async fn the_file_chain_lands_whole_in_one_step_with_no_code_cell_in_the_menu() 
         Default::default(),
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
+        None,                                               // max_turns: the shipped backstop
     )
     .await
     .unwrap();
@@ -524,6 +526,7 @@ async fn the_menu_schema_tax_account_names_the_per_request_bytes() {
         Default::default(),
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
+        None,                                               // max_turns: the shipped backstop
     )
     .await
     .unwrap();
@@ -568,6 +571,7 @@ async fn the_menu_schema_tax_account_names_the_per_request_bytes() {
         Default::default(),
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
+        None,                                               // max_turns: the shipped backstop
     )
     .await
     .unwrap();
