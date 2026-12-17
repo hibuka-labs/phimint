@@ -22,15 +22,37 @@ fn face_lite_carries_the_finishing_protocol() {
     let prompt = compose(&FaceProfile::face_lite());
     assert!(prompt.contains("# Finishing"), "{prompt}");
     assert!(
-        prompt.contains("existing tests around your change"),
-        "{prompt}"
-    );
-    assert!(
         prompt.contains("regresses tests that passed before"),
         "{prompt}"
     );
-    assert!(prompt.contains("each point of the request"), "{prompt}");
+    assert!(prompt.contains("every point it names"), "{prompt}");
     assert!(prompt.contains("source-only"), "{prompt}");
+}
+
+/// Value: protects=the order and the bound — the section must say land the
+/// change first and narrow the scope rather than re-run a suite that will
+/// not finish. An unbounded "widen to the full suite" wording cost one
+/// benchmark task its whole budget: 147 turns, no change written. fails_when=
+/// either half of the guardrail is dropped. why_new=the guardrail is new.
+#[test]
+fn the_finishing_protocol_bounds_its_own_verification() {
+    let prompt = compose(&FaceProfile::face_lite());
+    assert!(
+        prompt.contains("Land the change first, then verify it"),
+        "the change must land before verification eats the budget: {prompt}"
+    );
+    assert!(
+        prompt.contains("means narrow the scope, not run it again"),
+        "a suite that will not finish must be narrowed, not retried: {prompt}"
+    );
+    assert!(
+        prompt.contains("not add throwaway test files"),
+        "probing with new test files is how a run spends its budget: {prompt}"
+    );
+    assert!(
+        prompt.contains("instead of running out the clock"),
+        "an unfinished verification is reported, not retried forever: {prompt}"
+    );
 }
 
 /// Value: protects=the interactive face stays byte-identical — the finishing

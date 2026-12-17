@@ -308,18 +308,35 @@ pub fn token_budget_suffix(face: &super::faces::FaceProfile) -> String {
 }
 
 /// The finishing protocol (batch faces only): the end-of-task checklist that
-/// a long unattended run otherwise skips — run the repo's existing tests
-/// around the change, check the request's acceptance points, keep the diff
-/// source-only. Worded for any repository and task (no benchmark vocabulary);
-/// an unattended batch face turns it on through `behavior.finishing`.
+/// a long unattended run otherwise skips — land the change, verify it in the
+/// narrowest scope that can catch it, check the request's acceptance points,
+/// keep the diff source-only. Worded for any repository and task (no
+/// benchmark vocabulary); an unattended batch face turns it on through
+/// `behavior.finishing`.
+///
+/// The scope rules are not decoration. An earlier wording ("widen to the full
+/// suite where it is practical") left a slow build unbounded: the run spent
+/// its whole budget compiling and testing, and reported nothing — the change
+/// it was supposed to verify never landed. So the section names the order
+/// (land, then verify) and the bound (narrow the scope rather than run it
+/// again).
 pub(super) const FINISHING_PROMPT: &str = r#"
 # Finishing
 
-Before reporting done: run the repository's existing tests around your change
-(widen to the full suite where it is practical) and fix what your change broke
-— a fix that regresses tests that passed before is not finished. Check the
-change against each point of the request. Keep the diff source-only: no
-generated files, lockfiles, or scratch files.
+Land the change first, then verify it — a run that spends its whole budget
+verifying and never writes the fix has produced nothing.
+
+Verify in the narrowest scope that can catch your change: the tests closest
+to what you edited, widened only while that stays affordable. A build or
+suite that will not finish means narrow the scope, not run it again, and do
+not add throwaway test files to probe the change — read the existing ones.
+Fix what your change broke: a fix that regresses tests that passed before
+is not finished. If you cannot finish verifying, say what you left
+unverified instead of running out the clock.
+
+Check the work against the request: every point it names, satisfied by the
+diff. Keep the diff source-only — no generated files, lockfiles, or scratch
+files.
 "#;
 
 /// [`compose_system_prompt`] for a configured code road (M3 T10d prompt
