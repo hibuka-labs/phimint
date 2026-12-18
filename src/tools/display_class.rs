@@ -124,8 +124,7 @@ pub const PURPOSE_OPTIONAL: &[&str] = &[
     // planning / task panel
     "update_plan",
     "task_input",
-    // execution whose payload IS the intent (the cell code, the check)
-    "code_cell",
+    // execution whose payload IS the intent (the check)
     "verify",
     // sub-agent lifecycle — the message content is the intent; closing
     // tidies up (`task_cancel` is the killer, and it stays required)
@@ -156,7 +155,8 @@ pub const PURPOSE_OPTIONAL: &[&str] = &[
 ];
 
 /// Reads / trivial queries — zero injection (the model already says what it
-/// is looking for, and these ride every other turn).
+/// is looking for, and these ride every other turn) — plus tools that carry
+/// their label some other way (`code_cell`: inside the cell).
 pub const PURPOSE_EXEMPT: &[&str] = &[
     // reads / searches / structure
     "read_file",
@@ -189,6 +189,10 @@ pub const PURPOSE_EXEMPT: &[&str] = &[
     "tool_search",
     "skill",
     "ask_user",
+    // code_cell — the label lives inside the cell (per-cell `purpose`, the
+    // 2026-12-18 merge): one intent slot on the wire, not two. An injected
+    // call-level purpose here is exactly the mis-slot this merge retired.
+    "code_cell",
 ];
 
 /// The verdict carrier for the kernel's injection throat: three explicit
@@ -352,7 +356,6 @@ mod tests {
         for tool in [
             "write_file",
             "edit_file",
-            "code_cell",
             "verify",
             "memory_write",
             "notes_write",
@@ -376,6 +379,24 @@ mod tests {
                 "{tool} must not demand purpose"
             );
         }
+    }
+
+    /// protects: code_cell's merged face (2026-12-18) — the label lives inside
+    /// the cell (`purpose` per cell), so the injected call-level channel
+    /// retires and the wire carries exactly one intent slot. fails_when:
+    /// code_cell regains an injected purpose (two slots again) or leaves the
+    /// table (the fail-safe would then demand one).
+    #[test]
+    fn code_cell_declares_no_call_level_purpose() {
+        let policy = purpose_policy();
+        assert!(
+            PURPOSE_EXEMPT.contains(&"code_cell"),
+            "the merged face retires the injected channel"
+        );
+        assert!(
+            !policy.declares_purpose("code_cell"),
+            "one intent slot on the wire: the cell's own"
+        );
     }
 
     /// protects: the exempt tier is pinned -- zero injection on the read

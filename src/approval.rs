@@ -129,8 +129,11 @@ fn describe_browser(tool_name: &str, args: &Value) -> String {
     }
 }
 
-/// What the approval prompt shows for a code step: every cell's intent and a
-/// head of its code — enough for a human to see what they are approving.
+/// What the approval prompt shows for a code step: every cell's purpose and a
+/// head of its code — enough for a human to see what they are approving. The
+/// label reads where the cell keeps it — `purpose` (the merged face), the
+/// legacy `intent` alias, else the parser's recovered "unstated" — so the
+/// dialog lists every cell whatever the slot holds.
 /// Only reachable when the `code-exec` feature ships the tool (M3 T10d ②).
 #[cfg(feature = "code-exec")]
 fn describe_code_cell(args: &Value) -> String {
@@ -139,9 +142,13 @@ fn describe_code_cell(args: &Value) -> String {
     };
     let mut out = format!("Run {} code cell(s):", cells.len());
     for (i, cell) in cells.iter().enumerate() {
-        let intent = cell.get("intent").and_then(Value::as_str).unwrap_or("");
+        let purpose = ["purpose", "intent"]
+            .iter()
+            .find_map(|key| cell.get(*key).and_then(Value::as_str))
+            .filter(|s| !s.is_empty())
+            .unwrap_or("unstated");
         let code = cell.get("code").and_then(Value::as_str).unwrap_or("");
-        out.push_str(&format!("\n{}. {intent}: {}", i + 1, short_title(code)));
+        out.push_str(&format!("\n{}. {purpose}: {}", i + 1, short_title(code)));
     }
     out
 }

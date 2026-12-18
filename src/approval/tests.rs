@@ -871,3 +871,38 @@ fn is_angle_comparison(line: &str) -> bool {
     }
     s.contains('<')
 }
+
+// ── code_cell's approval face (the 2026-12-18 purpose merge) ──
+
+#[cfg(feature = "code-exec")]
+#[test]
+fn describe_code_cell_reads_the_merged_purpose_face() {
+    let out = describe_code_cell(&serde_json::json!({
+        "cells": [{"purpose": "why the cell runs", "code": "print(1)"}]
+    }));
+    assert!(
+        out.contains("why the cell runs"),
+        "the dialog names the label: {out}"
+    );
+    assert!(out.contains("print(1)"), "and the code head: {out}");
+}
+
+#[cfg(feature = "code-exec")]
+#[test]
+fn describe_code_cell_survives_a_missing_or_legacy_label() {
+    // The legacy `intent` key still renders (silent tolerance), and a
+    // recovered cell shows its "unstated" label — the dialog lists every cell
+    // whatever the label slot holds.
+    let legacy = describe_code_cell(&serde_json::json!({
+        "cells": [{"intent": "legacy label", "code": "print(1)"}]
+    }));
+    assert!(legacy.contains("legacy label"), "{legacy}");
+
+    let bare = describe_code_cell(&serde_json::json!({
+        "cells": [{"code": "print(1)"}]
+    }));
+    assert!(
+        bare.contains("unstated"),
+        "a recovered cell says so: {bare}"
+    );
+}
