@@ -23,13 +23,13 @@ use std::sync::{Arc, Mutex};
 /// carried into `face-default.json` verbatim). To mount one more tool,
 /// change this number **on purpose** and update
 /// notes/tool-adjustment-design.md.
-const INIT_MOUNTED_TOOLS: usize = 13;
+const INIT_MOUNTED_TOOLS: usize = 8;
 
 /// The named-only roster (face-default's `deferred` bucket), 2026-12-05:
 /// the six who stayed + five moved in from the old mounted face +
 /// `web_fetch`. The count is the decision record — same discipline as the
 /// mounted pin.
-const NAMED_ONLY_TOOLS: usize = 12;
+const NAMED_ONLY_TOOLS: usize = 16;
 
 /// The trigger bucket (face-default's `triggered` bucket): mounted by
 /// events, never by init. Same decision-record discipline. **Re-pinned
@@ -252,11 +252,11 @@ fn the_face_buckets_are_pinned() {
 /// machine-shaped, so the pin could only hold on the machine that wrote it
 /// (CI measured 12190 and went red for a reason that said nothing about
 /// the product). The normalized count is the same on every machine.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 12112;
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 12280;
 // 2026-12-18: re-pinned 28275 → 28187 (−88 bytes) — the purpose merge gave
 // code_cell one intent slot (per-cell `purpose`) and retired the injected
 // call-level `purpose`: two slots became one on purpose.
-const WIRE_TOOLS_SCHEMA_BYTES: usize = 28187;
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 14999;
 
 /// Value: protects=the §3.7 budget table's wire totals (system prompt +
 /// tool schema bytes); fails_when=the captured totals drift without this
@@ -353,7 +353,7 @@ fn names_off(face: &crate::agent::faces::FaceProfile) -> Vec<&'static str> {
 /// Value: protects=the batch-run face — an unattended SWE run must never be
 /// handed a human/delegation/memory tool (one `ask_user` call can stall a
 /// batch; the wrap-up-nudge incident of 2026-12-09 is this same class), and
-/// the prompt must not teach what the face lacks. face-lite pins 8/0/7 +
+/// the prompt must not teach what the face lacks. face-lite pins 6/0/6 +
 /// `wrap_up_nudge: off`. fails_when=an absent name rides the wire or
 /// survives in the prompt, the survivor set drifts, or the behavior switch
 /// moves. why_new=the face profile is new. seam=capture_init_wire with
@@ -373,7 +373,7 @@ async fn the_face_lite_face_is_pinned() {
     assert_eq!(
         face.behavior().wrap_up_nudge,
         Some(crate::agent::wrap_up::WrapUpWindow::Off),
-        "an unattended run never gets the wrap-up nudge (8/0/7 + off is the pin)"
+        "an unattended run never gets the wrap-up nudge (6/0/6 + off is the pin)"
     );
     let (system_prompts, tools) = capture_init_wire(&tmp, &face).await;
     let mut names: Vec<String> = tools
@@ -387,13 +387,14 @@ async fn the_face_lite_face_is_pinned() {
         .collect();
     names.sort();
 
-    // Exactly the 8 resident tools (`read_file`/`write_file`/`edit_file`/
-    // `list_files`/`search`/`execute_command`/`code_cell`/`repo_map`); a
-    // change is a decision (update this pin and the face JSON together).
+    // Exactly the 6 resident tools (`read_file`/`write_file`/`edit_file`/
+    // `search`/`execute_command`/`code_cell`); `list_files`/`repo_map` left
+    // the batch face (menu-tax sweep, 2026-12-18). A change is a decision
+    // (update this pin and the face JSON together).
     let mut expected: Vec<String> = face.resident().map(|s| s.to_string()).collect();
     expected.sort();
-    assert_eq!(names, expected, "face-lite is its resident set (8 tools)");
-    assert_eq!(names.len(), 8, "face-lite is 8 mounted tools");
+    assert_eq!(names, expected, "face-lite is its resident set (6 tools)");
+    assert_eq!(names.len(), 6, "face-lite is 6 mounted tools");
 
     // The prompt teaches the face it has: no absent name anywhere (tool
     // teaching is always `backticked` — sweep every name off the face), the

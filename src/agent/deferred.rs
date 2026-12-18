@@ -174,13 +174,16 @@ mod tests {
         let golden = String::from(
             "\nSome tools are available but their schemas are not loaded. They are named below; calling one before loading it fails. Use `tool_search` with the tool's name to load it — it arrives on your next turn and stays until the next window rotation (a tool with an open handle keeps its slot until the handle closes; an idle tool drops back to this list after a while). Reopening is cheap.\n\n",
         ) + "- ask which model is serving this session: `current_model`\n"
-            + "- delegate independent work to a sub-agent: `send_message`, `close_agent`, `list_agents`\n"
+            + "- delegate independent work to a sub-agent: `send_message`, `close_agent`, `list_agents`, `spawn_agent`\n"
             + "- fetch a web page as text: `web_fetch`\n"
             + "- keep working notes: `notes_write`\n"
+            + "- load and run a skill from the catalog: `skill`\n"
+            + "- map the repository's structure and symbols: `repo_map`\n"
             + "- mount a script as a callable tool: `tool_register`\n"
             + "- read a picture's contents: `view_image`\n"
             + "- remember across sessions: `memory_write`, `memory_list`, `memory_delete`\n"
             + "- stop a background task: `task_cancel`\n"
+            + "- track plan steps and progress: `update_plan`\n"
             + "\nSome tools mount themselves when the work needs them and you never have to open them: `verify` and `diagnostics` after a file edit, `task_output` and `task_input` when a pty session starts, `history`, `notes_read` and `write_handoff` at a window rotation. They arrive on their own — `tool_search` can still open one early if you need it sooner.\n";
         assert_eq!(roster(&FaceProfile::face_default()), golden);
     }

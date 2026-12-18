@@ -136,6 +136,37 @@ fn face_replacements(text: String, face: &super::faces::FaceProfile) -> String {
     if face.subagents_off() {
         text = drop_line(text, SUBAGENT_BRIEF_LINE);
     }
+    // A face's prompt teaches only its tools: `list_files` left the batch
+    // face (the menu-tax sweep, 2026-12-18 — it is `execute_command ls`'s
+    // twin), so every backticked mention of it degrades to shell phrasing on
+    // faces that lack it. `the_face_lite_face_is_pinned` sweeps for the
+    // leftovers.
+    if !face.has("list_files") {
+        text = text
+            .replace(
+                "`list_files`/`repo_map`",
+                "`repo_map` (or one shell listing)",
+            )
+            .replace(
+                "`read_file`/`write_file`/`list_files`",
+                "`read_file`/`write_file`",
+            )
+            .replace(" / `list_files`", "")
+            .replace("`list_files` / ", "");
+    }
+    if !face.has("repo_map") {
+        text = text
+            .replace("`repo_map` (or one shell listing)", "one shell listing")
+            .replace("`repo_map`/`search`", "search")
+            .replace("`repo_map`/`search`/`read_file`", "`search`/`read_file`")
+            .replace("`repo_map`, `search`", "`search`")
+            .replace(
+                "`repo_map` gives you the structure in one call",
+                "a structure map gives you the shape in one call",
+            )
+            .replace("`repo_map` (or a shell listing)", "one shell listing")
+            .replace("`list_files`/`repo_map`", "one shell listing");
+    }
     text
 }
 
@@ -157,7 +188,7 @@ pub(super) const CODE_CELL_BULLET: &str = "- `code_cell` — run chained work in
 /// honest against the live prompt. The trailing newline belongs to the fragment.
 /// Test-only: the fragment test keeps this copy honest against the live prompt.
 #[cfg(test)]
-pub(super) const FILE_TOOLS_BULLET: &str = "- `read_file` / `write_file` / `edit_file` / `list_files` — the file set. `search` finds text, `repo_map` gives structure, `execute_command` runs builds and tests, `diagnostics` is a quick post-edit check, `update_plan` fits a task of three or more steps. Prefer these over shell — `read_file` instead of `cat`, `search` instead of `grep` — because shell bypasses output limits and tool controls.\n";
+pub(super) const FILE_TOOLS_BULLET: &str = "- `read_file` / `write_file` / `edit_file` — the file set. `search` finds text, `repo_map` gives structure, `execute_command` runs builds and tests, `diagnostics` is a quick post-edit check, `update_plan` fits a task of three or more steps. Prefer these over shell — `read_file` instead of `cat`, `search` instead of `grep` — because shell bypasses output limits and tool controls.\n";
 
 /// The tool road's one prompt rewrite: a sub-agent's kit carries `code_cell`
 /// alongside the read pair (see `child_multi_agent_config`), read-only, and

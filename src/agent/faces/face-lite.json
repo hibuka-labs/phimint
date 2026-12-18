@@ -1,8 +1,8 @@
 {
   "name": "face-lite",
   "tools": {
-    "resident": ["read_file", "write_file", "edit_file", "list_files", "search",
-                 "execute_command", "code_cell", "repo_map"],
+    "resident": ["read_file", "write_file", "edit_file", "search",
+                 "execute_command", "code_cell"],
     "deferred": [],
     "triggered": ["verify", "history", "notes_read",
                   "write_handoff", "task_output", "task_input"]

@@ -557,14 +557,14 @@ fn act_road_names_the_file_triad_and_teaches_dispatch() {
         &crate::agent::faces::FaceProfile::face_default(),
     );
     for here in [
-        "- `read_file` / `write_file` / `edit_file` / `list_files`",
+        "- `read_file` / `write_file` / `edit_file`",
         "`read_file` on the files the task needs",
         "- Use `write_file` for new files or full rewrites.",
         "`read_file` instead of `cat`",
         "Dispatch file work by shape",
-        "stays with `read_file`/`write_file`/`list_files`",
+        "stays with `read_file`/`write_file`",
         "several files to read is one `read_file` with `paths: [...]`",
-        "Survey facts (sizes, line counts, symbol outlines) come natively from `list_files`/`repo_map`",
+        "Survey facts (sizes, line counts, symbol outlines) come natively from `repo_map` (or one shell listing)",
         "is one step of code cells doing the whole chain",
     ] {
         assert!(
@@ -601,7 +601,7 @@ fn tool_road_names_the_triad_and_teaches_code_cell_dispatch() {
     );
     for here in [
         // The triad, uncut …
-        "- `read_file` / `write_file` / `edit_file` / `list_files`",
+        "- `read_file` / `write_file` / `edit_file`",
         "`read_file` on the files the task needs",
         "- Use `write_file` for new files or full rewrites.",
         "`read_file` instead of `cat`",
@@ -612,7 +612,7 @@ fn tool_road_names_the_triad_and_teaches_code_cell_dispatch() {
         "Every call is journaled",
         "Dispatch file work by shape",
         "several files to read is one `read_file` with `paths: [...]`",
-        "Survey facts (sizes, line counts, symbol outlines) come natively from `list_files`/`repo_map`",
+        "Survey facts (sizes, line counts, symbol outlines) come natively from `repo_map` (or one shell listing)",
         "is one `code_cell` doing the whole chain",
     ] {
         assert!(

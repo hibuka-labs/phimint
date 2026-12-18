@@ -141,10 +141,10 @@ async fn judge_degradation_renders_red_line_end_to_end() {
             StreamChunk::ToolCall(serde_json::json!({
                 "delta": {
                     "tool_calls": [{
-                        "id": "call_skill_1",
+                        "id": "call_read_1",
                         "function": {
-                            "name": "skill",
-                            "arguments": "{\"name\": \"noop-skill\"}"
+                            "name": "read_file",
+                            "arguments": "{\"path\": \"Cargo.toml\"}"
                         }
                     }]
                 }

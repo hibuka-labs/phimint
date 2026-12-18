@@ -1,16 +1,20 @@
 {
   "name": "face-default",
   "tools": {
-    "resident": ["tool_search", "ask_user", "skill", "update_plan", "read_file",
-                 "write_file", "edit_file", "list_files", "search",
-                 "execute_command", "code_cell", "spawn_agent", "repo_map"],
+    "resident": ["tool_search", "ask_user", "read_file",
+                 "write_file", "edit_file", "search",
+                 "execute_command", "code_cell"],
     "deferred": [
       {"name": "view_image", "capability": "read a picture's contents"},
       {"name": "send_message", "capability": "delegate independent work to a sub-agent"},
       {"name": "close_agent", "capability": "delegate independent work to a sub-agent"},
       {"name": "list_agents", "capability": "delegate independent work to a sub-agent"},
+      {"name": "spawn_agent", "capability": "delegate independent work to a sub-agent"},
       {"name": "current_model", "capability": "ask which model is serving this session"},
       {"name": "tool_register", "capability": "mount a script as a callable tool"},
+      {"name": "skill", "capability": "load and run a skill from the catalog"},
+      {"name": "repo_map", "capability": "map the repository's structure and symbols"},
+      {"name": "update_plan", "capability": "track plan steps and progress"},
       {"name": "memory_write", "capability": "remember across sessions"},
       {"name": "memory_list", "capability": "remember across sessions"},
       {"name": "memory_delete", "capability": "remember across sessions"},

@@ -13,7 +13,7 @@ use crate::agent::faces::{EventKind, FaceProfile, TriggerRow};
 /// capability or trigger mapping drifts. why_new=the profile is new.
 /// seam=embedded JSON; no_claim=that this face is optimal.
 #[test]
-fn face_default_is_the_shipped_13_12_7_verbatim() {
+fn face_default_is_the_shipped_8_16_7_verbatim() {
     let face = FaceProfile::face_default();
     assert_eq!(face.name(), "face-default");
     let resident: Vec<&str> = face.resident().collect();
@@ -22,23 +22,18 @@ fn face_default_is_the_shipped_13_12_7_verbatim() {
         vec![
             "tool_search",
             "ask_user",
-            "skill",
-            "update_plan",
             "read_file",
             "write_file",
             "edit_file",
-            "list_files",
             "search",
             "execute_command",
             "code_cell",
-            "spawn_agent",
-            "repo_map",
         ],
-        "13 resident tools, the former RESIDENT_TOOLS verbatim"
+        "8 resident tools: the workhorse set; the rest ride deferred (menu-tax cut, 2026-12-18)"
     );
     assert_eq!(
         face.deferred().len(),
-        12,
+        16,
         "the former DEFERRED_TOOLS verbatim"
     );
     assert_eq!(face.deferred()[0].name, "view_image");
@@ -48,8 +43,8 @@ fn face_default_is_the_shipped_13_12_7_verbatim() {
         face.deferred()[1].capability,
         "delegate independent work to a sub-agent"
     );
-    assert_eq!(face.deferred()[11].name, "web_fetch");
-    assert_eq!(face.deferred()[11].capability, "fetch a web page as text");
+    assert_eq!(face.deferred()[15].name, "web_fetch");
+    assert_eq!(face.deferred()[15].capability, "fetch a web page as text");
     let triggered: Vec<&str> = face.triggered().collect();
     assert_eq!(
         triggered,
@@ -112,7 +107,7 @@ fn face_default_is_the_shipped_13_12_7_verbatim() {
 // 2026-12-11: it is the only LSP-backed tool, and official SWE-bench
 // containers ship no language servers, so a batch face that carries it
 // teaches a tool the official environment cannot answer).
-fn face_lite_is_the_8_0_6_batch_face() {
+fn face_lite_is_the_6_0_6_batch_face() {
     let face = FaceProfile::face_lite();
     assert_eq!(face.name(), "face-lite");
     let resident: Vec<&str> = face.resident().collect();
@@ -122,11 +117,9 @@ fn face_lite_is_the_8_0_6_batch_face() {
             "read_file",
             "write_file",
             "edit_file",
-            "list_files",
             "search",
             "execute_command",
             "code_cell",
-            "repo_map",
         ]
     );
     assert!(face.deferred().is_empty(), "0 named-only");

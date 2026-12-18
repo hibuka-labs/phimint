@@ -31,8 +31,8 @@ impl Tool for RipgrepTool {
         Use this when you know what the text should say but not where it lives — \
         a symbol, a string, an error message, a call site. It is the cheapest \
         way to turn \"somewhere in here\" into a file and a line.\n\n\
-        Do NOT use it to find a file by name — `list_files` does that. Do NOT \
-        use it to understand a codebase's shape: `repo_map` gives you the \
+        Do NOT use it to find a file by name — list the directory instead. Do NOT \
+        use it to understand a codebase's shape: a structure map gives you the \
         structure in one call, and grepping your way across a repository to \
         build one is how a cheap question becomes fifty.\n\n\
         Do NOT use it to read what you found. Matches are single lines, not \

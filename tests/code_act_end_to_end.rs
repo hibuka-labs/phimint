@@ -260,7 +260,7 @@ async fn the_model_acts_in_code_and_the_session_survives_between_steps() {
         !menu.contains("\"code_cell\""),
         "the act road's menu must not carry code_cell:\n{menu}"
     );
-    for name in ["\"read_file\"", "\"list_files\"", "\"write_file\""] {
+    for name in ["\"read_file\"", "\"write_file\""] {
         assert!(
             menu.contains(name),
             "the file triad must ride the act road's menu ({name}):\n{menu}"
@@ -447,13 +447,13 @@ async fn the_file_chain_lands_whole_in_one_step_with_no_code_cell_in_the_menu() 
         !menu.contains("\"code_cell\""),
         "判别门: the menu must not carry code_cell:\n{menu}"
     );
-    // The triad rides this menu too (file_face, 2026-11-01) — the whole chain
+    // The file pair rides this menu (listing rides the shell since the 2026-12-18 menu cut; child kits keep the triad) — the whole chain
     // landed in one code step by the prompt's dispatch rule, not because the
     // wire withheld the single-file tools.
-    for name in ["\"read_file\"", "\"list_files\"", "\"write_file\""] {
+    for name in ["\"read_file\"", "\"write_file\""] {
         assert!(
             menu.contains(name),
-            "判别门: the file triad rides the menu beside the code road ({name}):\n{menu}"
+            "判别门: the file pair rides the menu beside the code road ({name}):\n{menu}"
         );
     }
 
