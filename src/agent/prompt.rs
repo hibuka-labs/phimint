@@ -324,7 +324,15 @@ pub(super) const FINISHING_PROMPT: &str = r#"
 # Finishing
 
 Land the change first, then verify it — a run that spends its whole budget
-verifying and never writes the fix has produced nothing.
+verifying and never writes the fix has produced nothing. When you know enough
+to write the change, write it; exploring past that point only spends the
+budget.
+
+Fix root causes, not symptoms: when you find a bug, check sibling call paths
+for the same flaw and fix the class, not just the reported site. Trace a
+wrong value back to where it is produced or converted, and fix it there
+rather than where it surfaces. The tests' assertions are the contract — read
+them before changing what they cover.
 
 Verify in the narrowest scope that can catch your change: the tests closest
 to what you edited, widened only while that stays affordable. A build or

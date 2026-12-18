@@ -90,6 +90,54 @@ fn finishing_is_a_declared_behavior_switch() {
     assert!(bad.is_err(), "a non-boolean finishing must fail startup");
 }
 
+/// Value: protects=root-fix methodology at product altitude — the bucket-B
+/// misses these were made of: one call site fixed out of seven (no sibling
+/// sweep), the symptom patched where the value is converted (no trace-back),
+/// the contract unread. Worded as principles like the comparable agent
+/// prompt, not as tool choreography. fails_when=the section drops any of the
+/// three. why_new=the paragraph is new (drawn from the 2026-12 hermes
+/// comparison).
+#[test]
+fn the_finishing_protocol_names_the_root_fix_principles() {
+    let prompt = compose(&FaceProfile::face_lite());
+    // Whitespace-flattened: the const wraps lines; pins must survive rewrap.
+    let flat = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains("check sibling call paths"),
+        "the class of the flaw is fixed, not the one site: {prompt}"
+    );
+    assert!(
+        flat.contains("fix the class, not just the reported site"),
+        "the sweep names its goal: {prompt}"
+    );
+    assert!(
+        flat.contains("Trace a wrong value back to where it is produced or converted"),
+        "a wrong value is fixed at its source: {prompt}"
+    );
+    assert!(
+        flat.contains("The tests' assertions are the contract"),
+        "the contract comes before the edit: {prompt}"
+    );
+}
+
+/// Value: protects=the write-it bound — a run that explored for 99 turns and
+/// wrote no file change burned its whole budget and produced nothing; past
+/// the point of knowing, more exploration wastes the run. fails_when=the
+/// bound sentence is dropped. why_new=the bound is new.
+#[test]
+fn the_finishing_protocol_stops_exploration_at_the_write_point() {
+    let prompt = compose(&FaceProfile::face_lite());
+    let flat = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains("When you know enough to write the change, write it"),
+        "exploration must end in a change: {prompt}"
+    );
+    assert!(
+        flat.contains("exploring past that point only spends the budget"),
+        "the bound names its reason: {prompt}"
+    );
+}
+
 /// Value: protects=task-agnostic wording — the protocol is a product prompt
 /// for any unattended batch face, not a SWE harness patch in disguise.
 /// fails_when=a benchmark word leaks into the section.
