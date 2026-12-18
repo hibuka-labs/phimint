@@ -491,7 +491,7 @@ fn tool_road_prompt_is_the_base_prompt_under_the_child_kit_rewrite() {
     let expected = SYSTEM_PROMPT
         .replace(
             "the default kit carries the read set `read_file` on the files the task needs — have it orient with `repo_map`/`search` and read only the files the task needs.",
-            "the default kit carries the read set (`repo_map`, `search`, `read_file`, `list_files`, `code_cell`) — have it orient with `repo_map`/`search` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `write_file`/`edit_file` and the approval gate. Pass the file-work dispatch rule down too: several files to read → one `read_file` with `paths: [...]`, a chain of file operations → one cell.",
+            "the default kit carries the read set (`repo_map`, `search`, `read_file`, `list_files`, `code_cell`) — have it orient with `repo_map`/`search` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `write_file`/`edit_file` and the approval gate. ",
         );
     assert_eq!(
         compose_system_prompt_for(
@@ -561,11 +561,6 @@ fn act_road_names_the_file_triad_and_teaches_dispatch() {
         "`read_file` on the files the task needs",
         "- Use `write_file` for new files or full rewrites.",
         "`read_file` instead of `cat`",
-        "Dispatch file work by shape",
-        "stays with `read_file`/`write_file`",
-        "several files to read is one `read_file` with `paths: [...]`",
-        "Survey facts (sizes, line counts, symbol outlines) come natively from `repo_map` (or one shell listing)",
-        "is one step of code cells doing the whole chain",
     ] {
         assert!(
             prompt.contains(here),
@@ -610,10 +605,6 @@ fn tool_road_names_the_triad_and_teaches_code_cell_dispatch() {
         "survives across calls",
         "intermediates never enter the conversation",
         "Every call is journaled",
-        "Dispatch file work by shape",
-        "several files to read is one `read_file` with `paths: [...]`",
-        "Survey facts (sizes, line counts, symbol outlines) come natively from `repo_map` (or one shell listing)",
-        "is one `code_cell` doing the whole chain",
     ] {
         assert!(
             prompt.contains(here),

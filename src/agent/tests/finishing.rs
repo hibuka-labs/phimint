@@ -88,6 +88,29 @@ fn the_finishing_protocol_lands_small_and_stops_on_green() {
     );
 }
 
+/// Value: protects=the anti-deliberation policy — the long-run autopsy
+/// (2026-12-18) showed the burn path is "uncertain fact resolved by thinking"
+/// (one 3k-token deliberation per fact) while the comparison agent probes
+/// (one 30-token command per fact). This sentence routes facts to tools.
+/// fails_when=the policy is dropped. why_new=the policy is new.
+#[test]
+fn the_finishing_policy_routes_facts_to_tools() {
+    let prompt = compose(&FaceProfile::face_lite());
+    let flat = flat(&prompt);
+    assert!(
+        flat.contains("Use tools, not mental computation"),
+        "facts belong to probes: {prompt}"
+    );
+    assert!(
+        flat.contains("probe instead"),
+        "uncertainty resolves by probing: {prompt}"
+    );
+    assert!(
+        flat.contains("retry with a broader query before concluding"),
+        "an empty tool result is not an answer: {prompt}"
+    );
+}
+
 /// Value: protects=the interactive face staying byte-identical — the
 /// finishing protocol is a batch-only section (Codex splits the same way on
 /// its approval mode). fails_when=face-default picks the section up.

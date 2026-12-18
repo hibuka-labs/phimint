@@ -256,7 +256,7 @@ const WIRE_SYSTEM_PROMPT_CHARS: usize = 12280;
 // 2026-12-18: re-pinned 28275 → 28187 (−88 bytes) — the purpose merge gave
 // code_cell one intent slot (per-cell `purpose`) and retired the injected
 // call-level `purpose`: two slots became one on purpose.
-const WIRE_TOOLS_SCHEMA_BYTES: usize = 14999;
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 14939;
 
 /// Value: protects=the §3.7 budget table's wire totals (system prompt +
 /// tool schema bytes); fails_when=the captured totals drift without this
