@@ -307,44 +307,27 @@ pub fn token_budget_suffix(face: &super::faces::FaceProfile) -> String {
     }
 }
 
-/// The finishing protocol (batch faces only): the end-of-task checklist that
-/// a long unattended run otherwise skips — land the change, verify it in the
-/// narrowest scope that can catch it, check the request's acceptance points,
-/// keep the diff source-only. Worded for any repository and task (no
-/// benchmark vocabulary); an unattended batch face turns it on through
-/// `behavior.finishing`.
+/// The finishing protocol (batch faces only): a short action script for the
+/// end of a task. Worded as actions, never as acceptance criteria — the
+/// checklist wording ("check every point... say what you left unverified")
+/// inflated thinking fourfold without adding wins (SWE 350 A/B, 2026-12-18):
+/// criteria invite deliberation, actions invite progress. The first step is
+/// the precedent step because a fix reinvented from scratch sinks into the
+/// machinery (ruff-15309: 90 turns of design paralysis) while the codebase's
+/// own sibling fixes supply the shape (hermes: 32 turns, copied and done).
 ///
-/// The scope rules are not decoration. An earlier wording ("widen to the full
-/// suite where it is practical") left a slow build unbounded: the run spent
-/// its whole budget compiling and testing, and reported nothing — the change
-/// it was supposed to verify never landed. So the section names the order
-/// (land, then verify) and the bound (narrow the scope rather than run it
-/// again).
+/// Worded for any repository and task (no benchmark vocabulary); an
+/// unattended batch face turns it on through `behavior.finishing`.
 pub(super) const FINISHING_PROMPT: &str = r#"
 # Finishing
 
-Land the change first, then verify it — a run that spends its whole budget
-verifying and never writes the fix has produced nothing. When you know enough
-to write the change, write it; exploring past that point only spends the
-budget.
+Before changing anything, read the failing tests' assertions and find how this
+codebase fixes things like this — a sibling call path, a similar rule, a past
+fix — then fix it the same way.
 
-Fix root causes, not symptoms: when you find a bug, check sibling call paths
-for the same flaw and fix the class, not just the reported site. Trace a
-wrong value back to where it is produced or converted, and fix it there
-rather than where it surfaces. The tests' assertions are the contract — read
-them before changing what they cover.
-
-Verify in the narrowest scope that can catch your change: the tests closest
-to what you edited, widened only while that stays affordable. A build or
-suite that will not finish means narrow the scope, not run it again, and do
-not add throwaway test files to probe the change — read the existing ones.
-Fix what your change broke: a fix that regresses tests that passed before
-is not finished. If you cannot finish verifying, say what you left
-unverified instead of running out the clock.
-
-Check the work against the request: every point it names, satisfied by the
-diff. Keep the diff source-only — no generated files, lockfiles, or scratch
-files.
+Apply the smallest change that could work, then run the relevant tests. If
+they fail, fix and re-run; if they pass, the work is done. Keep the diff to
+source files. Report what changed and what passed.
 "#;
 
 /// [`compose_system_prompt`] for a configured code road (M3 T10d prompt
