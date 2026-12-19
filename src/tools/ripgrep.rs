@@ -77,7 +77,7 @@ impl Tool for RipgrepTool {
         }
     }
 
-    async fn call(&self, args: &Value, _ctx: &ToolContext) -> AgentResult<Vec<Content>> {
+    async fn call(&self, args: &Value, ctx: &ToolContext) -> AgentResult<Vec<Content>> {
         let pattern = args
             .get("pattern")
             .and_then(Value::as_str)
@@ -113,8 +113,39 @@ impl Tool for RipgrepTool {
             Ok(Err(e)) => format!("[Error]: {e}"),
             Err(e) => format!("[Error]: search task failed: {e}"),
         };
-        Ok(vec![Content::text(text)])
+        Ok(vec![Content::text(trim_to_budget(
+            &text,
+            ctx.max_output_chars,
+        ))])
     }
+}
+
+/// Head+tail self-truncation to the per-call budget
+/// (`ToolContext::max_output_chars`), matching the kernel tools' contract:
+/// bounded output keeps the engine's hard reject (which drops the whole
+/// result) from ever firing. Keep 70% head / 20% tail so grep lines and the
+/// closing summary both survive.
+fn trim_to_budget(s: &str, max_chars: Option<usize>) -> String {
+    let Some(max) = max_chars else {
+        return s.to_string();
+    };
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let marker = "\n...[output truncated]...\n";
+    let keep = max.saturating_sub(marker.chars().count());
+    let head = keep * 7 / 10;
+    let tail = keep - head;
+    let head_txt: String = s.chars().take(head).collect();
+    let tail_txt: String = s
+        .chars()
+        .rev()
+        .take(tail)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    format!("{head_txt}{marker}{tail_txt}")
 }
 
 #[cfg(test)]
@@ -123,6 +154,29 @@ mod tests {
 
     fn ctx() -> ToolContext {
         ToolContext::for_test()
+    }
+
+    /// Value: protects=search output staying inside the per-call budget —
+    /// unbounded results used to hit the engine's hard reject and vanish
+    /// whole (the tool-output diet work, 2026-12-19). fails_when=the trim
+    /// drops or keeps more than the budget allows. why_new=the seam is new.
+    #[test]
+    fn long_output_is_trimmed_to_budget_head_tail() {
+        let long = "HEAD_MARKER line\n".repeat(200) + &"TAIL_MARKER line\n".repeat(200);
+        let out = trim_to_budget(&long, Some(400));
+        assert!(out.chars().count() <= 400, "{}", out.chars().count());
+        assert!(out.contains("...[output truncated]..."), "{out}");
+        assert!(out.starts_with("HEAD_MARKER"), "{out}");
+        assert!(out.ends_with("TAIL_MARKER line\n"), "{out}");
+    }
+
+    /// Value: protects=small outputs passing through untouched.
+    /// fails_when=trimming fires on short text. why_new=the seam is new.
+    #[test]
+    fn short_output_passes_untouched() {
+        let s = "fn needle() {}\n";
+        assert_eq!(trim_to_budget(s, Some(400)), s);
+        assert_eq!(trim_to_budget(s, None), s);
     }
 
     fn text(out: &[Content]) -> String {

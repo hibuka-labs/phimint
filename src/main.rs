@@ -315,6 +315,14 @@ async fn run() -> Result<()> {
         .llm_ttfb_timeout_secs
         .or(model_config.agent.llm_ttfb_timeout_secs)
         .map(std::time::Duration::from_secs);
+    // The spiral throttle (2026-12-19 throttle work): on by default for the
+    // batch face (face-lite — unattended runs are the spiral habitat), off
+    // for the product face but configurable on; flash-models gate and the
+    // generic contract are the defaults, `agent.throttle` overrides knobs.
+    let throttle = phimint::model::config::ThrottleSettings::for_face(
+        profile.behavior().finishing,
+        model_config.agent.throttle.as_ref(),
+    );
     let tips_config = model_config.ui.tips.clone();
     let exit_dump_mode = model_config.ui.exit_dump;
     // The clipboard fallback for machines with no local clipboard (headless
@@ -497,6 +505,7 @@ async fn run() -> Result<()> {
             profile.clone(),
             ttfb_timeout,
             cli.max_turns,
+            throttle,
         )
         .await?;
     // Shared ownership from here on: the shell takes `Arc<PhiAgent>` (T5d —

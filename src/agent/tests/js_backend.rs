@@ -54,6 +54,7 @@ async fn wire_tool_names(plan: RoadPlan) -> Vec<String> {
             crate::agent::faces::FaceProfile::face_default(),
             None,
             None,
+            None, // throttle (off in tests)
         )
         .await
         .unwrap();

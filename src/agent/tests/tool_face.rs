@@ -106,6 +106,7 @@ async fn capture_init_wire(
             profile.clone(), // the face under test
             None,            // ttfb_timeout: the shipped default
             None,            // max_turns: the shipped backstop
+            None,            // throttle (off in tests)
         )
         .await
         .unwrap();

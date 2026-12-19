@@ -64,6 +64,9 @@ pub async fn build(
     // The LLM first-byte watchdog — the product's resolved `agent.llm_ttfb_timeout_secs`
     // (`None` = the engine's shipped default, 600 s).
     ttfb_timeout: Option<std::time::Duration>,
+    // The spiral throttle's product settings (`agent.throttle`, face-gated
+    // by `ThrottleSettings::for_face` in `main`): `None`/off = passthrough.
+    throttle: Option<crate::model::config::ThrottleSettings>,
 ) -> Result<BuildOutput> {
     build_with_code_exec(
         CodeExecMode::Tool,
@@ -85,6 +88,7 @@ pub async fn build(
         profile,
         ttfb_timeout,
         None,
+        throttle,
     )
     .await
 }
@@ -139,6 +143,9 @@ pub async fn build_with_code_exec(
     // it so a benchmark budget (`--max-turns 300`) actually reaches the
     // engine.
     max_turns: Option<u32>,
+    // The spiral throttle's product settings (see `build()`); mapped to the
+    // mechanism's knobs by `build_support::throttle_config`.
+    throttle: Option<crate::model::config::ThrottleSettings>,
 ) -> Result<BuildOutput> {
     // The backend rides along with the mode; a bare `CodeExecMode` (tests,
     // `build()`) converts to the plan its mode implies.
@@ -392,7 +399,7 @@ pub async fn build_with_code_exec(
 
     // Token-budget context management: when enabled, use window rotation +
     // history/notes tools instead of LLM-based summarization.
-    let mut tool_output_cap = 16_000usize;
+    let mut tool_output_cap = 4_000usize;
     let builder = if let Some(ref tb_opts) = token_budget_opts {
         // Append context management instructions to system prompt — the
         // face-aware render (a face without `notes_write` loses its teaching).
@@ -438,9 +445,12 @@ pub async fn build_with_code_exec(
         // 6.5k room left space for exactly one). The kernel tools already
         // self-truncate to `ToolContext::max_output_chars` — lowering the
         // builder cap is the whole mechanism, no wrapper needed. Chars ≈
-        // tokens × 4 (the estimator's Latin rate); the 16k comfort cap
-        // still wins at normal budgets.
-        tool_output_cap = 16_000.min(core.max_result_tokens().saturating_mul(4));
+        // tokens × 4 (the estimator's Latin rate). The cap is a tool-output
+        // diet knob (2026-12-19 L1: halving tool-output history cut the
+        // spiral burn 3/6 → 0/6; smart head+tail matched the crude cut) —
+        // 4k ≈ the phi-agent default; the old 16k "comfort" cap let shell
+        // floods fill the history and feed the spiral.
+        tool_output_cap = 4_000.min(core.max_result_tokens().saturating_mul(4));
 
         // The shared scope every session-keyed store resolves its paths
         // through — built from the same token-budget options the engine
@@ -870,9 +880,15 @@ pub async fn build_with_code_exec(
             model_store.clone(),
             router.clone(),
         ));
-    builder = builder.guard(crate::model::lite_pin::LitePinnedGuard::new(Arc::new(
-        DefaultGuard::with_llm_client(guard_config, judge_client),
-    )));
+    // The spiral throttle wraps the chain (2026-12-19): enabled=false is a
+    // pure passthrough (tested), so the wrap is unconditional and the
+    // on/off lives in the product config (`agent.throttle`).
+    builder = builder.guard(phi_agent::ThrottleGuard::new(
+        Arc::new(crate::model::lite_pin::LitePinnedGuard::new(Arc::new(
+            DefaultGuard::with_llm_client(guard_config, judge_client),
+        ))),
+        super::build_support::throttle_config(throttle.as_ref()),
+    ));
 
     // Face maintenance (tool-adjustment-design §3.2): the turn clock and the
     // idle sweep. BEFORE the nudges on purpose — it only touches mount state.

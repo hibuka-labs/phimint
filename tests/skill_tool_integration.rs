@@ -135,6 +135,7 @@ async fn build_with_skills(
             Default::default(),
             phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
             None,                                               // ttfb_timeout: the shipped default
+            None, // throttle (off in tests)
         )
         .await
         .unwrap();

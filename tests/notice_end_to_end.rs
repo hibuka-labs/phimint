@@ -122,6 +122,7 @@ async fn build_agent(
         Default::default(),
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
+        None, // throttle (off in tests)
     )
     .await
     .unwrap();

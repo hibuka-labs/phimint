@@ -437,6 +437,9 @@ mod tests {
 
     fn test_ctx() -> GuardCtx {
         GuardCtx {
+            model: "test-model".to_string(),
+            thinking_tokens: 0,
+            turn_tool_calls: vec![],
             session_id: SessionId::new(1),
             turn_count: 1,
             user_input: "test".to_string(),

@@ -110,3 +110,53 @@ pub(super) fn reasoning_effort_from(name: &str) -> ReasoningEffort {
         }
     }
 }
+
+/// Map the product's `agent.throttle` settings onto the mechanism's knobs
+/// (`phi_agent::ThrottleConfig`). Absent fields keep the mechanism
+/// defaults; the feature is off unless `enabled` is true.
+pub(super) fn throttle_config(
+    settings: Option<&crate::model::config::ThrottleSettings>,
+) -> phi_agent::ThrottleConfig {
+    use phi_agent::ThrottleConfig;
+    let Some(s) = settings else {
+        return ThrottleConfig::default();
+    };
+    let mut cfg = ThrottleConfig::default();
+    if let Some(v) = s.enabled {
+        cfg.enabled = v;
+    }
+    if let Some(v) = s.burn_threshold {
+        cfg.burn_threshold = v;
+    }
+    if let Some(v) = s.empty_turn_fires {
+        cfg.empty_turn_fires = v;
+    }
+    if let Some(v) = s.pre_write_consecutive_burns {
+        cfg.pre_write_consecutive_burns = v;
+    }
+    if let Some(v) = s.rearm_burn_count {
+        cfg.rearm_burn_count = v;
+    }
+    if let Some(v) = s.rollback_steps {
+        cfg.rollback_steps = v;
+    }
+    if let Some(v) = &s.contract {
+        cfg.contract = v.clone();
+    }
+    if let Some(v) = &s.read_only_tools {
+        cfg.read_only_tools = v.clone();
+    }
+    if let Some(v) = &s.read_only_commands {
+        cfg.read_only_commands = v.clone();
+    }
+    if let Some(v) = &s.write_tools {
+        cfg.write_tools = v.clone();
+    }
+    if let Some(v) = &s.trigger_model_patterns {
+        cfg.trigger_model_patterns = v.clone();
+    }
+    if let Some(v) = s.max_rollbacks {
+        cfg.max_rollbacks = Some(v);
+    }
+    cfg
+}

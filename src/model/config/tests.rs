@@ -700,3 +700,42 @@ fn a_leftover_tool_face_key_fails_startup() {
         .reject_removed_keys()
         .expect("an agent section without tool_face boots");
 }
+
+/// Value: protects=the product rule the user set (2026-12-19): the spiral
+/// throttle is a batch-face mechanism with "on, flash-only, generic
+/// contract" defaults; the shipped interactive face is never throttled.
+/// fails_when=the product face gets a throttle or the batch face ships off.
+/// why_new=the face gate is new.
+#[test]
+fn throttle_is_a_batch_face_mechanism_with_flash_defaults() {
+    let product = ThrottleSettings::for_face(false, None).expect("settings exist");
+    assert_eq!(product.enabled, Some(false), "product face defaults off");
+    let s = ThrottleSettings::for_face(true, None).expect("batch face");
+    assert_eq!(s.enabled, Some(true));
+    assert_eq!(s.trigger_model_patterns, Some(vec!["*flash*".to_string()]));
+}
+
+/// Value: protects=config override on top of the face defaults — one knob
+/// (including the off switch) may be changed without losing the rest.
+/// fails_when=an override clobbers the defaults or is ignored.
+/// why_new=the face gate is new.
+#[test]
+fn throttle_face_defaults_accept_config_overrides() {
+    let over = ThrottleSettings {
+        enabled: Some(false),
+        burn_threshold: Some(4000),
+        ..Default::default()
+    };
+    let s = ThrottleSettings::for_face(true, Some(&over)).expect("batch face");
+    assert_eq!(s.enabled, Some(false));
+    assert_eq!(s.burn_threshold, Some(4000));
+    assert_eq!(s.trigger_model_patterns, Some(vec!["*flash*".to_string()]));
+    // the product face may opt IN by config (2026-12-19: prove out on lite,
+    // then let the product side follow with one setting)
+    let opt_in = ThrottleSettings {
+        enabled: Some(true),
+        ..Default::default()
+    };
+    let s = ThrottleSettings::for_face(false, Some(&opt_in)).expect("settings");
+    assert_eq!(s.enabled, Some(true));
+}

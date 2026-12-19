@@ -227,6 +227,59 @@ pub struct AgentConfig {
     /// shared accounts); lower it only when a dead link must surface fast.
     #[serde(default)]
     pub llm_ttfb_timeout_secs: Option<u64>,
+
+    /// The spiral throttle (2026-12-19 throttle work): burn-detection
+    /// history rollback. Absent or `enabled: false` → the mechanism does
+    /// not exist for this run.
+    #[serde(default)]
+    pub throttle: Option<ThrottleSettings>,
+}
+
+/// `agent.throttle` — the spiral-throttle knobs. Every field optional:
+/// absent = the mechanism's default; the feature as a whole is off unless
+/// `enabled` is true. The trigger gates (`trigger_model_patterns`) filter
+/// which models the throttle may act on (e.g. `["*-flash-*"]`); callback
+/// gates (`fire_gate`/`contract_for`) are code-level and not configurable
+/// from JSON.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct ThrottleSettings {
+    /// Master switch. Default off.
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    /// Thinking tokens per turn that count as "hot". Default 2000.
+    #[serde(default)]
+    pub burn_threshold: Option<u64>,
+    /// A hot turn with zero tool calls fires immediately. Default true.
+    #[serde(default)]
+    pub empty_turn_fires: Option<bool>,
+    /// Consecutive hot turns (clean window) before firing. Default 3.
+    #[serde(default)]
+    pub pre_write_consecutive_burns: Option<usize>,
+    /// Hot turns to accumulate after a throttle before the next. Default 8.
+    #[serde(default)]
+    pub rearm_burn_count: Option<usize>,
+    /// Rollback depth in logical turns. Default: all the way back.
+    #[serde(default)]
+    pub rollback_steps: Option<usize>,
+    /// Contract injected with the rollback. Default: the generic contract.
+    #[serde(default)]
+    pub contract: Option<String>,
+    /// Read-only tool names (unknown tools classify as write).
+    #[serde(default)]
+    pub read_only_tools: Option<Vec<String>>,
+    /// Command prefixes that mark `execute_command` read-only.
+    #[serde(default)]
+    pub read_only_commands: Option<Vec<String>>,
+    /// Side-effect tool names — once one runs, the guard is hands-off.
+    #[serde(default)]
+    pub write_tools: Option<Vec<String>>,
+    /// Fire only for models matching these `*`-glob patterns; empty/absent
+    /// = no model filter.
+    #[serde(default)]
+    pub trigger_model_patterns: Option<Vec<String>>,
+    /// Optional cap on rollbacks per run. Default: no cap.
+    #[serde(default)]
+    pub max_rollbacks: Option<usize>,
 }
 
 impl AgentConfig {
@@ -242,6 +295,35 @@ impl AgentConfig {
             );
         }
         Ok(())
+    }
+}
+
+impl ThrottleSettings {
+    /// Product rule (2026-12-19): the spiral throttle defaults ON for the
+    /// batch face (unattended long runs are the spiral habitat) and OFF for
+    /// the shipped interactive face — but both faces are configurable: once
+    /// the batch face proves out, `agent.throttle.enabled` turns the
+    /// mechanism on for the product face too. Flash-only model gate and the
+    /// generic contract are the defaults everywhere; `agent.throttle`
+    /// overrides any single knob.
+    pub fn for_face(batch_face: bool, over: Option<&Self>) -> Option<Self> {
+        let o = over.cloned().unwrap_or_default();
+        Some(Self {
+            enabled: o.enabled.or(Some(batch_face)),
+            burn_threshold: o.burn_threshold,
+            empty_turn_fires: o.empty_turn_fires,
+            pre_write_consecutive_burns: o.pre_write_consecutive_burns,
+            rearm_burn_count: o.rearm_burn_count,
+            rollback_steps: o.rollback_steps,
+            contract: o.contract,
+            read_only_tools: o.read_only_tools,
+            read_only_commands: o.read_only_commands,
+            write_tools: o.write_tools,
+            trigger_model_patterns: o
+                .trigger_model_patterns
+                .or_else(|| Some(vec!["*flash*".to_string()])),
+            max_rollbacks: o.max_rollbacks,
+        })
     }
 }
 
