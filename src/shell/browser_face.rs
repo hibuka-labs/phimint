@@ -257,7 +257,7 @@ mod tests {
             .tool_names()
             .into_iter()
             .map(tool_def)
-            .chain([tool_def("read_file"), tool_def("execute_command")])
+            .chain([tool_def("Read"), tool_def("Shell")])
             .collect()
     }
 
@@ -319,8 +319,8 @@ mod tests {
                 "browser_screenshot",
                 "browser_snapshot",
                 "browser_close",
-                "read_file",
-                "execute_command",
+                "Read",
+                "Shell",
             ],
             "starter set stays, non-browser tools are untouched"
         );
@@ -335,13 +335,13 @@ mod tests {
                 thinking_signature: None,
                 tool_calls: Some(vec![phi_agent::llm_trait::ToolCallMessage {
                     id: "c1".into(),
-                    name: "read_file".into(),
+                    name: "Read".into(),
                     arguments: "{}".into(),
                 }]),
             },
             ChatMessage::Tool {
                 tool_call_id: "c1".into(),
-                name: Some("read_file".into()),
+                name: Some("Read".into()),
                 content: "x".into(),
                 images: Vec::new(),
             },
@@ -369,8 +369,8 @@ mod tests {
                 "browser_screenshot",
                 "browser_snapshot",
                 "browser_close",
-                "read_file",
-                "execute_command",
+                "Read",
+                "Shell",
             ],
             "canvas minimum stays, non-browser tools are untouched"
         );
@@ -581,7 +581,7 @@ mod tests {
             5,
             "only the canvas minimum is exposed: {names:?}"
         );
-        assert!(names.contains(&"read_file"), "other tools untouched");
+        assert!(names.contains(&"Read"), "other tools untouched");
         assert!(system.contains(FACE_HEADER), "the change is announced");
         assert!(system.contains("`browser_screenshot`"));
 

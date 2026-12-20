@@ -160,7 +160,7 @@ fn read_paths(messages: &[ChatMessage]) -> Vec<String> {
         } = msg
         {
             for call in calls {
-                if call.name == "read_file"
+                if call.name == "Read"
                     && let Ok(args) = serde_json::from_str::<serde_json::Value>(&call.arguments)
                     && let Some(path) = args.get("path").and_then(|p| p.as_str())
                 {

@@ -26,7 +26,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 /// The one tool this face rewrites.
-const SHELL_TOOL: &str = "execute_command";
+const SHELL_TOOL: &str = "Shell";
 
 /// The binary name, uniform across platforms.
 const RTK_BIN: &str = "rtk";
@@ -312,7 +312,7 @@ mod tests {
     fn a_shell_command_is_rewritten_and_announced() {
         let p = policy_with(|c| Some(format!("rtk {c}")));
         let args = json!({ "command": "git status", "working_dir": "." });
-        let decision = p.before_call("execute_command", &args, &ctx()).unwrap();
+        let decision = p.before_call("Shell", &args, &ctx()).unwrap();
         let ToolDecision::Modify(modified) = decision else {
             panic!("a rewritable command must be modified");
         };
@@ -320,12 +320,12 @@ mod tests {
         assert_eq!(modified["working_dir"], ".", "sibling args survive");
         // The pipeline hands after_call_hint the modified args.
         let hint = p
-            .after_call_hint("execute_command", &modified, &[], &ctx())
+            .after_call_hint("Shell", &modified, &[], &ctx())
             .expect("the swap is announced in-band");
         assert_eq!(hint, "[rtk] git status -> rtk git status", "{hint}");
         // Read once: a replayed hint would mis-attribute the next call.
         assert!(
-            p.after_call_hint("execute_command", &modified, &[], &ctx())
+            p.after_call_hint("Shell", &modified, &[], &ctx())
                 .is_none()
         );
     }
@@ -339,22 +339,22 @@ mod tests {
         let a = json!({ "command": "ls -la" });
         let b = json!({ "command": "cat log.txt" });
         let ToolDecision::Modify(a_modified) =
-            p.before_call("execute_command", &a, &ctx()).unwrap()
+            p.before_call("Shell", &a, &ctx()).unwrap()
         else {
             panic!("a is rewritten");
         };
         let ToolDecision::Modify(b_modified) =
-            p.before_call("execute_command", &b, &ctx()).unwrap()
+            p.before_call("Shell", &b, &ctx()).unwrap()
         else {
             panic!("b is rewritten");
         };
         // Results settle in completion order; both notes survive.
         assert_eq!(
-            p.after_call_hint("execute_command", &b_modified, &[], &ctx()),
+            p.after_call_hint("Shell", &b_modified, &[], &ctx()),
             Some("[rtk] cat log.txt -> rtk cat log.txt".to_string())
         );
         assert_eq!(
-            p.after_call_hint("execute_command", &a_modified, &[], &ctx()),
+            p.after_call_hint("Shell", &a_modified, &[], &ctx()),
             Some("[rtk] ls -la -> rtk ls -la".to_string())
         );
     }
@@ -365,14 +365,14 @@ mod tests {
         let p = policy_with(|c| Some(format!("rtk {c}")));
         let args = json!({ "command": "ls -la" });
         let ToolDecision::Modify(modified) =
-            p.before_call("execute_command", &args, &ctx()).unwrap()
+            p.before_call("Shell", &args, &ctx()).unwrap()
         else {
             panic!("the shell call is rewritten");
         };
-        p.before_call("read_file", &json!({ "path": "a.rs" }), &ctx())
+        p.before_call("Read", &json!({ "path": "a.rs" }), &ctx())
             .unwrap();
         assert_eq!(
-            p.after_call_hint("execute_command", &modified, &[], &ctx()),
+            p.after_call_hint("Shell", &modified, &[], &ctx()),
             Some("[rtk] ls -la -> rtk ls -la".to_string())
         );
     }
@@ -381,10 +381,10 @@ mod tests {
     fn a_command_rtk_declines_is_left_alone_and_silent() {
         let p = policy_with(|_| None);
         let args = json!({ "command": "echo hi" });
-        let decision = p.before_call("execute_command", &args, &ctx()).unwrap();
+        let decision = p.before_call("Shell", &args, &ctx()).unwrap();
         assert!(matches!(decision, ToolDecision::Proceed));
         assert!(
-            p.after_call_hint("execute_command", &args, &[], &ctx())
+            p.after_call_hint("Shell", &args, &[], &ctx())
                 .is_none()
         );
     }
@@ -394,7 +394,7 @@ mod tests {
         // A rewriter that panics proves other tools never reach it.
         let p = policy_with(|_| panic!("the rewriter must not run for other tools"));
         let decision = p
-            .before_call("read_file", &json!({ "path": "a.rs" }), &ctx())
+            .before_call("Read", &json!({ "path": "a.rs" }), &ctx())
             .unwrap();
         assert!(matches!(decision, ToolDecision::Proceed));
     }
@@ -410,7 +410,7 @@ mod tests {
         );
         let decision = p
             .before_call(
-                "execute_command",
+                "Shell",
                 &json!({ "command": "git status" }),
                 &ctx(),
             )
@@ -432,12 +432,12 @@ mod tests {
         );
         let args = json!({ "command": "git status" });
         let ToolDecision::Modify(modified) =
-            p.before_call("execute_command", &args, &ctx()).unwrap()
+            p.before_call("Shell", &args, &ctx()).unwrap()
         else {
             panic!("the command is still rewritten");
         };
         let hint = p
-            .after_call_hint("execute_command", &modified, &[], &ctx())
+            .after_call_hint("Shell", &modified, &[], &ctx())
             .expect("the trigger hint is the one that shows");
         assert_eq!(hint, "verify is now available", "{hint}");
     }

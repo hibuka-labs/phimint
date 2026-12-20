@@ -530,7 +530,7 @@ mod tests {
     #[tokio::test]
     async fn a_read_mounts_nothing() {
         let (policy, activation) = policy();
-        for name in ["read_file", "search", "list_files", "repo_map"] {
+        for name in ["Read", "Read", "list_files", "repo_map"] {
             policy.after_call(name, &json!({}), &[], &ctx()).unwrap();
         }
         assert!(!activation.is_active("diagnostics"));
@@ -597,10 +597,10 @@ mod tests {
         let (policy, _activation) = policy();
         let out = vec![];
         policy
-            .after_call("read_file", &json!({"path": "a.rs"}), &out, &ctx())
+            .after_call("Read", &json!({"path": "a.rs"}), &out, &ctx())
             .unwrap();
         let hint = policy
-            .after_call_hint("read_file", &json!({}), &out, &ctx())
+            .after_call_hint("Read", &json!({}), &out, &ctx())
             .expect("the rescue must reach the hint band");
         assert!(hint.contains("a.rs"), "{hint}");
         assert!(hint.contains("run `diagnostics`"), "{hint}");

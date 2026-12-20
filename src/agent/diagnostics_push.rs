@@ -184,7 +184,7 @@ mod tests {
     fn action() -> Action {
         Action {
             id: "c1".to_string(),
-            name: "read_file".to_string(),
+            name: "Read".to_string(),
             args: serde_json::json!({"path": "src/lib.rs"}),
             identity: String::new(),
             format: ActionFormat::ToolCall,

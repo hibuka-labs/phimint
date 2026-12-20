@@ -400,7 +400,7 @@ mod tests {
         let mut calls = vec![shell_fail("./test.sh")];
         // Non-mutating calls (a read, a successful `ls`) must NOT reset the
         // streak and must not count themselves.
-        calls.push(call("read_file", r#"{"path":"app.txt"}"#, "ok"));
+        calls.push(call("Read", r#"{"path":"app.txt"}"#, "ok"));
         calls.push(shell("ls"));
         calls.push(shell_fail("./test.sh"));
         calls.push(shell_fail("./test.sh"));
@@ -431,8 +431,8 @@ mod tests {
     #[test]
     fn clean_runs_count_zero() {
         let calls = vec![
-            call("read_file", r#"{"path":"app.txt","limit":50}"#, "ok"),
-            call("search", r#"{"pattern":"x"}"#, "ok"),
+            call("Read", r#"{"path":"app.txt","limit":50}"#, "ok"),
+            call("Read", r#"{"pattern":"x"}"#, "ok"),
             call("Edit", r#"{"path":"app.txt","edits":[]}"#, "ok"),
             call("Edit", r#"{"path":"note.txt","content":"done"}"#, "ok"),
         ];
