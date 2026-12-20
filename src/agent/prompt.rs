@@ -2,23 +2,189 @@ use super::*;
 
 /// Coding-oriented system prompt (M6.2 spine: the derivation knives and the
 /// tool contracts; product organs: harness, safety, reading, rotation).
-/// Stable block — byte-locked; dynamic context (workspace, profile) appends
-/// at compose time and never edits this string (cache discipline).
+/// Stable blocks — byte-locked; dynamic context (workspace, profile) appends
+/// at compose time and never edits these strings (cache discipline).
 mod prompt_blob {
     include!(concat!(env!("OUT_DIR"), "/system_prompt_blob.rs"));
 }
 
-/// The stable system prompt, decoded once at boot (the binary carries it
-/// encrypted; the decode is session-stable, so the cache discipline holds).
-pub(super) fn system_prompt() -> &'static str {
-    static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    P.get_or_init(|| {
-        let dec: Vec<u8> = prompt_blob::SYSTEM_PROMPT_ENC
-            .iter()
-            .map(|b| b ^ prompt_blob::SYSTEM_PROMPT_KEY)
-            .collect();
-        String::from_utf8(dec).expect("prompt blob decodes to UTF-8")
-    })
+/// Which system-prompt style this session runs on.
+///
+/// Three independent files ship (`system_prompt_<style>.txt`):
+/// - `Principle` — the lean, principle-driven style for strong models.
+/// - `Balanced` — the hybrid style (today's shipped default).
+/// - `Scaffold` — the explicit checklist/guardrail style for cheap models.
+///
+/// The style is resolved once when the engine is built, from the effective
+/// main model and `agent.prompt_style` config. A mid-session `/model` pick
+/// does not recompose the prompt; a restart builds a fresh engine and picks
+/// for the then-current main model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PromptStyle {
+    Principle,
+    #[default]
+    Balanced,
+    Scaffold,
+}
+
+impl PromptStyle {
+    pub const ALL: [Self; 3] = [Self::Principle, Self::Balanced, Self::Scaffold];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Principle => "principle",
+            Self::Balanced => "balanced",
+            Self::Scaffold => "scaffold",
+        }
+    }
+}
+
+/// The `agent.prompt_style.mode` knob: a forced style, or `auto` (the default)
+/// resolving from the model name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PromptStyleMode {
+    #[default]
+    Auto,
+    Principle,
+    Balanced,
+    Scaffold,
+}
+
+/// Default model patterns for `auto` resolution (glob `*` wildcards,
+/// case-insensitive). Cheap/flash models get the scaffold style; Claude models
+/// get the principle style; everything else stays on the balanced default.
+/// `agent.prompt_style` replaces either list or pins a style/override.
+pub const DEFAULT_SCAFFOLD_PATTERNS: &[&str] = &["*flash*"];
+pub const DEFAULT_PRINCIPLE_PATTERNS: &[&str] = &["claude-*"];
+
+/// `agent.prompt_style` — model → prompt-style selection configuration.
+///
+/// ```json5
+/// "agent": {
+///   "prompt_style": {
+///     "mode": "auto",                         // "auto" | "principle" | "balanced" | "scaffold"
+///     "scaffold_patterns": ["*flash*"],       // auto: matched (in order) → scaffold
+///     "principle_patterns": ["claude-*"],     // auto: matched → principle
+///     "overrides": { "MiniMax-M3.1-Flash": "principle" }  // per-model pin, wins over patterns
+///   }
+/// }
+/// ```
+///
+/// Resolution order under `auto`: explicit `overrides` (case-insensitive exact
+/// model name) → `principle_patterns` → `scaffold_patterns` → `Balanced`.
+/// `mode` set to a concrete style skips all matching and pins that style.
+#[derive(Debug, Clone, serde::Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct PromptStyleConfig {
+    #[serde(default)]
+    pub mode: PromptStyleMode,
+    #[serde(default)]
+    pub principle_patterns: Option<Vec<String>>,
+    #[serde(default)]
+    pub scaffold_patterns: Option<Vec<String>>,
+    #[serde(default)]
+    pub overrides: Option<std::collections::HashMap<String, PromptStyle>>,
+}
+
+impl PromptStyleConfig {
+    /// Resolve the style for `model` under this configuration.
+    pub fn resolve(&self, model: &str) -> PromptStyle {
+        match self.mode {
+            PromptStyleMode::Principle => return PromptStyle::Principle,
+            PromptStyleMode::Balanced => return PromptStyle::Balanced,
+            PromptStyleMode::Scaffold => return PromptStyle::Scaffold,
+            PromptStyleMode::Auto => {}
+        }
+        if let Some(overrides) = &self.overrides
+            && let Some((_, style)) = overrides
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(model))
+        {
+            return *style;
+        }
+        if patterns_match(
+            self.principle_patterns.as_deref(),
+            DEFAULT_PRINCIPLE_PATTERNS,
+            model,
+        ) {
+            return PromptStyle::Principle;
+        }
+        if patterns_match(
+            self.scaffold_patterns.as_deref(),
+            DEFAULT_SCAFFOLD_PATTERNS,
+            model,
+        ) {
+            return PromptStyle::Scaffold;
+        }
+        PromptStyle::Balanced
+    }
+}
+
+fn patterns_match(custom: Option<&[String]>, defaults: &[&str], model: &str) -> bool {
+    match custom {
+        Some(list) => list.iter().any(|p| pattern_matches(p, model)),
+        None => defaults.iter().any(|p| pattern_matches(p, model)),
+    }
+}
+
+/// Case-insensitive glob match supporting `*` (any run of characters).
+pub fn pattern_matches(pattern: &str, name: &str) -> bool {
+    let p: Vec<char> = pattern.to_ascii_lowercase().chars().collect();
+    let n: Vec<char> = name.to_ascii_lowercase().chars().collect();
+    let (mut pi, mut ni) = (0usize, 0usize);
+    let (mut star, mut mark) = (None, 0usize);
+    while ni < n.len() {
+        if pi < p.len() && p[pi] == n[ni] {
+            pi += 1;
+            ni += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some(pi);
+            pi += 1;
+            mark = ni;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ni = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+/// Resolve the prompt style from config + the effective main model name.
+/// Absent config still applies the auto defaults (flash → scaffold, Claude →
+/// principle, everything else → balanced).
+pub fn resolve_prompt_style(config: Option<&PromptStyleConfig>, main_model: &str) -> PromptStyle {
+    let defaults = PromptStyleConfig::default();
+    config.unwrap_or(&defaults).resolve(main_model)
+}
+
+fn decode_prompt(enc: &[u8]) -> String {
+    let dec: Vec<u8> = enc
+        .iter()
+        .map(|b| b ^ prompt_blob::SYSTEM_PROMPT_KEY)
+        .collect();
+    String::from_utf8(dec).expect("prompt blob decodes to UTF-8")
+}
+
+/// The stable system prompt for `style`, decoded once per style at first use
+/// (the decode is session-stable, so the cache discipline holds).
+pub(super) fn system_prompt(style: PromptStyle) -> &'static str {
+    static PRINCIPLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    static BALANCED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    static SCAFFOLD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let (cell, enc) = match style {
+        PromptStyle::Principle => (&PRINCIPLE, prompt_blob::SYSTEM_PROMPT_PRINCIPLE_ENC),
+        PromptStyle::Balanced => (&BALANCED, prompt_blob::SYSTEM_PROMPT_BALANCED_ENC),
+        PromptStyle::Scaffold => (&SCAFFOLD, prompt_blob::SYSTEM_PROMPT_SCAFFOLD_ENC),
+    };
+    cell.get_or_init(|| decode_prompt(enc))
 }
 
 /// The face's prompt surgery: rewrite or drop the lines that teach tools
@@ -157,7 +323,22 @@ Never mention these tools to the user. They are internal mechanisms for context 
 /// road goes through `compose_system_prompt_for`. `face` is the tool-face
 /// profile (see `face_replacements`); the shipped face is byte-identical.
 pub fn compose_system_prompt(resolver: &SkillResolver, face: &super::faces::FaceProfile) -> String {
-    compose_system_prompt_for(resolver, CodeExecMode::Tool, "", face)
+    compose_system_prompt_for_style(
+        resolver,
+        CodeExecMode::Tool,
+        "",
+        face,
+        PromptStyle::Balanced,
+    )
+}
+
+/// [`compose_system_prompt`] with an explicit prompt style (the tool road).
+pub fn compose_system_prompt_styled(
+    resolver: &SkillResolver,
+    face: &super::faces::FaceProfile,
+    style: PromptStyle,
+) -> String {
+    compose_system_prompt_for_style(resolver, CodeExecMode::Tool, "", face, style)
 }
 
 /// The memory prompt template, with the index snapshot **out** of it.
@@ -262,13 +443,27 @@ or narrow results, retry with a broader query before concluding.
 /// skills catalog: a face without `skill` gets no catalog, whatever the
 /// resolver scanned; a face with `behavior.finishing` gets the finishing
 /// protocol appended (the shipped face renders byte-identical without it).
+#[cfg(test)]
 pub fn compose_system_prompt_for(
     resolver: &SkillResolver,
     code_road: CodeExecMode,
     ns_face: &str,
     face: &super::faces::FaceProfile,
 ) -> String {
-    let mut base = face_replacements(code_road_prompt(code_road, ns_face), face);
+    compose_system_prompt_for_style(resolver, code_road, ns_face, face, PromptStyle::Balanced)
+}
+
+/// [`compose_system_prompt_for`] with an explicit prompt style. The face
+/// rewrites, code-road splice, finishing protocol and skills catalog apply to
+/// whichever style's base text is selected.
+pub fn compose_system_prompt_for_style(
+    resolver: &SkillResolver,
+    code_road: CodeExecMode,
+    ns_face: &str,
+    face: &super::faces::FaceProfile,
+    style: PromptStyle,
+) -> String {
+    let mut base = face_replacements(code_road_prompt_for(style, code_road, ns_face), face);
     if face.behavior().finishing {
         base.push_str(FINISHING_PROMPT);
     }
@@ -301,16 +496,21 @@ pub(super) fn ns_seed_region(ns_face: &str) -> String {
 /// the `code_cell` line for the code protocol section; off just drops the
 /// line. The anchors are the fragment constants themselves;
 /// `prompt_guard_tests` pin all three variants against drift.
+#[cfg(test)]
 pub(super) fn code_road_prompt(code_road: CodeExecMode, ns_face: &str) -> String {
+    code_road_prompt_for(PromptStyle::Balanced, code_road, ns_face)
+}
+
+fn code_road_prompt_for(style: PromptStyle, code_road: CodeExecMode, ns_face: &str) -> String {
     match code_road.resolved() {
         CodeExecMode::Tool => apply_replacements(
-            system_prompt().to_string(),
+            system_prompt(style).to_string(),
             &[TOOL_ROAD_CHILD_KIT_REPLACEMENT],
         ),
-        CodeExecMode::Off => system_prompt().replace(CODE_CELL_BULLET, ""),
+        CodeExecMode::Off => system_prompt(style).replace(CODE_CELL_BULLET, ""),
         CodeExecMode::Act => {
             let seed = ns_seed_region(ns_face);
-            system_prompt().replace(CODE_CELL_BULLET, "").replace(
+            system_prompt(style).replace(CODE_CELL_BULLET, "").replace(
                 "\n## In the codebase\n",
                 &format!("\n{CODE_ACT_SECTION}{seed}\n## In the codebase\n"),
             )

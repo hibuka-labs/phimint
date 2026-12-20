@@ -223,6 +223,12 @@ async fn run() -> Result<()> {
     // silently eat a `--api-key`. Gate and provider on the same value is
     // what keeps "configured" from meaning two different things at boot.
     let (main_model, main_url, _pinned_key, main_proto) = model_config.tier_config("main").unwrap();
+    // System prompt style: resolved from the effective main model and
+    // `agent.prompt_style`. Chosen once for this process — a mid-session
+    // `/model` pick keeps the prompt; a restart resolves again. The wire's
+    // fallback composer takes the same style the engine is built with.
+    let prompt_style =
+        phimint::agent::resolve_prompt_style(model_config.agent.prompt_style.as_ref(), &main_model);
     let main_key =
         bootstrap::key_in_force(&model_config, cli.api_key.as_deref(), env_key.as_deref());
     // The key the request travels with: a `${ENV:VAR}` reference resolves
@@ -652,6 +658,7 @@ async fn run() -> Result<()> {
         interact_slot,
         profile,
         session_pointer.clone(),
+        prompt_style,
     );
 
     // T2 seam cut: two-stage wire-up — `ShellSpec` (data) + `ShellHandles`

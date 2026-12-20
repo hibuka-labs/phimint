@@ -22,7 +22,7 @@ pub(super) fn base_prompt() -> String {
 
 #[cfg(not(feature = "code-exec"))]
 pub(super) fn base_prompt() -> String {
-    SYSTEM_PROMPT.replace(CODE_CELL_BULLET, "")
+    system_prompt(PromptStyle::Balanced).replace(CODE_CELL_BULLET, "")
 }
 
 /// LLM stub that records the system prompt and tool list of every request
@@ -168,4 +168,73 @@ pub(super) fn browser_tool_names() -> Vec<String> {
         .into_iter()
         .map(str::to_string)
         .collect()
+}
+
+/// Build the real engine with a model store whose effective main is `model`
+/// and optional `agent.prompt_style` config, run one turn, and return the
+/// system prompts the provider received. Pins the build-time style resolution
+/// (`agent::build`), not just the pure resolver.
+pub(super) async fn system_prompts_received_for_model(
+    workspace: &std::path::Path,
+    model: &str,
+    prompt_style: Option<crate::agent::PromptStyleConfig>,
+) -> Vec<String> {
+    let provider = Arc::new(CapturingMockProvider {
+        system_prompts: Mutex::new(Vec::new()),
+        tools: Mutex::new(Vec::new()),
+    });
+    let agent_config = crate::model::config::AgentConfig {
+        prompt_style,
+        ..Default::default()
+    };
+    let model_store = Arc::new(tokio::sync::Mutex::new(
+        crate::model::store::ModelStore::new(
+            crate::model::config::ModelConfig {
+                base_url: Some("https://api.example.com/v1".to_string()),
+                api_key: Some("sk-test".to_string()),
+                protocol: Some("openai".to_string()),
+                main: crate::model::config::TierConfig::Simple(model.to_string()),
+                lite: None,
+                advanced: None,
+                model: None,
+                scene_tiers: None,
+                fallback: None,
+                update: Default::default(),
+                ui: Default::default(),
+                code_exec: Default::default(),
+                agent: agent_config,
+            },
+            provider.clone() as Arc<dyn LlmProvider>,
+        ),
+    ));
+    let (approval, policy, _approval_rx, _mode) =
+        crate::approval::build_live_approval("auto", None);
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) = build(
+        provider.clone() as Arc<dyn LlmProvider>,
+        approval,
+        policy,
+        1_000,
+        workspace.to_path_buf(),
+        1024,
+        "low",
+        model.to_string(),
+        vec![workspace.join("no-skills")],
+        None,
+        Some(model_store),
+        None,
+        Default::default(),
+        crate::agent::faces::FaceProfile::face_default(),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let session = agent.create_session().await;
+    agent
+        .run_turn(session, "hello", |_ev| Ok(()))
+        .await
+        .unwrap();
+    let prompts = provider.system_prompts.lock().unwrap().clone();
+    assert!(!prompts.is_empty(), "mock provider must receive a request");
+    prompts
 }

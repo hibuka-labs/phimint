@@ -1,7 +1,7 @@
 use super::code_road::RootMarkedIds;
 #[cfg(feature = "code-exec")]
 use super::code_road::{CellSessions, CodeRoadEngine, code_artifacts_dir, code_exec_journal};
-use super::prompt::{compose_system_prompt_for, token_budget_suffix};
+use super::prompt::{compose_system_prompt_for_style, token_budget_suffix};
 use super::spill::HubSpillSink;
 use super::subagents::child_multi_agent_config;
 use super::*;
@@ -148,6 +148,24 @@ pub async fn build_with_code_exec(
     // The backend rides along with the mode; a bare `CodeExecMode` (tests,
     // `build()`) converts to the plan its mode implies.
     let code_road: super::code_road::RoadPlan = code_road.into();
+
+    // Prompt style: chosen ONCE at engine build from the effective main model
+    // and `agent.prompt_style` (overrides → patterns → balanced). Tests with
+    // no model store keep the balanced default. A mid-session `/model` pick
+    // keeps this prompt; a restart builds a fresh engine and resolves again
+    // for the then-current main model.
+    let prompt_style = match model_store.as_ref() {
+        Some(store) => {
+            let guard = store.lock().await;
+            super::prompt::resolve_prompt_style(guard.config().agent.prompt_style.as_ref(), &model)
+        }
+        None => super::prompt::PromptStyle::Balanced,
+    };
+    tracing::info!(
+        style = prompt_style.name(),
+        model = %model,
+        "system prompt style resolved"
+    );
 
     // Skills catalog (skill-injection design D1): the resolver must exist
     // BEFORE the builder — the catalog joins the system prompt at build time,
@@ -343,8 +361,13 @@ pub async fn build_with_code_exec(
     #[cfg(not(feature = "code-exec"))]
     let code_engine_live = false;
 
-    let mut system_prompt =
-        compose_system_prompt_for(&skill_resolver, code_road.mode, &ns_face, &profile);
+    let mut system_prompt = compose_system_prompt_for_style(
+        &skill_resolver,
+        code_road.mode,
+        &ns_face,
+        &profile,
+        prompt_style,
+    );
     // The roster: which capabilities are named but not mounted. Same split as
     // Claude Code — the prompt says what exists, `tool_search` says how to
     // open it. Rendered from the same profile the candidate table below

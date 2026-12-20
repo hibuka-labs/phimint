@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 /// The prompt with whitespace collapsed, so an assertion does not fail merely
 /// because a line wrapped. Wording changes are real failures; a wrap is not.
 fn pnorm() -> String {
-    let mut t = system_prompt().to_string();
+    let mut t = system_prompt(PromptStyle::Balanced).to_string();
     t = t.replace('\r', " ");
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }

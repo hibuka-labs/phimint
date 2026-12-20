@@ -34,6 +34,7 @@ fn test_wire(resolver: SkillResolver) -> Arc<Wire> {
         interact_slot,
         crate::agent::faces::FaceProfile::face_default(),
         crate::shell::wire::SessionPointer::default(),
+        crate::agent::PromptStyle::Balanced,
         crate::testutil::RecordingOpener::new().opener(),
     )
 }

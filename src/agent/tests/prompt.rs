@@ -8,7 +8,12 @@ use std::sync::{Arc, Mutex};
 /// The prompt with whitespace collapsed, so an assertion does not fail merely
 /// because a line wrapped. Wording changes are real failures; a wrap is not.
 fn pnorm() -> String {
-    let mut t = system_prompt().to_string();
+    pnorm_style(PromptStyle::Balanced)
+}
+
+/// [`pnorm`] for one style — the product-contract tests sweep all three.
+fn pnorm_style(style: PromptStyle) -> String {
+    let mut t = system_prompt(style).to_string();
     t = t.replace('\r', " ");
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -23,14 +28,19 @@ fn pnorm() -> String {
 /// hold on Claude and not on every model.
 #[test]
 fn live_prompt_treats_user_facts_as_premises() {
-    assert!(
-        pnorm().contains("premises, not hypotheses"),
-        "a fact the user hands over must be an input to act on, not a claim to audit"
-    );
-    assert!(
-        pnorm().contains("inputs to act on, not claims to audit"),
-        "and the wording must cover what the user *states*, not only what the conversation established"
-    );
+    for style in PromptStyle::ALL {
+        let p = pnorm_style(style);
+        assert!(
+            p.contains("premises, not hypotheses"),
+            "{}: a fact the user hands over must be an input to act on, not a claim to audit",
+            style.name()
+        );
+        assert!(
+            p.contains("inputs to act on, not claims to audit"),
+            "{}: and the wording must cover what the user *states*, not only what the conversation established",
+            style.name()
+        );
+    }
 }
 
 /// Value: protects=the methodology clauses pulled over from the reference
@@ -471,7 +481,7 @@ fn compose_byte_identical_without_skills() {
 fn prompt_fragments_still_anchor_system_prompt() {
     for fragment in [CODE_CELL_BULLET, FILE_TOOLS_BULLET] {
         assert!(
-            system_prompt().contains(fragment),
+            system_prompt(PromptStyle::Balanced).contains(fragment),
             "fragment constant drifted out of system_prompt(): {fragment}"
         );
     }
@@ -489,7 +499,7 @@ fn tool_road_prompt_is_the_base_prompt_under_the_child_kit_rewrite() {
     let tmp = tempfile::tempdir().unwrap();
     let resolver =
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
-    let expected = system_prompt()
+    let expected = system_prompt(PromptStyle::Balanced)
         .replace(
             "the default kit carries the read set `read_file` on the files the task needs — have it orient with `repo_map`/`search` and read only the files the task needs.",
             "the default kit carries the read set (`repo_map`, `search`, `read_file`, `list_files`, `code_cell`) — have it orient with `repo_map`/`search` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `write_file`/`edit_file` and the approval gate. ",
@@ -737,7 +747,7 @@ fn the_composed_prompt_teaches_the_purpose_rule() {
     // Purpose teaching moved to the schema throat (the policy injects it).
     // A tool-specific purpose list in the prompt would drift from the schema
     // and re-open the ghost-teaching tax — it must not return.
-    let prompt = crate::agent::prompt::system_prompt();
+    let prompt = crate::agent::prompt::system_prompt(PromptStyle::Balanced);
     assert!(
         !prompt.contains("must carry a `purpose`"),
         "purpose teaching belongs to the schema, not the prompt"
@@ -814,19 +824,25 @@ fn the_context_note_does_not_waive_the_handoff() {
 /// three clauses (assist / refuse / dual-use) are the pin.
 #[test]
 fn the_safety_floor_rides_the_system_prompt() {
-    assert!(
-        pnorm().contains("Assist with authorized security testing"),
-        "the assist clause must reach the model"
-    );
-    assert!(
-        pnorm().contains("Refuse requests for destructive techniques"),
-        "the refusal clause must reach the model — it is the task-layer \
-         gate the approval layer cannot substitute for"
-    );
-    assert!(
-        pnorm().contains("require clear authorization context"),
-        "the dual-use clause must reach the model"
-    );
+    for style in PromptStyle::ALL {
+        let p = pnorm_style(style);
+        assert!(
+            p.contains("Assist with authorized security testing"),
+            "{}: the assist clause must reach the model",
+            style.name()
+        );
+        assert!(
+            p.contains("Refuse requests for destructive techniques"),
+            "{}: the refusal clause must reach the model — it is the task-layer \
+             gate the approval layer cannot substitute for",
+            style.name()
+        );
+        assert!(
+            p.contains("require clear authorization context"),
+            "{}: the dual-use clause must reach the model",
+            style.name()
+        );
+    }
 }
 
 /// Value: protects=the notes-write teaching on a partial face — the token-
@@ -922,24 +938,28 @@ fn face_prompts_teach_only_tools_the_face_carries() {
         universe.extend(face.deferred().iter().map(|e| e.name.clone()));
     }
     for (label, face) in &faces {
-        // The full rendered surface: composed prompt + roster + token-budget
-        // suffix + the memory block (when the face carries the family).
-        let mut prompt = compose_system_prompt_for(&resolver, CodeExecMode::Tool, "", face);
-        prompt.push_str(&crate::agent::deferred::roster(face));
-        prompt.push_str(&token_budget_suffix(face));
-        if !face.memory_off() {
-            prompt.push_str(MEMORY_PROMPT_TEMPLATE);
-        }
-        for segment in prompt.split('`').skip(1).step_by(2) {
-            for word in segment
-                .split(|c: char| !c.is_ascii_lowercase() && c != '_')
-                .filter(|w| !w.is_empty())
-            {
-                if universe.contains(word) && !face.has(word) {
-                    panic!(
-                        "{label} prompt teaches `{word}`, which its face does not \
-                         carry — the prompt names a tool the model cannot open"
-                    );
+        for style in PromptStyle::ALL {
+            // The full rendered surface: composed prompt + roster + token-budget
+            // suffix + the memory block (when the face carries the family).
+            let mut prompt =
+                compose_system_prompt_for_style(&resolver, CodeExecMode::Tool, "", face, style);
+            prompt.push_str(&crate::agent::deferred::roster(face));
+            prompt.push_str(&token_budget_suffix(face));
+            if !face.memory_off() {
+                prompt.push_str(MEMORY_PROMPT_TEMPLATE);
+            }
+            for segment in prompt.split('`').skip(1).step_by(2) {
+                for word in segment
+                    .split(|c: char| !c.is_ascii_lowercase() && c != '_')
+                    .filter(|w| !w.is_empty())
+                {
+                    if universe.contains(word) && !face.has(word) {
+                        panic!(
+                            "{label}/{} prompt teaches `{word}`, which its face does not \
+                             carry — the prompt names a tool the model cannot open",
+                            style.name()
+                        );
+                    }
                 }
             }
         }

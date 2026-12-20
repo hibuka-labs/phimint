@@ -164,6 +164,9 @@ pub struct Wire {
     /// a canvas server that the test has already shut down). Production wires
     /// the real opener; tests wire a recorder.
     opener: Arc<dyn Fn(&str) -> crate::tools::browser::LaunchOutcome + Send + Sync>,
+    /// The prompt style resolved at engine build (the fallback composer uses
+    /// the same style the live engine was built with).
+    prompt_style: crate::agent::PromptStyle,
 }
 
 impl Wire {
@@ -179,6 +182,7 @@ impl Wire {
         interact_slot: Arc<phi_agent_tui::InteractSlot>,
         profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
         session_pointer: SessionPointer,
+        prompt_style: crate::agent::PromptStyle,
     ) -> Arc<Self> {
         Self::with_opener(
             resolver,
@@ -187,6 +191,7 @@ impl Wire {
             interact_slot,
             profile,
             session_pointer,
+            prompt_style,
             Arc::new(crate::tools::browser::launch_browser),
         )
     }
@@ -204,6 +209,7 @@ impl Wire {
         interact_slot: Arc<phi_agent_tui::InteractSlot>,
         profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
         session_pointer: SessionPointer,
+        prompt_style: crate::agent::PromptStyle,
         opener: Arc<dyn Fn(&str) -> crate::tools::browser::LaunchOutcome + Send + Sync>,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -218,6 +224,7 @@ impl Wire {
             reopen_gate: AsyncMutex::new(()),
             dirty: Arc::new(AtomicBool::new(false)),
             opener,
+            prompt_style,
         })
     }
 
@@ -227,8 +234,11 @@ impl Wire {
     pub fn prompt_source(self: &Arc<Self>) -> PromptSource {
         let resolver = Arc::clone(&self.resolver);
         let profile = self.profile.clone();
+        let style = self.prompt_style;
         PromptSource {
-            fallback: Arc::new(move || agent::compose_system_prompt(&resolver, &profile)),
+            fallback: Arc::new(move || {
+                agent::compose_system_prompt_styled(&resolver, &profile, style)
+            }),
         }
     }
 
@@ -272,10 +282,13 @@ impl Wire {
             // Re-bake from the pristine build-time prompt: append-only, so
             // re-triggers stay idempotent and builder-injected sections
             // (CLAUDE.md / memory / token-budget) survive.
-            let base = state
-                .bake_base
-                .clone()
-                .unwrap_or_else(|| agent::compose_system_prompt(&wire.resolver, &wire.profile));
+            let base = state.bake_base.clone().unwrap_or_else(|| {
+                agent::compose_system_prompt_styled(
+                    &wire.resolver,
+                    &wire.profile,
+                    wire.prompt_style,
+                )
+            });
             let prompt = append_active_skills(&base, &state.active);
             let prompt_len = prompt.len();
             let mut warnings = Vec::new();
