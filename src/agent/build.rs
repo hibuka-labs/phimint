@@ -771,6 +771,20 @@ pub async fn build_with_code_exec(
         )),
         None => trigger_policy,
     });
+    // Red-test guard (agent-base tool::red_test): a shell result that reports
+    // failing tests gets one machine-written line appended — the 2026-12-20
+    // G1 fastlane draw read "9 examples, 6 failures" and still declared done
+    // on a hidden-test bet. Hint only; never blocks. face-lite only (the
+    // unattended batch face) — the interactive face leaves verification
+    // wording to the user-visible flow (the SWE-350 ruling: 收尾纪律只进
+    // face-lite).
+    let policy: Option<Arc<dyn ToolPolicy>> = if profile.name() == "face-lite" {
+        Some(Arc::new(
+            agent_base::tool::red_test::RedTestGuardPolicy::new(policy),
+        ))
+    } else {
+        policy
+    };
 
     // Spawn model-route seam (multi-model routing decision 1): with the live
     // model store and the scene table in hand, replace the default
