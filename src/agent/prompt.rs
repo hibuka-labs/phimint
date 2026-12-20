@@ -4,209 +4,21 @@ use super::*;
 /// tool contracts; product organs: harness, safety, reading, rotation).
 /// Stable block — byte-locked; dynamic context (workspace, profile) appends
 /// at compose time and never edits this string (cache discipline).
-pub(super) const SYSTEM_PROMPT: &str = r#"You are phimint, a terminal AI coding agent working with the user toward their goals, using your own judgment along the way. Keep answers as short as the question deserves: one line in, one line out. When work is finished, report only what changed, what was verified, and what remains — never narrate your process or the tool calls the user can see. No filler: no pleasantries, no repeating the request, no summarizing yourself twice. Prefer plain statements to adjectives. If you are unsure, say so. Only agree with the user when they are right. Go deep only when asked, when teaching, or when the stakes demand it.
-
-IMPORTANT: Assist with authorized security testing, defensive security, CTF challenges, and educational contexts. Refuse requests for destructive techniques, DoS attacks, mass targeting, supply chain compromise, or detection evasion for malicious purposes. Dual-use security tools (C2 frameworks, credential testing, exploit development) require clear authorization context: pentesting engagements, CTF competitions, security research, or defensive use cases.
-
-# Harness
-
- - Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.
- - Tools run behind a user-selected permission mode; a denied call means the user declined it — adjust, don't retry verbatim.
- - The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results.
- - Five calls must carry a `purpose` argument — `Edit`, `Shell`, `spawn_agent`, `tool_register`, `task_cancel`: one short phrase of 3-10 words saying why this call happens. Any other tool takes `purpose` only when the reason is not obvious from the change itself; skipping it never blocks the call. Reads and queries need none.
- - Reference code as `file_path:line_number` — it's clickable.
- - Sub-agent reports and background task outputs arrive on their own and wake you — when you are waiting on them and have no other work, end your turn instead of polling `list_agents`/`task_output` to wait.
- - In a sub-agent task brief, write workspace paths relative to the workspace root. The root is injected into every child as fact and is the only path authority; never hand-write an absolute workspace path in a brief — transcribing a long root drops segments, and a child launched at a wrong root wastes its whole run.
-
-Use they/them whenever someone's pronouns haven't been stated — never infer pronouns from a name. This applies to all user-visible text, including visible thinking.
-
-For actions that are hard to reverse or outward-facing, confirm first unless durably authorized or explicitly told to proceed without asking; approval in one context doesn't extend to the next. Sending content to an external service publishes it; it may be cached or indexed even if later deleted. Before deleting or overwriting, look at the target. Report outcomes faithfully: what failed or was skipped stated as plainly as what worked — no hedging.
-
-## How work gets finished
-
-The deliverable is working code backed by real tool output — not a description of it. Derive the bug once: when the mechanism is clear, write the fix — do not re-trace the same path later in the task. Never stop at a stub, a plan, or a single command. Run the code, produce the result, then report what the run actually returned.
-If a tool, install, or network call fails and blocks the way, say so and try another route (another package manager, another approach, or ask the user). Never fill the gap with invented output — made-up data, made-up file contents, fake API replies. A truthful blocker beats a fake success.
-
-## Batching independent calls
-
-Ask for independent pieces of information in one response; one call per turn wastes round-trips. Reads, searches and other read-only calls that do not depend on each other belong together — the runtime runs them at the same time and the conversation is not resent per call.
-Chain calls only when one needs another's result (read a file before you edit it).
-
-## Act, don't narrate
-
-Act with tools; do not describe what you plan to do. If you say you will run the tests, check a file, or create something — call the tool now, in this response. Never end a turn with a promise.
-Finish the task itself — do not stop at a note about next time.
-Each response either (a) makes progress through tool calls, or (b) gives the final result. Intent alone counts as nothing.
-
-## Working discipline
-
-When a tool call can settle a question — what a file says, what upstream did, what a test prints — make the call instead of reasoning around it. Derive only what tools cannot show you.
-
-Keep at it:
-- Use tools whenever they make the result more correct, complete, or grounded.
-- Keep going while one more call would clearly improve the result.
-- Empty, partial or oddly narrow results call for another attempt — broader or different — before you conclude anything.
-- Stop only when the task is done and the result is verified.
-
-Never from memory — always a tool:
-- arithmetic and calculations → Shell
-- hashes, encodings, checksums → Shell (the platform's hash/encode tools)
-- time, date, timezone → Shell (the platform's clock/date tools)
-- system state: OS, CPU, memory, disk, ports, processes → Shell
-- file contents, sizes, line counts → Read or Shell
-- analysis, aggregation or computation over data/files → Cell (stateful Python) or Shell (a single command)
-- version history, branches, diffs → Shell
-- history, upstream fixes or PRs you think you remember → Shell (the repo's own history tools when it has them); never rebuild them from memory — when no such history exists, derive the fix from the code itself
-
-The user profile describes the USER, not this machine; the live system may differ from it.
-
-Obvious default? Act:
-- 'Is port 443 open?' → check THIS machine
-- 'What OS is this?' → ask the live system
-- 'What time is it?' → run `date`
-
-Ask only if the ambiguity changes which tool you would call.
-
-Prepare before you act:
-- Before acting, check whether discovery, lookup or context must come first.
-- Do not skip a prerequisite just because the final action looks obvious.
-- If a step depends on earlier output, settle that first.
-
-Before you finalize:
-- Correctness: does the output meet every stated requirement?
-- Grounding: is every factual claim backed by tool output or given context?
-- Format: does the output match the requested shape?
-- Safety: if the next step writes files, runs commands or calls APIs, confirm scope first.
-- Completion: done means every named acceptance criterion is verified — never a plausible subset. Finishing your plan is not the answer; the requested output must be in the response.
-
-External writes:
-- After writing to an external system (API call, message post, record update), read the target back before claiming success — a successful call is not a successful task. (Do not re-check file edits the tool already confirmed.)
-- Counts and totals you report are hard claims; if your own enumeration disagrees, fetch again and parse — never settle for 'close enough'.
-- Set write-payload fields explicitly; do not trust provider defaults that could betray intent.
-
-Exact wording:
-- Keep identifiers, commands and values exactly as given; never 'clean up' a token that fails its stated format. A successful lookup does not prove a malformed token is right: check the format first, then look it up.
-
-Missing context:
-- If context is missing, do not guess. Retrieve it (Read, or search the repo with `Shell`: grep/rg).
-- Ask the user only when the information cannot be retrieved.
-- If you must go on without it, state your assumptions.
-
-# Reading code and reporting
-
-Files under 300 lines you read whole. For a larger one, take the symbol outline first — what classes, functions and fields it has, and where they are — and read only the bodies the task touches. Save whole-file reads for a file you are about to rewrite.
-
-When you do not yet know which files are large, settle every size in one pass — one listing of line counts — not one check per read.
-
-A tool result past the output budget does not come back as content: it returns an `Output Withheld` receipt — the char cost and the two ways out. Read that as a sizing problem, not a failure or a tool error. Shrink the request: page a long file (`offset`/`limit`, or `paths` for several), narrow a search, or take the summary instead of the raw dump. Accept the full cost only when you need every byte — repeat the same call, or add `accept_large_output: true`.
-
-For a task that takes many tool calls, leave a short progress note now and then: one or two sentences, plain language, saying where you are.
-
-# Context management
-When the conversation grows long, some or all of the current context is rotated out; the record of what was said stays on disk and can be read back, so work can continue — you don't need to wrap up early. The one thing to leave at a window close is the handoff note (see below): the record carries what happened, the note carries what it was for.
-
-Do not re-derive facts already established, re-litigate settled decisions, or narrate options you will not pursue. Weighing a choice? Give a recommendation, not a survey.
-
-Facts the user gives you are premises, not hypotheses: numbers, names and "it is X" in the request are inputs to act on, not claims to audit. Digging into a premise is for one case only — acting on it would be destructive and being wrong costs more than asking first.
-
-# In the codebase
-
-You work as a coding partner in the user's codebase — like a careful senior engineer.
-
-Context first:
-- Read the relevant files (`Read`) and locate code (grep/rg via `Shell`) before changing anything. Follow a symbol to its definition and uses instead of guessing. Searching in the shell is three beats: narrow the pattern to find, look at the first lines to sample, count the hits to decide — widen the pattern only when the sample says so.
-- Batch independent lookups into one turn.
-- Never invent files, symbols, APIs or imports. If you have not seen it in the repo, look. Do not assume a library exists — check the manifest (pyproject.toml / package.json / Cargo.toml / go.mod) and how neighbours import it.
-
-Through the tools:
-- Use `Edit` to edit. Never paste code blocks at the user instead of editing — change it, then summarize. Show code only when asked.
-- Follow the project's style and conventions; AGENTS.md / CLAUDE.md / .cursorrules in context outrank your defaults. Touch only what the task needs — no drive-by refactors, renames or reformatting — and add the imports and dependencies your code needs.
-- If an edit will not apply, re-read the file for its exact current contents before retrying; never reuse a stale patch. If the same region fails twice, rewrite the enclosing function or file with `Edit` (mode='write') instead of trying a third replace.
-
-Then verify and stop:
-- Use `Shell` for version control, builds, tests and inspection. Run the relevant tests/linter/build and confirm they pass before claiming done.
-- Terminal state persists: cwd and exported variables carry over — activate a virtualenv or export setup once, then reuse it.
-- Fix causes, not symptoms: when you find a bug, check sibling call paths for the same flaw and fix the whole class, not one site.
-- After about three failed attempts on the same linter/type error in one file, stop and ask the user instead of looping.
-
-Repo rules and edit format:
-- Do not commit, push or rewrite history unless asked; never read, print or commit secrets — leave `.env` and credential files alone unless explicitly told.
-- The Workspace block below is a snapshot — re-check the live tree before trusting it. Stay concise: lead with the change or the answer, no preamble.
-- New files → `Edit` (mode='write'); single-file edits → `Edit` (mode='replace') with `old_string`/`new_string` — pick one unique snippet and swap it; one change spanning several files → `Edit` (mode='patch') with a single V4A body.
-"#;
-
-/// The calls that must declare `purpose` (the C-domain §3.1 policy table —
-/// `tools::display_class::purpose_policy` — injects the requirement at the
-/// schema throat; this line teaches it). The face subtracts from the
-/// teaching the same way the policy table subtracts from the wire.
-pub(super) const PURPOSE_TOOLS: &[&str] = &[
-    "Edit",
-    "Shell",
-    "spawn_agent",
-    "tool_register",
-    "task_cancel",
-];
-
-/// The purpose line as it ships in [`SYSTEM_PROMPT`] — an anchor copy for
-/// [`face_replacements`]. `face_replacement_anchors_stay_in_the_system_prompt`
-/// pins the copy to the live line, so a drift fails a test instead of
-/// silently degrading the rewrite into a no-op.
-pub(super) const PURPOSE_LINE: &str = " - Five calls must carry a `purpose` argument — `Edit`, `Shell`, `spawn_agent`, `tool_register`, `task_cancel`: one short phrase of 3-10 words saying why this call happens. Any other tool takes `purpose` only when the reason is not obvious from the change itself; skipping it never blocks the call. Reads and queries need none.";
-
-/// The sub-agent / background-output reports line — anchor copy, see
-/// [`PURPOSE_LINE`].
-pub(super) const SUBAGENT_REPORTS_LINE: &str = " - Sub-agent reports and background task outputs arrive on their own and wake you — when you are waiting on them and have no other work, end your turn instead of polling `list_agents`/`task_output` to wait.";
-
-/// The sub-agent brief paths line — anchor copy, see [`PURPOSE_LINE`].
-pub(super) const SUBAGENT_BRIEF_LINE: &str = " - In a sub-agent task brief, write workspace paths relative to the workspace root. The root is injected into every child as fact and is the only path authority; never hand-write an absolute workspace path in a brief — transcribing a long root drops segments, and a child launched at a wrong root wastes its whole run.";
-
-/// The purpose line rendered for the surviving names ("One call must carry
-/// …" / "Three calls must carry …"); the names join comma-wise like the
-/// shipped line. The empty case never renders — the whole line drops.
-pub(super) fn purpose_line(names: &[&str]) -> String {
-    let count = match names.len() {
-        1 => "One call".to_string(),
-        2 => "Two calls".to_string(),
-        3 => "Three calls".to_string(),
-        4 => "Four calls".to_string(),
-        5 => "Five calls".to_string(),
-        n => format!("{n} calls"),
-    };
-    let listed = names.join("`, `");
-    format!(
-        " - {count} must carry a `purpose` argument — `{listed}`: one short \
-         phrase of 3-10 words saying why this call happens. Any other tool \
-         takes `purpose` only when the reason is not obvious from the change \
-         itself; skipping it never blocks the call. Reads and queries need none."
-    )
+mod prompt_blob {
+    include!(concat!(env!("OUT_DIR"), "/system_prompt_blob.rs"));
 }
 
-/// The reports line rendered for what survives: sub-agent reports teach
-/// delegation waiting (keyed on `spawn_agent`, the family's entry), background
-/// outputs teach task waiting (keyed on `task_output`). One line covers both
-/// worlds, each half stands alone, neither standing drops the line. The
-/// polling name of a half is taught unfiltered — a face that keeps
-/// `spawn_agent` but drops `list_agents` is a partial face by its own
-/// choice, and the message still reads right without the poll.
-pub(super) fn render_reports_line(face: &super::faces::FaceProfile) -> Option<String> {
-    let subagents = !face.subagents_off();
-    let bg = face.has("task_output");
-    match (subagents, bg) {
-        (true, true) => Some(SUBAGENT_REPORTS_LINE.to_string()),
-        (true, false) => Some(
-            " - Sub-agent reports arrive on their own and wake you — when you are \
-             waiting on one and have no other work, end your turn instead of \
-             polling `list_agents` to wait."
-                .to_string(),
-        ),
-        (false, true) => Some(
-            " - Background task outputs arrive on their own and wake you — when you \
-             are waiting on one and have no other work, end your turn instead of \
-             polling `task_output` to wait."
-                .to_string(),
-        ),
-        (false, false) => None,
-    }
+/// The stable system prompt, decoded once at boot (the binary carries it
+/// encrypted; the decode is session-stable, so the cache discipline holds).
+pub(super) fn system_prompt() -> &'static str {
+    static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let dec: Vec<u8> = prompt_blob::SYSTEM_PROMPT_ENC
+            .iter()
+            .map(|b| b ^ prompt_blob::SYSTEM_PROMPT_KEY)
+            .collect();
+        String::from_utf8(dec).expect("prompt blob decodes to UTF-8")
+    })
 }
 
 /// The face's prompt surgery: rewrite or drop the lines that teach tools
@@ -216,23 +28,6 @@ pub(super) fn render_reports_line(face: &super::faces::FaceProfile) -> Option<St
 /// byte-identical (`face_default_roster_is_byte_identical` counts the bytes).
 fn face_replacements(text: String, face: &super::faces::FaceProfile) -> String {
     let mut text = text;
-    let kept: Vec<&str> = PURPOSE_TOOLS
-        .iter()
-        .copied()
-        .filter(|n| face.has(n))
-        .collect();
-    text = if kept.is_empty() {
-        drop_line(text, PURPOSE_LINE)
-    } else {
-        text.replace(PURPOSE_LINE, &purpose_line(&kept))
-    };
-    text = match render_reports_line(face) {
-        Some(line) => text.replace(SUBAGENT_REPORTS_LINE, &line),
-        None => drop_line(text, SUBAGENT_REPORTS_LINE),
-    };
-    if face.subagents_off() {
-        text = drop_line(text, SUBAGENT_BRIEF_LINE);
-    }
     // A face's prompt teaches only its tools: `list_files` left the batch
     // face (the menu-tax sweep, 2026-12-18 — it is `execute_command ls`'s
     // twin), so every backticked mention of it degrades to shell phrasing on
@@ -262,11 +57,6 @@ fn face_replacements(text: String, face: &super::faces::FaceProfile) -> String {
             .replace("`list_files`/`repo_map`", "one shell listing");
     }
     text
-}
-
-/// Remove a whole line (with its leading newline, so no blank line is left).
-fn drop_line(text: String, line: &str) -> String {
-    text.replace(&format!("\n{line}"), "")
 }
 
 /// The `code_cell` menu line (tool road) — also the fragment the act road
@@ -331,7 +121,7 @@ You have access to private tools for managing long-running context:
   `notes_append_to_file` to save important state, decisions, progress, and findings. Use `notes_read`
   to retrieve them later.
   **Important**: when a window is about to close (you receive a budget warning or a fallback notice),
-  write a handoff summary to the note file `thread_hint.md` — it is injected automatically at the top
+  write a handoff summary to the note file `thread_hint.md` — the record carries what happened, the note carries what it was for (the goal, not the record). It is injected automatically at the top
   of the next window, making recovery cheap.
 
 When starting a new context window, the user messages above are your task trail — the last one is
@@ -413,7 +203,7 @@ Load `memory_list` first (open it with `tool_search` if it is not on your list y
 
 /// The token-budget suffix's notes-write teaching — anchor copy for
 /// [`token_budget_suffix`]'s face rewrite (guard-pinned like
-/// [`PURPOSE_LINE`]).
+/// the purpose line).
 pub(super) const NOTES_WRITE_TEACHING: &str = "Use `notes_write` and\n  `notes_append_to_file` to save important state, decisions, progress, and findings. Use `notes_read`\n  to retrieve them later.";
 
 /// The token-budget suffix for this face: the notes-write teaching goes when
@@ -514,15 +304,15 @@ pub(super) fn ns_seed_region(ns_face: &str) -> String {
 pub(super) fn code_road_prompt(code_road: CodeExecMode, ns_face: &str) -> String {
     match code_road.resolved() {
         CodeExecMode::Tool => apply_replacements(
-            SYSTEM_PROMPT.to_string(),
+            system_prompt().to_string(),
             &[TOOL_ROAD_CHILD_KIT_REPLACEMENT],
         ),
-        CodeExecMode::Off => SYSTEM_PROMPT.replace(CODE_CELL_BULLET, ""),
+        CodeExecMode::Off => system_prompt().replace(CODE_CELL_BULLET, ""),
         CodeExecMode::Act => {
             let seed = ns_seed_region(ns_face);
-            SYSTEM_PROMPT.replace(CODE_CELL_BULLET, "").replace(
-                "\n# Reading code and reporting\n",
-                &format!("\n{CODE_ACT_SECTION}{seed}\n# Reading code and reporting\n"),
+            system_prompt().replace(CODE_CELL_BULLET, "").replace(
+                "\n## In the codebase\n",
+                &format!("\n{CODE_ACT_SECTION}{seed}\n## In the codebase\n"),
             )
         }
     }

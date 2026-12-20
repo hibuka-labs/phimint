@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 /// The prompt with whitespace collapsed, so an assertion does not fail merely
 /// because a line wrapped. Wording changes are real failures; a wrap is not.
 fn pnorm() -> String {
-    let mut t = SYSTEM_PROMPT.to_string();
+    let mut t = system_prompt().to_string();
     t = t.replace('\r', " ");
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -131,7 +131,7 @@ async fn session_scope_bake_reaches_live_prompt() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn built_agent_without_skills_receives_base_prompt_verbatim() {
     // Wiring-level version of the byte-identical acceptance: build() with
-    // an (empty) skill dir must send the untouched SYSTEM_PROMPT. The
+    // an (empty) skill dir must send the untouched system_prompt(). The
     // runtime appends its own fixed guidance after whatever we pass, so
     // the assertion is: our base prompt verbatim up front, and NO catalog
     // fragment anywhere. Exact byte-identity of the composed prompt is
@@ -207,12 +207,12 @@ async fn built_agent_has_no_duplicate_skills_heading() {
 
 #[test]
 fn system_prompt_base_has_no_available_skills_heading() {
-    // Red-team guard: the raw SYSTEM_PROMPT constant must never contain
+    // Red-team guard: the raw system_prompt() constant must never contain
     // the agent-works LazySkillPrompter heading — that would mean the
     // base prompt itself carries a second catalog section.
     assert!(
         !pnorm().contains("## Available Skills"),
-        "SYSTEM_PROMPT must not contain agent-works' '## Available Skills' heading"
+        "system_prompt() must not contain agent-works' '## Available Skills' heading"
     );
 }
 
@@ -301,7 +301,7 @@ fn system_prompt_base_has_no_memory_section() {
     // part.
     assert!(
         !pnorm().contains("memory_*"),
-        "SYSTEM_PROMPT must not inline the memory section; the framework \
+        "system_prompt() must not inline the memory section; the framework \
          appends it when memory_config is wired"
     );
 }

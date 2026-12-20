@@ -252,7 +252,7 @@ fn the_face_buckets_are_pinned() {
 /// machine-shaped, so the pin could only hold on the machine that wrote it
 /// (CI measured 12190 and went red for a reason that said nothing about
 /// the product). The normalized count is the same on every machine.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 19390;
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 16827;
 // 2026-12-18: re-pinned 28275 → 28187 (−88 bytes) — the purpose merge gave
 // code_cell one intent slot (per-cell `purpose`) and retired the injected
 // call-level `purpose`: two slots became one on purpose.
@@ -438,8 +438,8 @@ async fn the_face_lite_face_is_pinned() {
         "the memory block goes with its tools:\n{prompt}"
     );
     assert!(
-        prompt.contains("Two calls must carry"),
-        "the surviving purpose tools are taught:\n{prompt}"
+        !prompt.contains("must carry a `purpose`"),
+        "purpose teaching moved to the schema throat:\n{prompt}"
     );
     assert!(
         prompt.contains("They arrive on their own"),

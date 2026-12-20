@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 /// The prompt with whitespace collapsed, so an assertion does not fail merely
 /// because a line wrapped. Wording changes are real failures; a wrap is not.
 fn pnorm() -> String {
-    let mut t = SYSTEM_PROMPT.to_string();
+    let mut t = system_prompt().to_string();
     t = t.replace('\r', " ");
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -462,7 +462,7 @@ fn compose_byte_identical_without_skills() {
 // ── code-road prompt switching (M3 T10d) ──
 
 /// Anchor proof for the fragment machinery: `code_road_prompt` rewrites
-/// `SYSTEM_PROMPT` through `replace(CODE_CELL_BULLET, …)`, which is a
+/// `system_prompt()` through `replace(CODE_CELL_BULLET, …)`, which is a
 /// silent no-op when a fragment constant drifts from the live text — the
 /// road would then teach a tool it dropped (or keep teaching one the
 /// menu lacks). Pin the constants to the prompt byte for byte.
@@ -471,8 +471,8 @@ fn compose_byte_identical_without_skills() {
 fn prompt_fragments_still_anchor_system_prompt() {
     for fragment in [CODE_CELL_BULLET, FILE_TOOLS_BULLET] {
         assert!(
-            SYSTEM_PROMPT.contains(fragment),
-            "fragment constant drifted out of SYSTEM_PROMPT: {fragment}"
+            system_prompt().contains(fragment),
+            "fragment constant drifted out of system_prompt(): {fragment}"
         );
     }
 }
@@ -489,7 +489,7 @@ fn tool_road_prompt_is_the_base_prompt_under_the_child_kit_rewrite() {
     let tmp = tempfile::tempdir().unwrap();
     let resolver =
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
-    let expected = SYSTEM_PROMPT
+    let expected = system_prompt()
         .replace(
             "the default kit carries the read set `read_file` on the files the task needs — have it orient with `repo_map`/`search` and read only the files the task needs.",
             "the default kit carries the read set (`repo_map`, `search`, `read_file`, `list_files`, `code_cell`) — have it orient with `repo_map`/`search` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `write_file`/`edit_file` and the approval gate. ",
@@ -734,32 +734,14 @@ fn the_memory_index_does_not_ride_the_system_prompt() {
 /// composed prompt (the session 20260903_9255c25e lesson).
 #[test]
 fn the_composed_prompt_teaches_the_purpose_rule() {
-    let tmp = tempfile::tempdir().unwrap();
-    let resolver =
-        crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
-    let prompt =
-        compose_system_prompt(&resolver, &crate::agent::faces::FaceProfile::face_default());
+    // Purpose teaching moved to the schema throat (the policy injects it).
+    // A tool-specific purpose list in the prompt would drift from the schema
+    // and re-open the ghost-teaching tax — it must not return.
+    let prompt = crate::agent::prompt::system_prompt();
     assert!(
-        prompt.contains("`purpose`"),
-        "the purpose rule must reach the model"
+        !prompt.contains("must carry a `purpose`"),
+        "purpose teaching belongs to the schema, not the prompt"
     );
-    assert!(
-        prompt.contains("3-10 words"),
-        "the length tier must reach the model"
-    );
-    assert!(
-        prompt.contains("must carry a `purpose` argument"),
-        "the demanded tier (five heavy ops) must reach the model"
-    );
-    for tool in [
-        "`Edit`",
-        "`Shell`",
-        "`spawn_agent`",
-        "`tool_register`",
-        "`task_cancel`",
-    ] {
-        assert!(prompt.contains(tool), "the demanded tier must name {tool}");
-    }
 }
 
 /// protects: goal continuity across a window rotation — the runaway of
@@ -814,8 +796,11 @@ fn the_context_note_does_not_waive_the_handoff() {
         "the borrowed 'no handoff needed' tail must not come back — phimint's \
          rotation has no summary to carry the goal, only the note"
     );
+    // The handoff duty rides the rotation layer (it only exists when windows
+    // close), not the always-on stable block.
     assert!(
-        pnorm().contains("the note carries what it was for"),
+        crate::agent::prompt::TOKEN_BUDGET_PROMPT_SUFFIX
+            .contains("the note carries what it was for"),
         "the line must name what the handoff note is for: the goal, not the record"
     );
 }
@@ -844,29 +829,6 @@ fn the_safety_floor_rides_the_system_prompt() {
     );
 }
 
-/// Value: protects=the face rewrite's anchors — the three lines are live
-/// text the rewrite must find; a drift turns `face_replacements` into a
-/// silent no-op and a missing tool keeps its teaching. fails_when=an anchor
-/// copy stops matching `SYSTEM_PROMPT`. why_new=the face rewrite is new.
-/// seam=anchor copies vs the live prompt; no_claim=that the wording is right.
-#[test]
-fn face_replacement_anchors_stay_in_the_system_prompt() {
-    for (anchor, what) in [
-        (PURPOSE_LINE, "the purpose line"),
-        (SUBAGENT_REPORTS_LINE, "the reports line"),
-        (SUBAGENT_BRIEF_LINE, "the brief line"),
-    ] {
-        assert!(
-            SYSTEM_PROMPT.contains(anchor),
-            "{what} anchor drifted out of SYSTEM_PROMPT — the face rewrite would no-op"
-        );
-    }
-    assert!(
-        TOKEN_BUDGET_PROMPT_SUFFIX.contains(NOTES_WRITE_TEACHING),
-        "the notes-write anchor drifted out of TOKEN_BUDGET_PROMPT_SUFFIX — the face rewrite would no-op"
-    );
-}
-
 /// Value: protects=the notes-write teaching on a partial face — the token-
 /// budget suffix must not send the model at a `notes_write` the face lacks,
 /// while the read side and the handoff teaching stay. fails_when=a missing
@@ -884,19 +846,6 @@ fn a_face_without_notes_write_loses_its_teaching() {
         token_budget_suffix(&crate::agent::faces::FaceProfile::face_default()),
         TOKEN_BUDGET_PROMPT_SUFFIX,
         "the shipped face renders the shipped suffix byte-identical"
-    );
-}
-
-/// Value: protects=byte-identity of the default renders — the rewrite must
-/// reproduce the shipped lines exactly when the face carries everything
-/// (the prompt's bytes are pinned by chars in `tool_face.rs`). fails_when=the
-/// renderer and the anchor copy disagree. why_new=the renders are new.
-#[test]
-fn the_default_renders_match_their_anchor_copies() {
-    assert_eq!(purpose_line(PURPOSE_TOOLS), PURPOSE_LINE);
-    assert_eq!(
-        render_reports_line(&crate::agent::faces::FaceProfile::face_default()),
-        Some(SUBAGENT_REPORTS_LINE.to_string())
     );
 }
 
@@ -931,14 +880,11 @@ fn a_partial_face_composes_an_honest_prompt() {
     ] {
         assert!(!prompt.contains(gone), "absent teaching leaked: {gone}");
     }
+    // Purpose/reports teaching moved to schema + event layers — the prompt
+    // carries neither; what must survive is the methodology spine.
     assert!(
-        prompt.contains("One call must carry"),
-        "execute_command survives alone and says so: {prompt}"
-    );
-    // The reports line survives half-erased: background tasks still mount.
-    assert!(
-        prompt.contains("Background task outputs arrive on their own"),
-        "{prompt}"
+        prompt.contains("Never from memory"),
+        "the methodology spine survives every face: {prompt}"
     );
 }
 
