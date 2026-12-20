@@ -324,10 +324,7 @@ mod tests {
             .expect("the swap is announced in-band");
         assert_eq!(hint, "[rtk] git status -> rtk git status", "{hint}");
         // Read once: a replayed hint would mis-attribute the next call.
-        assert!(
-            p.after_call_hint("Shell", &modified, &[], &ctx())
-                .is_none()
-        );
+        assert!(p.after_call_hint("Shell", &modified, &[], &ctx()).is_none());
     }
 
     #[test]
@@ -338,14 +335,10 @@ mod tests {
         let p = policy_with(|c| Some(format!("rtk {c}")));
         let a = json!({ "command": "ls -la" });
         let b = json!({ "command": "cat log.txt" });
-        let ToolDecision::Modify(a_modified) =
-            p.before_call("Shell", &a, &ctx()).unwrap()
-        else {
+        let ToolDecision::Modify(a_modified) = p.before_call("Shell", &a, &ctx()).unwrap() else {
             panic!("a is rewritten");
         };
-        let ToolDecision::Modify(b_modified) =
-            p.before_call("Shell", &b, &ctx()).unwrap()
-        else {
+        let ToolDecision::Modify(b_modified) = p.before_call("Shell", &b, &ctx()).unwrap() else {
             panic!("b is rewritten");
         };
         // Results settle in completion order; both notes survive.
@@ -364,9 +357,7 @@ mod tests {
         // A non-shell call in the same batch must leave the shell note intact.
         let p = policy_with(|c| Some(format!("rtk {c}")));
         let args = json!({ "command": "ls -la" });
-        let ToolDecision::Modify(modified) =
-            p.before_call("Shell", &args, &ctx()).unwrap()
-        else {
+        let ToolDecision::Modify(modified) = p.before_call("Shell", &args, &ctx()).unwrap() else {
             panic!("the shell call is rewritten");
         };
         p.before_call("Read", &json!({ "path": "a.rs" }), &ctx())
@@ -383,10 +374,7 @@ mod tests {
         let args = json!({ "command": "echo hi" });
         let decision = p.before_call("Shell", &args, &ctx()).unwrap();
         assert!(matches!(decision, ToolDecision::Proceed));
-        assert!(
-            p.after_call_hint("Shell", &args, &[], &ctx())
-                .is_none()
-        );
+        assert!(p.after_call_hint("Shell", &args, &[], &ctx()).is_none());
     }
 
     #[test]
@@ -409,11 +397,7 @@ mod tests {
             Arc::new(|c| Some(format!("rtk {c}"))),
         );
         let decision = p
-            .before_call(
-                "Shell",
-                &json!({ "command": "git status" }),
-                &ctx(),
-            )
+            .before_call("Shell", &json!({ "command": "git status" }), &ctx())
             .unwrap();
         assert!(
             matches!(decision, ToolDecision::Block(ref m) if m == "denied"),
@@ -431,9 +415,7 @@ mod tests {
             Arc::new(|c| Some(format!("rtk {c}"))),
         );
         let args = json!({ "command": "git status" });
-        let ToolDecision::Modify(modified) =
-            p.before_call("Shell", &args, &ctx()).unwrap()
-        else {
+        let ToolDecision::Modify(modified) = p.before_call("Shell", &args, &ctx()).unwrap() else {
             panic!("the command is still rewritten");
         };
         let hint = p
