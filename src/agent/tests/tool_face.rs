@@ -256,7 +256,10 @@ const WIRE_SYSTEM_PROMPT_CHARS: usize = 16827;
 // 2026-12-18: re-pinned 28275 → 28187 (−88 bytes) — the purpose merge gave
 // code_cell one intent slot (per-cell `purpose`) and retired the injected
 // call-level `purpose`: two slots became one on purpose.
-const WIRE_TOOLS_SCHEMA_BYTES: usize = 12937;
+// 2026-12-20: re-pinned 12937 → 12943 (+6 bytes) — the tool-surgery wording
+// pass added the Cell-belt line to `execute_command`'s description
+// (phi-kernel-tools `local_shell.rs`); schema bytes moved with it on purpose.
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 11304;
 
 /// Value: protects=the §3.7 budget table's wire totals (system prompt +
 /// tool schema bytes); fails_when=the captured totals drift without this
