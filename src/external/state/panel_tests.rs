@@ -111,7 +111,7 @@ async fn render(state: &ExternalState, host: &Host, view: ToolsView) -> String {
 async fn direct_is_live_deferred_unmounted_is_dormant() {
     let state = state();
     let host = Host::new();
-    host.register(Arc::new(Probe("read_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
     // A Deferred tool that is not activated reads dormant.
     host.register(Arc::new(Probe("web_fetch", ToolExposure::Deferred)))
@@ -119,7 +119,7 @@ async fn direct_is_live_deferred_unmounted_is_dormant() {
 
     let panel = render(&state, &host, ToolsView::default()).await;
     assert!(
-        panel.contains("| read_file | builtin | resident | live |"),
+        panel.contains("| Read | builtin | resident | live |"),
         "{panel}"
     );
     assert!(
@@ -158,15 +158,15 @@ async fn activation_flips_dormant_to_live_live() {
 async fn disabled_tool_reads_off() {
     let mut state = state();
     let host = Host::new();
-    host.register(Arc::new(Probe("read_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
     // Switch it off through the real path (removes from registry, records in
     // the disabled table).
-    state.toggle_tool(&host, "read_file", false).await;
+    state.toggle_tool(&host, "Read", false).await;
 
     let panel = render(&state, &host, ToolsView::default()).await;
     assert!(
-        panel.contains("| read_file | builtin | resident | off |"),
+        panel.contains("| Read | builtin | resident | off |"),
         "{panel}"
     );
 }
@@ -203,43 +203,40 @@ async fn every_known_tool_is_builtin() {
 async fn calls_sort_descending_then_name() {
     let dir = tempfile::tempdir().unwrap();
     let mut metrics = phi_telemetry::SessionMetrics::new("s".into(), "n".into(), "m".into());
-    metrics.tool_breakdown.insert("read_file".into(), 4);
-    metrics.tool_breakdown.insert("execute_command".into(), 1);
+    metrics.tool_breakdown.insert("Read".into(), 4);
+    metrics.tool_breakdown.insert("Shell".into(), 1);
     phi_telemetry::save_metrics(&metrics, dir.path()).unwrap();
     let state = state();
     let host = Host::new().with_session_dir(dir.path().to_path_buf());
-    host.register(Arc::new(Probe("write_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Edit", ToolExposure::Direct)))
         .await;
-    host.register(Arc::new(Probe("read_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
-    host.register(Arc::new(Probe("execute_command", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Shell", ToolExposure::Direct)))
         .await;
 
     let panel = render(&state, &host, ToolsView::default()).await;
-    let read = panel.find("| read_file |").unwrap();
-    let exec = panel.find("| execute_command |").unwrap();
-    let write = panel.find("| write_file |").unwrap();
-    // read_file (4) before execute_command (1) before write_file (0).
+    let read = panel.find("| Read |").unwrap();
+    let exec = panel.find("| Shell |").unwrap();
+    let write = panel.find("| Edit |").unwrap();
+    // Read (4) before Shell (1) before Edit (0).
     assert!(
         read < exec,
-        "read_file (4 calls) must sort before execute_command\n{panel}"
+        "Read (4 calls) must sort before Shell\n{panel}"
     );
-    assert!(
-        exec < write,
-        "execute_command (1) must sort before write_file (0)\n{panel}"
-    );
+    assert!(exec < write, "Shell (1) must sort before Edit (0)\n{panel}");
 }
 
 #[tokio::test]
 async fn fail_column_is_dash_and_footer_explains() {
     let state = state();
     let host = Host::new();
-    host.register(Arc::new(Probe("read_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
     let panel = render(&state, &host, ToolsView::default()).await;
     // The row's FAIL cell is `-` (never a fabricated number).
     assert!(
-        panel.contains("| read_file | builtin | resident | live | - | - |"),
+        panel.contains("| Read | builtin | resident | live | - | - |"),
         "{panel}"
     );
     assert!(panel.contains("FAIL is `-`"), "{panel}");
@@ -256,22 +253,22 @@ async fn last_used_tracks_turn_clock() {
     face.bump_turn();
     face.bump_turn();
     face.bump_turn(); // turn 3
-    face.note_use("read_file"); // seen at turn 3 → "this turn"
+    face.note_use("Read"); // seen at turn 3 → "this turn"
     let state = state();
     let host = Host::new().with_face(Arc::clone(&face));
-    host.register(Arc::new(Probe("read_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
-    host.register(Arc::new(Probe("write_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Edit", ToolExposure::Direct)))
         .await;
 
     let panel = render(&state, &host, ToolsView::default()).await;
     assert!(
-        panel.contains("| read_file | builtin | resident | live | - | - | this turn |"),
+        panel.contains("| Read | builtin | resident | live | - | - | this turn |"),
         "{panel}"
     );
     // Never recorded → "never".
     assert!(
-        panel.contains("| write_file | builtin | resident | live | - | - | never |"),
+        panel.contains("| Edit | builtin | resident | live | - | - | never |"),
         "{panel}"
     );
 }
@@ -282,7 +279,7 @@ async fn last_used_tracks_turn_clock() {
 async fn header_carries_total_and_live() {
     let state = state();
     let host = Host::new();
-    host.register(Arc::new(Probe("read_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
     host.register(Arc::new(Probe("web_fetch", ToolExposure::Deferred)))
         .await;
@@ -298,7 +295,7 @@ async fn all_visible_strings_are_ascii() {
     // The panel is English-only (product convention, no i18n). Assert no CJK.
     let state = state();
     let host = Host::new();
-    host.register(Arc::new(Probe("read_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
     host.register(Arc::new(Probe("deploy", ToolExposure::Direct)))
         .await;
@@ -370,7 +367,7 @@ async fn all_mode_prints_everything() {
 async fn filter_live_and_dormant() {
     let state = state();
     let host = Host::new();
-    host.register(Arc::new(Probe("read_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
     host.register(Arc::new(Probe("web_fetch", ToolExposure::Deferred)))
         .await;
@@ -384,7 +381,7 @@ async fn filter_live_and_dormant() {
     )
     .await;
     assert!(live.contains("filter live: 1 of 2"), "{live}");
-    assert!(live.contains("| read_file |"), "{live}");
+    assert!(live.contains("| Read |"), "{live}");
     assert!(!live.contains("| web_fetch |"), "{live}");
 }
 
@@ -394,7 +391,7 @@ async fn filter_unknown_matches_unprefixed_nonbuiltin() {
     let host = Host::new();
     host.register(Arc::new(Probe("deploy", ToolExposure::Direct)))
         .await;
-    host.register(Arc::new(Probe("read_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
     let panel = render(
         &state,
@@ -407,7 +404,7 @@ async fn filter_unknown_matches_unprefixed_nonbuiltin() {
     .await;
     assert!(panel.contains("filter unknown: 1 of 2"), "{panel}");
     assert!(panel.contains("| deploy | ⚠ unknown |"), "{panel}");
-    assert!(!panel.contains("| read_file |"), "{panel}");
+    assert!(!panel.contains("| Read |"), "{panel}");
 }
 
 #[tokio::test]
@@ -416,7 +413,7 @@ async fn filter_prefix_matches_source() {
     let host = Host::new();
     host.register(Arc::new(Probe("mcp.notion.search", ToolExposure::Direct)))
         .await;
-    host.register(Arc::new(Probe("read_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
     let panel = render(
         &state,
@@ -428,14 +425,14 @@ async fn filter_prefix_matches_source() {
     )
     .await;
     assert!(panel.contains("mcp.notion.search"), "{panel}");
-    assert!(!panel.contains("| read_file |"), "{panel}");
+    assert!(!panel.contains("| Read |"), "{panel}");
 }
 
 #[tokio::test]
 async fn output_parses_as_seven_column_table() {
     let state = state();
     let host = Host::new();
-    host.register(Arc::new(Probe("read_file", ToolExposure::Direct)))
+    host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
     let panel = render(&state, &host, ToolsView::default()).await;
     // Locate the header + separator, count the columns.
@@ -455,7 +452,7 @@ async fn renders_as_a_box_at_eighty_columns() {
     // (longest tool names + widest source label) is what stresses the frame.
     let state = state();
     let host = Host::new();
-    for name in ["execute_command", "view_image", "script.deploy", "deploy"] {
+    for name in ["Shell", "view_image", "script.deploy", "deploy"] {
         host.register(Arc::new(Probe(leak(name), ToolExposure::Direct)))
             .await;
     }

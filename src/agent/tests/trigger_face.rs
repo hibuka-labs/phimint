@@ -108,12 +108,12 @@ fn names_of(tools: &[Value]) -> Vec<String> {
 async fn a_write_grows_the_next_requests_tool_face() {
     let tmp = tempfile::tempdir().unwrap();
     let target = tmp.path().join("out.txt");
-    let write_args =
-        json!({"path": target.to_string_lossy(), "content": "hello", "overwrite": true});
+    let write_args = json!({"path": target.to_string_lossy(), "mode": "write",
+                            "content": "hello", "purpose": "test fixture write"});
 
     let provider = Arc::new(ScriptedProvider::new(vec![
         vec![
-            tool_call_chunk("call_1", "write_file", write_args),
+            tool_call_chunk("call_1", "Edit", write_args),
             Ok(StreamChunk::Stop {
                 finish_reason: Some("tool_calls".to_string()),
             }),
@@ -143,7 +143,6 @@ async fn a_write_grows_the_next_requests_tool_face() {
             None,
             None,
             None,
-            None,
             Default::default(),
             crate::agent::faces::FaceProfile::face_default(), // profile: the shipped face
             None,                                             // ttfb_timeout: the shipped default
@@ -169,20 +168,18 @@ async fn a_write_grows_the_next_requests_tool_face() {
     let after = names_of(&requests[1]);
 
     assert!(
-        !before.iter().any(|n| n == "verify" || n == "diagnostics"),
-        "the pre-event face must not carry the verify bucket: {before:?}"
+        !before.iter().any(|n| n == "diagnostics"),
+        "the pre-event face must not carry the diagnostics bucket: {before:?}"
     );
-    for must in ["verify", "diagnostics"] {
-        assert!(
-            after.iter().any(|n| n == must),
-            "the write must mount `{must}` on the next request: {after:?}"
-        );
-    }
+    assert!(
+        after.iter().any(|n| n == "diagnostics"),
+        "the write must mount `diagnostics` on the next request: {after:?}"
+    );
     // The bucket rides as a pair (one event, one cache break — design §4.4's
     // 打包一次生效), and the event really happened.
     assert!(
         target.exists(),
-        "the scripted write_file must have executed for the trigger to fire"
+        "the scripted Edit write must have executed for the trigger to fire"
     );
     // And the trigger bucket never leaks the named-only set onto the face.
     for never in ["task_output", "history", "memory_write"] {

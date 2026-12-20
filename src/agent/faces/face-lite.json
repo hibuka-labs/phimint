@@ -1,17 +1,13 @@
 {
   "name": "face-lite",
   "tools": {
-    "resident": ["read_file", "write_file", "edit_file", "search",
-                 "execute_command", "code_cell"],
+    "resident": ["Read", "Edit", "Shell", "Cell"],
     "deferred": [],
-    "triggered": ["verify", "history", "notes_read",
+    "triggered": ["history", "notes_read",
                   "write_handoff", "task_output", "task_input"]
   },
   "triggers": [
-    {"tool": "edit_file", "mount": ["verify"]},
-    {"tool": "write_file", "mount": ["verify"]},
-    {"tool": "code_cell", "mount": ["verify"]},
-    {"tool": "execute_command", "when": {"pty": true},
+    {"tool": "Shell", "when": {"pty": true},
       "mount": ["task_output", "task_input"]},
     {"on": "window_rotation",
       "mount": ["history", "notes_read", "write_handoff"]}

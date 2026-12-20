@@ -133,7 +133,7 @@ fn the_identity_keys_round_trip_through_the_source_classifier() {
         "a plugin identity must parse back into a plugin: {plugin:?}"
     );
 
-    let builtin = Source::of("read_file");
+    let builtin = Source::of("Read");
     assert!(
         matches!(builtin, Source::Builtin),
         "a KNOWN_TOOLS member is a builtin: {builtin:?}"

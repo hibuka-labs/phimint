@@ -310,7 +310,7 @@ async fn command_face_drives_socket_board() {
     host.registry()
         .write()
         .await
-        .register_arc(Arc::new(NamedNoop("read_file")));
+        .register_arc(Arc::new(NamedNoop("Read")));
 
     // /tools: a markdown table — the row shows source/mode/state.
     let cmd = commands::parse_command("/tools").expect("parse /tools");
@@ -319,26 +319,26 @@ async fn command_face_drives_socket_board() {
         "parse /tools: {cmd:?}"
     );
     let panel = state.handle(&host, &NoConfirm, cmd).await;
-    assert!(panel.contains("read_file"), "panel: {panel}");
+    assert!(panel.contains("Read"), "panel: {panel}");
     assert!(
         panel.contains("| TOOL | SOURCE | MODE | STATE |"),
         "panel must be a markdown table: {panel}"
     );
     assert!(
-        panel.contains("| read_file | builtin | resident | live |"),
+        panel.contains("| Read | builtin | resident | live |"),
         "the row shows source/mode/state: {panel}"
     );
 
     // One-key per-tool off (takes effect immediately) → back on.
-    let cmd = commands::parse_command("/tools off read_file").expect("parse off");
+    let cmd = commands::parse_command("/tools off Read").expect("parse off");
     let msg = state.handle(&host, &NoConfirm, cmd).await;
-    assert!(msg.contains("✓ read_file off (immediate"), "got: {msg}");
-    assert!(host.registry().write().await.get("read_file").is_none());
+    assert!(msg.contains("✓ Read off (immediate"), "got: {msg}");
+    assert!(host.registry().write().await.get("Read").is_none());
 
-    let cmd = commands::parse_command("/tools on read_file").expect("parse on");
+    let cmd = commands::parse_command("/tools on Read").expect("parse on");
     let msg = state.handle(&host, &NoConfirm, cmd).await;
-    assert!(msg.contains("✓ read_file on"), "got: {msg}");
-    assert!(host.registry().write().await.get("read_file").is_some());
+    assert!(msg.contains("✓ Read on"), "got: {msg}");
+    assert!(host.registry().write().await.get("Read").is_some());
 
     // Graceful errors: remove/uninstall of a nonexistent name — all "✗ …" copy,
     // neither a crash nor silence.

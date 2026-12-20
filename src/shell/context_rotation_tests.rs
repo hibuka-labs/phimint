@@ -67,7 +67,7 @@ fn work_msgs_with_tools(core: &TokenBudgetCore, work_tokens: usize) -> Vec<ChatM
             thinking_signature: None,
             tool_calls: Some(vec![phi_agent::llm_trait::ToolCallMessage {
                 id: "t1".into(),
-                name: "read_file".into(),
+                name: "Read".into(),
                 arguments: serde_json::json!({"path": "README.md"}).to_string(),
             }]),
         },
@@ -725,7 +725,7 @@ fn every_slot_entry_carries_anchor() {
     let mut msgs = work_msgs_with_tools(shell.core(), reset_point);
     msgs.push(ChatMessage::assistant_tool_call(
         "t2",
-        "execute_command",
+        "Shell",
         r#"{"command":"big"}"#,
     ));
     msgs.push(ChatMessage::tool(

@@ -184,7 +184,7 @@ fn source_of_identity_keys() {
             name: "my-tools".into()
         }
     );
-    assert_eq!(Source::of("read_file"), Source::Builtin);
+    assert_eq!(Source::of("Read"), Source::Builtin);
 }
 
 #[test]

@@ -162,7 +162,6 @@ async fn boot(
         }),
         None,
         None,
-        None,
         Default::default(),
         FaceProfile::face_lite(),
         None,

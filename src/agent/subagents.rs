@@ -40,21 +40,15 @@ impl ChildKind {
 /// the per-kind face filter below, `ControlConfig::write_tools` (the Manual
 /// merge + the read-only nudge), and the framework's write exemption.
 ///
-/// `task_input` and `verify` joined the write trio in the 2026-12-02 对表
+/// `task_input` joined the write trio (verify withdrew with the tool, 2026-12-20) in the 2026-12-02 对表
 /// audit: both execute side effects (a running shell's terminal; the project
 /// build), so neither belongs to a read-only investigator — and today's
 /// exclusion table alone let probes reach them.
 pub(crate) fn mutating_tools() -> Vec<String> {
-    [
-        "write_file",
-        "edit_file",
-        "execute_command",
-        "task_input",
-        "verify",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect()
+    ["Edit", "Shell", "task_input"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
 }
 
 /// The child-visible roster — **explicit** (tool-adjustment-design §3.6,
@@ -62,7 +56,7 @@ pub(crate) fn mutating_tools() -> Vec<String> {
 /// must be mounted for it; deriving that list from the root's live face made
 /// the buckets a silent trap (the moment `history`/`notes_read`/`task_output`
 /// moved into trigger/deferred buckets, exec children would have lost them).
-/// The four look-back/verify tools are named here on purpose — they ride the
+/// The look-back tools are named here on purpose — they ride the
 /// exec face even though the root mounts them on events.
 ///
 /// **The roster may only promise tools the child delivery seam can hand
@@ -92,18 +86,15 @@ pub(crate) fn mutating_tools() -> Vec<String> {
 /// this table answers only "what may a child ever hold".
 pub(crate) const CHILD_ROSTER_BASE: &[&str] = &[
     // read set
-    "read_file",
+    "Read",
     "list_files",
-    "search",
     "repo_map",
     "view_image",
     // file mutation (write kinds only)
-    "write_file",
-    "edit_file",
+    "Edit",
     // execution (write kinds only, via the mutating set)
-    "execute_command",
-    // verify bucket — explicit (§3.6): children have no loader
-    "verify",
+    "Shell",
+    // diagnostics bucket — explicit (§3.6): children have no loader
     "diagnostics",
     // look-back and task I/O — explicit (§3.6)
     "history",
@@ -137,10 +128,10 @@ pub(crate) fn child_roster() -> Vec<&'static str> {
         // semantically load-bearing (the per-kind filter works on sets).
         let at = roster
             .iter()
-            .position(|t| *t == "execute_command")
+            .position(|t| *t == "Shell")
             .map(|i| i + 1)
             .unwrap_or(roster.len());
-        roster.insert(at, "code_cell");
+        roster.insert(at, "Cell");
     }
     roster
 }
@@ -310,9 +301,8 @@ pub(super) fn child_multi_agent_config(
 /// not bring them back.
 fn always_excluded_tools(browser_tools: &[String]) -> Vec<String> {
     let mut excluded = vec![
-        "write_file".to_string(),
-        "edit_file".to_string(),
-        "execute_command".to_string(),
+        "Edit".to_string(),
+        "Shell".to_string(),
         "task_output".to_string(),
         "task_cancel".to_string(),
         "notes_write".to_string(),
@@ -335,15 +325,12 @@ mod kind_face_tests {
     /// set, and two always-excluded residents (notes write, host seam).
     fn roster() -> Vec<String> {
         [
-            "read_file",
+            "Read",
             "list_files",
-            "search",
-            "code_cell",
-            "write_file",
-            "edit_file",
-            "execute_command",
+            "Cell",
+            "Edit",
+            "Shell",
             "task_input",
-            "verify",
             "notes_write",
             "tool_search",
             "browser_click",
@@ -355,9 +342,8 @@ mod kind_face_tests {
 
     fn always_excluded() -> Vec<String> {
         [
-            "write_file",
-            "edit_file",
-            "execute_command",
+            "Edit",
+            "Shell",
             "notes_write",
             "notes_append_to_file",
             "tool_search",
@@ -494,15 +480,14 @@ mod kind_face_tests {
     /// framework's Manual merge / read-only nudge consult the SAME mutating
     /// set (`ControlConfig::write_tools` is wired from `mutating_tools()`).
     /// fails_when=the two lists drift and a Manual deployment forgets to
-    /// exclude `task_input`/`verify`. why_new=drift here is silent.
+    /// exclude `task_input`. why_new=drift here is silent.
     /// seam=none.
     #[test]
     fn mutating_set_is_the_write_tools_source() {
         let cfg = child_multi_agent_config(true, &browser_names(), 16_000, 8_000);
         assert_eq!(cfg.control.write_tools, mutating_tools());
-        assert!(mutating_tools().contains(&"execute_command".to_string()));
+        assert!(mutating_tools().contains(&"Shell".to_string()));
         assert!(mutating_tools().contains(&"task_input".to_string()));
-        assert!(mutating_tools().contains(&"verify".to_string()));
     }
 
     /// Value: protects=the manifest shipping — every spawn kind must have a
@@ -549,16 +534,16 @@ mod kind_face_tests {
                 .collect::<Vec<_>>(),
             &always_excluded_tools(&[]),
         );
-        for must in ["history", "notes_read", "verify", "diagnostics"] {
+        for must in ["history", "notes_read", "diagnostics"] {
             assert!(
                 exec.contains(must),
                 "the exec face must explicitly hold `{must}`: {exec:?}"
             );
         }
         // The loader never crosses into a child (it has no meaning there) and
-        // the look-back/verify four are pinned as a group.
+        // the look-back trio is pinned as a group.
         assert!(!exec.contains("tool_search"));
-        assert_eq!(exec.len(), 18, "the exec face is a pinned shape: {exec:?}");
+        assert_eq!(exec.len(), 15, "the exec face is a pinned shape: {exec:?}");
         let read = allowed_tools_for_subagent(
             ChildKind::ReadOnly,
             &child_roster()
@@ -567,7 +552,7 @@ mod kind_face_tests {
                 .collect::<Vec<_>>(),
             &always_excluded_tools(&[]),
         );
-        assert_eq!(read.len(), 13, "the read face is a pinned shape: {read:?}");
+        assert_eq!(read.len(), 12, "the read face is a pinned shape: {read:?}");
         for must in ["history", "notes_read"] {
             assert!(
                 read.contains(must),

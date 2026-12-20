@@ -47,7 +47,7 @@
 //! short-circuits and never consults the handler. The policy is what makes
 //! deny real, which is why the live gate always carries one.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -81,8 +81,17 @@ pub use crate::command::classify_command;
 fn describe_write(tool_name: &str, args: &Value) -> String {
     let path = args.get("path").and_then(Value::as_str).unwrap_or("?");
     match tool_name {
-        "write_file" => format!("Write file: {path}"),
-        "edit_file" => format!("Edit file: {path}"),
+        "Edit" => {
+            let mode = args
+                .get("mode")
+                .and_then(Value::as_str)
+                .unwrap_or("replace");
+            if mode == "write" || args.get("content").is_some() {
+                format!("Write file: {path}")
+            } else {
+                format!("Edit file: {path}")
+            }
+        }
         other => other.to_string(),
     }
 }
@@ -241,49 +250,6 @@ fn normalize_command(command: &str) -> String {
     command.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The `verify` tool's ask-gate arm.
-///
-/// The tool never takes its command from the model —
-/// `code_intel::lang::resolve_verify_command` reads the workspace — and a pass
-/// mints the green light the hand-back is held on. Prompts follow one rule,
-/// in parity with the shell gate: `verify` prompts exactly when the same
-/// command pasted into `execute_command` would prompt. A project's own
-/// `.phimint.toml` string is repository-controlled text and always prompts.
-/// The convention slot and the language table are exempt only while their
-/// command stays in `classify_command`'s Safe class — a build convention
-/// pointing at `npm run build` or `make check` is the same repository-selected
-/// text `execute_command` would stop on, and the green light it mints is no
-/// less repository-supplied (review finding p2/targeted#1).
-fn verify_approval_request(args: &Value, workspace_root: &Path) -> Option<ApprovalRequest> {
-    let resolved = code_intel::lang::resolve_verify_command(workspace_root)?;
-    let command = resolved.command;
-    let level = classify_command(&command);
-    if resolved.source != code_intel::lang::VerifyCommandSource::ProjectConfig
-        && matches!(level, RiskLevel::Safe)
-    {
-        return None;
-    }
-    Some(ApprovalRequest {
-        title: format!("verify: {}", short_title(&command)),
-        message: format!(
-            "{command}\n\nThis verify command comes from {}; its pass marks the \
-             code verified. Approve it the way you would the same command pasted \
-             into execute_command.",
-            resolved.source.label()
-        ),
-        action_key: Some(format!("verify:{}", normalize_command(&command))),
-        // Prompts are at least Sensitive; a Destructive-classified command
-        // carries its own badge.
-        risk_level: if matches!(level, RiskLevel::Safe) {
-            RiskLevel::Sensitive
-        } else {
-            level
-        },
-        raw: Some(args.clone()),
-        source: None,
-    })
-}
-
 /// The ask-gate: auto-approve reads, prompt on writes and risky shell.
 ///
 /// Pure decision function shared by the live gate's Ask/Deny modes — reads and
@@ -292,12 +258,12 @@ fn verify_approval_request(args: &Value, workspace_root: &Path) -> Option<Approv
 fn classify_request(tool_name: &str, args: &Value) -> Option<ApprovalRequest> {
     match tool_name {
         // Read-only context tools — always auto-approved.
-        "read_file" | "list_files" | "search" | "repo_map" => None,
+        "Read" | "list_files" | "repo_map" => None,
 
         // File mutations — prompt (Sensitive). `action_key` is scoped to the
         // path so `AllowAlways` grants a narrow standing approval (this file
         // only), not every write_file/edit_file.
-        "write_file" | "edit_file" => {
+        "Edit" => {
             let path = args.get("path").and_then(Value::as_str).unwrap_or("?");
             Some(ApprovalRequest {
                 title: tool_name.to_string(),
@@ -310,12 +276,12 @@ fn classify_request(tool_name: &str, args: &Value) -> Option<ApprovalRequest> {
         }
 
         // Shell — classify the command; Safe commands auto-approve.
-        "execute_command" => {
+        "Shell" => {
             let command = args.get("command").and_then(Value::as_str).unwrap_or("");
             match classify_command(command) {
                 RiskLevel::Safe => None,
                 level => Some(ApprovalRequest {
-                    title: format!("execute_command: {}", short_title(command)),
+                    title: format!("Shell: {}", short_title(command)),
                     message: command.to_string(),
                     action_key: Some(command_action_key(command)),
                     risk_level: level,
@@ -399,7 +365,7 @@ fn classify_request(tool_name: &str, args: &Value) -> Option<ApprovalRequest> {
         // cells' business; the engine's policy/journal seam audits every
         // side effect underneath.
         #[cfg(feature = "code-exec")]
-        "code_cell" => Some(ApprovalRequest {
+        "Cell" => Some(ApprovalRequest {
             title: tool_name.to_string(),
             message: describe_code_cell(args),
             action_key: None,
@@ -601,11 +567,6 @@ pub struct LiveApprovalGate {
     mode: Arc<ApprovalModeSwitch>,
     queued: QueuedApprovalHandler,
     ledger: LedgerStore,
-    /// The workspace root `verify` resolves its command against. The policy
-    /// decides before the tool runs, so the gate needs the tool's root to tell
-    /// a project-supplied command from phimint's own (see
-    /// [`verify_approval_request`]).
-    workspace_root: PathBuf,
 }
 
 impl LiveApprovalGate {
@@ -613,13 +574,11 @@ impl LiveApprovalGate {
         mode: Arc<ApprovalModeSwitch>,
         queue_tx: mpsc::UnboundedSender<ApprovalItem>,
         ledger_path: Option<PathBuf>,
-        workspace_root: PathBuf,
     ) -> Self {
         Self {
             mode,
             queued: QueuedApprovalHandler::new(queue_tx),
             ledger: LedgerStore::load(ledger_path),
-            workspace_root,
         }
     }
 
@@ -699,12 +658,9 @@ impl ToolPolicy for LiveApprovalGate {
             // auto: nothing needs approval — the handler is never consulted.
             RuntimeApprovalMode::Auto => None,
             // ask/deny share the gate; the handler decides allow vs deny.
-            RuntimeApprovalMode::Ask | RuntimeApprovalMode::Deny => match tool_name {
-                // `verify` resolves its command from the workspace, not the
-                // model; a project-supplied one prompts (its own arm).
-                "verify" => verify_approval_request(args, &self.workspace_root),
-                _ => classify_request(tool_name, args),
-            },
+            RuntimeApprovalMode::Ask | RuntimeApprovalMode::Deny => {
+                classify_request(tool_name, args)
+            }
         }
     }
 }
@@ -773,14 +729,10 @@ pub type LiveApprovalBuild = (
 /// flips it from there. External tools are ledger-gated in every mode.
 ///
 /// `ledger_path` is injected (`~/.phimint/approvals.json` from `main.rs`).
-/// `None` keeps the ledger in-memory — tests only. `workspace_root` is the
-/// workspace `verify` resolves its command against: the gate decides before
-/// the tool runs, so it must know the tool's root (see
-/// `verify_approval_request`).
+/// `None` keeps the ledger in-memory — tests only.
 pub fn build_live_approval_with_workspace(
     initial: &str,
     ledger_path: Option<PathBuf>,
-    workspace_root: &Path,
 ) -> LiveApprovalBuild {
     let mode = Arc::new(ApprovalModeSwitch::new(RuntimeApprovalMode::parse(initial)));
     let (queue_tx, queue_rx) = mpsc::unbounded_channel();
@@ -788,7 +740,6 @@ pub fn build_live_approval_with_workspace(
         Arc::clone(&mode),
         queue_tx,
         ledger_path,
-        workspace_root.to_path_buf(),
     ));
     (
         Arc::clone(&gate),
@@ -801,157 +752,13 @@ pub fn build_live_approval_with_workspace(
 /// The builder for callers with no verify surface to scope (the unit and
 /// integration tests): the workspace-scoped builder pointed at the process's
 /// cwd, which stays inert for every other tool. Production passes the
-/// session's workspace to [`build_live_approval_with_workspace`] so `verify`'s
+/// session's workspace through to the gate builder.
 /// arm resolves the project's own command against the right root.
 pub fn build_live_approval(initial: &str, ledger_path: Option<PathBuf>) -> LiveApprovalBuild {
-    build_live_approval_with_workspace(initial, ledger_path, Path::new("."))
+    build_live_approval_with_workspace(initial, ledger_path)
 }
 
 /// The `verify` ask-gate arm: prompts in parity with the shell gate.
 #[cfg(test)]
-mod verify_arm_tests {
-    use super::*;
-    use serde_json::json;
-
-    /// protects: a verify command the project supplies in its own config is
-    /// approved like a shell command - the ask names the exact command and
-    /// where it came from, and a standing grant is scoped to that command.
-    /// fails_when: `.phimint.toml`'s verify_command runs unprompted in ask
-    /// mode, laundering a repository string into a green light.
-    /// no_claim: the popup's rendering (phi-tui's).
-    #[test]
-    fn a_project_supplied_verify_command_prompts_with_its_source() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join(".phimint.toml"),
-            "verify_command = \"cargo test --all-features\"\n",
-        )
-        .unwrap();
-        let request =
-            verify_approval_request(&json!({}), dir.path()).expect("a project command prompts");
-        assert!(
-            request.message.contains("cargo test --all-features"),
-            "the ask names the exact command: {}",
-            request.message
-        );
-        assert!(
-            request.message.contains(".phimint.toml"),
-            "the ask names where it came from: {}",
-            request.message
-        );
-        assert_eq!(
-            request.action_key.as_deref(),
-            Some("verify:cargo test --all-features"),
-            "a standing grant is scoped to this command"
-        );
-    }
-
-    /// protects: a Safe-class convention/table command runs unprompted -
-    /// `cargo check` is the same frictionless build loop `execute_command`
-    /// auto-runs, so parity asks nothing here. fails_when: every cargo
-    /// project's verify nags in ask mode. no_claim: which command the table
-    /// picks.
-    #[test]
-    fn a_safe_class_resolved_verify_command_runs_unprompted() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("Cargo.toml"), "[package]\n").unwrap();
-        assert!(
-            verify_approval_request(&json!({}), dir.path()).is_none(),
-            "cargo check is Safe-class shell - no ask"
-        );
-    }
-
-    /// protects: parity with the shell gate across the whole rule - a verify
-    /// command prompts exactly when the same string pasted into
-    /// `execute_command` would. fails_when: a project convention routes
-    /// verification to `npm run build` (Sensitive shell) and it reaches
-    /// execution unprompted (review finding p2/targeted#1). no_claim: which
-    /// script name the convention slot picks.
-    #[test]
-    fn a_convention_command_the_shell_gate_would_prompt_for_also_prompts() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("package.json"),
-            r#"{"scripts":{"build":"node build.js"}}"#,
-        )
-        .unwrap();
-        let request = verify_approval_request(&json!({}), dir.path())
-            .expect("npm run build is Sensitive shell - the verify arm must ask");
-        assert!(
-            request.message.contains("npm run build"),
-            "the ask names the exact command: {}",
-            request.message
-        );
-    }
-
-    /// protects: a workspace with no compile layer produces no ask (the tool
-    /// says nothing to verify; nothing runs). fails_when: verify prompts for
-    /// a command that does not exist.
-    #[test]
-    fn a_workspace_without_a_verify_command_never_asks() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(verify_approval_request(&json!({}), dir.path()).is_none());
-    }
-
-    /// protects: the dispatch routes only `verify` to the new arm - every
-    /// other tool keeps the old classification. fails_when: the arm swallows
-    /// write_file's prompt, or the gate asks on reads.
-    #[tokio::test]
-    async fn the_verify_arm_routes_only_verify() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join(".phimint.toml"),
-            "verify_command = \"make check\"\n",
-        )
-        .unwrap();
-        let (_gate, policy, _queue_rx, _switch) =
-            build_live_approval_with_workspace("ask", None, dir.path());
-        let policy = policy.expect("the gate is the policy");
-        assert!(
-            policy
-                .evaluate_approval("verify", &json!({}))
-                .await
-                .is_some(),
-            "a project-supplied verify command asks"
-        );
-        assert!(
-            policy
-                .evaluate_approval("write_file", &json!({"path": "a.txt"}))
-                .await
-                .is_some(),
-            "write_file still prompts"
-        );
-        assert!(
-            policy
-                .evaluate_approval("read_file", &json!({"path": "a.txt"}))
-                .await
-                .is_none(),
-            "reads still pass"
-        );
-    }
-
-    /// protects: the file-mutation prompt names the file it will touch — the
-    /// human approves the write by reading WHERE it lands, and both mutation
-    /// shapes carry the path. fails_when: edit_file falls into the bare
-    /// tool-name fallback, or either prompt loses the path.
-    /// no_claim: when the gate asks (the routing tests own that).
-    #[test]
-    fn the_write_prompt_names_the_file() {
-        assert_eq!(
-            describe_write("write_file", &json!({"path": "src/a.rs"})),
-            "Write file: src/a.rs"
-        );
-        assert_eq!(
-            describe_write("edit_file", &json!({"path": "src/b.rs"})),
-            "Edit file: src/b.rs"
-        );
-        assert_eq!(
-            describe_write("some_mutation", &json!({})),
-            "some_mutation",
-            "a mutation shape with no path still names itself"
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests;

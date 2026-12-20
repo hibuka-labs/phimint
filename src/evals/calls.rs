@@ -124,7 +124,7 @@ mod tests {
         "\n",
         r#"{"User":{"content":"do it"}}"#,
         "\n",
-        r#"{"Assistant":{"content":null,"tool_calls":[{"id":"call_1","name":"execute_command","arguments":"{\"command\":\"ls\"}"}]}}"#,
+        r#"{"Assistant":{"content":null,"tool_calls":[{"id":"call_1","name":"Shell","arguments":"{\"command\":\"ls\"}"}]}}"#,
         "\n",
         r#"{"Tool":{"tool_call_id":"call_1","name":null,"content":"a.txt"}}"#,
         "\n",
@@ -136,7 +136,7 @@ mod tests {
     fn joins_calls_with_results_by_id() {
         let calls = parse_messages_jsonl(REC);
         assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].name, "execute_command");
+        assert_eq!(calls[0].name, "Shell");
         assert_eq!(calls[0].result, "a.txt");
         assert!(!calls[0].failed);
     }
@@ -154,11 +154,11 @@ mod tests {
     #[test]
     fn args_are_normalized_so_identical_calls_compare_equal() {
         let a = parse_messages_jsonl(concat!(
-            r#"{"Assistant":{"tool_calls":[{"id":"c1","name":"execute_command","arguments":"{\"b\":1,\"a\":2}"}]}}"#,
+            r#"{"Assistant":{"tool_calls":[{"id":"c1","name":"Shell","arguments":"{\"b\":1,\"a\":2}"}]}}"#,
             "\n",
             r#"{"Tool":{"tool_call_id":"c1","content":"[Command Failed (exit code: 1)]"}}"#,
             "\n",
-            r#"{"Assistant":{"tool_calls":[{"id":"c2","name":"execute_command","arguments":"{\"a\":2,\"b\":1}"}]}}"#,
+            r#"{"Assistant":{"tool_calls":[{"id":"c2","name":"Shell","arguments":"{\"a\":2,\"b\":1}"}]}}"#,
             "\n",
             r#"{"Tool":{"tool_call_id":"c2","content":"[Command Failed (exit code: 1)]"}}"#,
             "\n",

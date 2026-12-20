@@ -41,7 +41,6 @@ async fn the_three_purpose_columns_land_on_the_wire() {
             None,
             None,
             None,
-            None,
             Default::default(),
             crate::agent::faces::FaceProfile::face_default(), // profile: the shipped face
             None,                                             // ttfb_timeout: the shipped default
@@ -117,9 +116,12 @@ async fn the_three_purpose_columns_land_on_the_wire() {
         .collect();
 
     assert!(!required_on_wire.is_empty(), "no heavy op on the wire?");
+    // Edit went kernel-required (2026-12-20): a resident write must be
+    // DEMANDED, never downgraded. The voluntary column lives on deferred
+    // writes (memory_write, notes_write, …) which carry no wire schema.
     assert!(
-        !optional_on_wire.is_empty(),
-        "no downgraded write on the wire?"
+        optional_on_wire.is_empty(),
+        "a resident write must be demanded, not downgraded: {optional_on_wire:?}"
     );
     assert!(
         !exempt_on_wire.is_empty(),

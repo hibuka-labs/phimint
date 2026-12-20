@@ -24,7 +24,7 @@ use crate::agent::faces::{EventKind, FaceProfile};
 
 /// What this successful call mounts, if anything — the profile's tool rows
 /// whose `when` conditions match the call's arguments (boolean equality,
-/// missing argument reads `false`; e.g. `execute_command` triggers only
+/// missing argument reads `false`; e.g. `Shell` triggers only
 /// with `pty: true`, so a plain `grep`/`git` must not drag the task bucket
 /// in).
 pub fn mounts_for<'a>(profile: &'a FaceProfile, tool_name: &str, args: &Value) -> Vec<&'a str> {
@@ -35,11 +35,8 @@ pub fn mounts_for<'a>(profile: &'a FaceProfile, tool_name: &str, args: &Value) -
 /// one line in the tool result turns it into an explicit notice (design
 /// §3.1). Only the write path and the pty path announce — rotation mounting
 /// is already explained in the roster.
-fn hint_line(source: &str, newly: &[&str]) -> String {
-    if newly.contains(&"verify") {
-        let _ = source;
-        "verify is now available — run it before reporting done.".to_string()
-    } else if newly.contains(&"task_output") {
+fn hint_line(_source: &str, newly: &[&str]) -> String {
+    if newly.contains(&"task_output") {
         "task_output and task_input are now available for this pty session.".to_string()
     } else {
         format!("mounted: {}", newly.join(", "))
@@ -205,10 +202,6 @@ impl FaceState {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub fn note_verify(&self) {
-        self.dirty.store(0, std::sync::atomic::Ordering::Relaxed);
-    }
-
     fn last_seen(&self, name: &str) -> usize {
         self.seen
             .lock()
@@ -259,7 +252,6 @@ impl FaceState {
             }
         }
         if self.dirty.load(std::sync::atomic::Ordering::Relaxed) > 0 {
-            keep.insert("verify".to_string());
             keep.insert("diagnostics".to_string());
         }
         keep
@@ -271,7 +263,15 @@ impl FaceState {
     /// `window_rotation` row wires), and everything a hand opened drops
     /// back to the roster (reopening is cheap; the call gate says so).
     pub fn on_rotation(&self) {
-        let mut keep = self.exempt_names();
+        // The write-dirty promise spans one boundary: a write in this window
+        // keeps diagnostics alive through the next one (the model can still
+        // come back for the full picture), then the flag clears and a clean
+        // boundary drops it. (verify's old clearing job is gone with the tool.)
+        let mut keep = self.exempt_names(); // reads dirty before it clears
+        let was_dirty = self.dirty.swap(0, std::sync::atomic::Ordering::Relaxed) > 0;
+        if was_dirty {
+            keep.insert("diagnostics".to_string());
+        }
         for name in self.profile.mounts_for_event(EventKind::WindowRotation) {
             keep.insert(name.to_string());
         }
@@ -412,8 +412,7 @@ impl ToolPolicy for TriggerPolicy {
                 face.note_use(name);
             }
             match tool_name {
-                "edit_file" | "write_file" | "code_cell" => face.mark_write(),
-                "verify" => face.note_verify(),
+                "Edit" | "Cell" => face.mark_write(),
                 _ => {}
             }
         }
@@ -470,30 +469,34 @@ mod tests {
     /// (design §3.1). seam=pipeline after_call -> activation; no_claim=that
     /// the model obeys the hint.
     #[tokio::test]
-    async fn a_successful_write_mounts_the_verify_bucket_with_a_hint() {
+    async fn a_successful_write_mounts_the_diagnostics_bucket_with_a_hint() {
         let (policy, activation) = policy();
         let out = vec![];
         policy
-            .after_call("edit_file", &json!({"path": "a.rs"}), &out, &ctx())
+            .after_call(
+                "Edit",
+                &json!({"path": "a.rs", "mode": "replace"}),
+                &out,
+                &ctx(),
+            )
             .unwrap();
-        assert!(activation.is_active("verify"), "verify must mount");
         assert!(
             activation.is_active("diagnostics"),
             "diagnostics must mount"
         );
         let hint = policy
-            .after_call_hint("edit_file", &json!({}), &out, &ctx())
+            .after_call_hint("Edit", &json!({}), &out, &ctx())
             .expect("first mount announces itself");
-        assert!(hint.contains("verify is now available"), "{hint}");
+        assert!(hint.contains("diagnostics"), "{hint}");
         // The hint is a one-shot: a second read finds nothing.
         assert!(
             policy
-                .after_call_hint("edit_file", &json!({}), &out, &ctx())
+                .after_call_hint("Edit", &json!({}), &out, &ctx())
                 .is_none()
         );
     }
 
-    /// protects: the execute_command leg only fires on a real pty session —
+    /// protects: the Shell leg only fires on a real pty session —
     /// a plain command must not drag the task bucket in (the negative probe
     /// the design names: grep/git must never mount task_output). fails_when:
     /// a non-pty command mounts the bucket. why_new=the mechanism is new.
@@ -501,7 +504,7 @@ mod tests {
     async fn only_a_pty_command_mounts_the_task_bucket() {
         let (policy, activation) = policy();
         policy
-            .after_call("execute_command", &json!({"command": "ls"}), &[], &ctx())
+            .after_call("Shell", &json!({"command": "ls"}), &[], &ctx())
             .unwrap();
         assert!(
             !activation.is_active("task_output"),
@@ -509,7 +512,7 @@ mod tests {
         );
         policy
             .after_call(
-                "execute_command",
+                "Shell",
                 &json!({"command": "bash", "pty": true}),
                 &[],
                 &ctx(),
@@ -530,7 +533,7 @@ mod tests {
         for name in ["read_file", "search", "list_files", "repo_map"] {
             policy.after_call(name, &json!({}), &[], &ctx()).unwrap();
         }
-        assert!(!activation.is_active("verify"));
+        assert!(!activation.is_active("diagnostics"));
         assert!(!activation.is_active("diagnostics"));
     }
 
@@ -563,7 +566,9 @@ mod tests {
             activation,
             FaceProfile::face_default(),
         );
-        let verdict = policy.evaluate_approval("write_file", &json!({})).await;
+        let verdict = policy
+            .evaluate_approval("Edit", &json!({"mode": "write"}))
+            .await;
         assert!(verdict.is_some(), "the inner policy must still speak");
     }
 
@@ -637,7 +642,7 @@ mod tests {
         let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
         face.set_children_probe(std::sync::Arc::new(|| false));
         activation.activate("view_image"); // a hand opening
-        activation.activate("verify"); // un-verified writes keep it
+        activation.activate("diagnostics"); // dirty writes keep it
         activation.activate("send_message"); // a closed child handle
         face.mark_write();
         face.on_rotation();
@@ -646,7 +651,7 @@ mod tests {
             "hand openings drop at the boundary"
         );
         assert!(
-            activation.is_active("verify"),
+            activation.is_active("diagnostics"),
             "dirty work is a promise the face keeps"
         );
         assert!(
@@ -658,12 +663,11 @@ mod tests {
             "the look-back bucket mounts with the rotation itself"
         );
         assert!(activation.is_active("notes_read"));
-        // And once the work is verified, the next boundary drops it too.
-        face.note_verify();
+        // The write-dirty promise spans exactly one boundary.
         face.on_rotation();
         assert!(
-            !activation.is_active("verify"),
-            "verified work drops at the next boundary"
+            !activation.is_active("diagnostics"),
+            "a clean boundary drops it"
         );
     }
 
@@ -699,15 +703,15 @@ mod tests {
     async fn a_when_row_mounts_only_on_a_boolean_match() {
         let face = custom_face(json!({
             "name": "t",
-            "tools": {"resident": ["execute_command"], "deferred": [],
+            "tools": {"resident": ["Shell"], "deferred": [],
                       "triggered": ["task_output", "task_input"]},
-            "triggers": [{"tool": "execute_command", "when": {"pty": true},
+            "triggers": [{"tool": "Shell", "when": {"pty": true},
                           "mount": ["task_output", "task_input"]}]
         }));
         let activation = ToolActivation::new();
         let policy = TriggerPolicy::new(None, activation.clone(), face);
         policy
-            .after_call("execute_command", &json!({"command": "ls"}), &[], &ctx())
+            .after_call("Shell", &json!({"command": "ls"}), &[], &ctx())
             .unwrap();
         assert!(
             !activation.is_active("task_output"),
@@ -715,7 +719,7 @@ mod tests {
         );
         policy
             .after_call(
-                "execute_command",
+                "Shell",
                 &json!({"command": "bash", "pty": true}),
                 &[],
                 &ctx(),

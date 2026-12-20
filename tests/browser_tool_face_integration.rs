@@ -260,7 +260,7 @@ async fn canvas_open_narrows_the_face_mid_session_and_close_restores_it() {
             Default::default(),
             phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
             None,                                               // ttfb_timeout: the shipped default
-            None, // throttle (off in tests)
+            None,                                               // throttle (off in tests)
         )
         .await
         .unwrap();
@@ -349,7 +349,7 @@ async fn canvas_open_narrows_the_face_mid_session_and_close_restores_it() {
             "{label}: canvas minimum is what the model sees, nothing more"
         );
         assert!(
-            req.tool_names.iter().any(|n| n == "read_file"),
+            req.tool_names.iter().any(|n| n == "Read"),
             "{label}: non-browser tools are untouched"
         );
         assert!(

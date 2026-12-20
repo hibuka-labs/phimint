@@ -85,7 +85,7 @@ fn silent_turn(call_index: usize) -> Result<StreamChunk, LlmError> {
     Ok(StreamChunk::ToolCall(json!({
         "delta": { "tool_calls": [
             { "index": 0, "id": format!("call_{call_index}"), "function": {
-                "name": "read_file",
+                "name": "Read",
                 "arguments": json!({"path": format!("f{call_index:02}.txt")}).to_string()
             } }
         ] }
@@ -190,12 +190,11 @@ async fn run_silent_session(args: &[&str], silent_turns: usize) -> Arc<SilentRun
         None,
         None,
         None,
-        None,
         wrap_up,
         profile, // the face this session boots
         None,    // ttfb_timeout: the shipped default
         None,    // max_turns: the shipped backstop
-        None, // throttle (off in tests)
+        None,    // throttle (off in tests)
     )
     .await
     .expect("agent build");

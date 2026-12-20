@@ -13,23 +13,14 @@ use crate::agent::faces::{EventKind, FaceProfile, TriggerRow};
 /// capability or trigger mapping drifts. why_new=the profile is new.
 /// seam=embedded JSON; no_claim=that this face is optimal.
 #[test]
-fn face_default_is_the_shipped_8_16_7_verbatim() {
+fn face_default_is_the_shipped_6_16_6_verbatim() {
     let face = FaceProfile::face_default();
     assert_eq!(face.name(), "face-default");
     let resident: Vec<&str> = face.resident().collect();
     assert_eq!(
         resident,
-        vec![
-            "tool_search",
-            "ask_user",
-            "read_file",
-            "write_file",
-            "edit_file",
-            "search",
-            "execute_command",
-            "code_cell",
-        ],
-        "8 resident tools: the workhorse set; the rest ride deferred (menu-tax cut, 2026-12-18)"
+        vec!["tool_search", "ask_user", "Read", "Edit", "Shell", "Cell",],
+        "6 resident tools: the four organs + the two face mechanics (menu-tax cut, 2026-12-18; four-organ merge, 2026-12-20)"
     );
     assert_eq!(
         face.deferred().len(),
@@ -49,7 +40,6 @@ fn face_default_is_the_shipped_8_16_7_verbatim() {
     assert_eq!(
         triggered,
         vec![
-            "verify",
             "diagnostics",
             "history",
             "notes_read",
@@ -57,31 +47,27 @@ fn face_default_is_the_shipped_8_16_7_verbatim() {
             "task_output",
             "task_input",
         ],
-        "7 triggered tools, the former TRIGGERED_TOOLS verbatim"
+        "6 triggered tools (verify withdrew 2026-12-20 — 0 real calls, LSP inline on Edit)"
     );
     // Trigger mappings verbatim — including the lsp_publish row (2026-12-10
     // 拍板：lsp_publish 行只进 face-default，保住 push 挂载 diagnostics 的
     // 现状行为).
-    assert_eq!(face.triggers().len(), 6);
+    assert_eq!(face.triggers().len(), 5);
     assert_eq!(
-        face.mounts_for_call("edit_file", &json!({})),
-        vec!["verify", "diagnostics"]
+        face.mounts_for_call("Edit", &json!({"mode": "replace"})),
+        vec!["diagnostics"]
     );
     assert_eq!(
-        face.mounts_for_call("write_file", &json!({})),
-        vec!["verify", "diagnostics"]
+        face.mounts_for_call("Cell", &json!({})),
+        vec!["diagnostics"]
     );
     assert_eq!(
-        face.mounts_for_call("code_cell", &json!({})),
-        vec!["verify", "diagnostics"]
-    );
-    assert_eq!(
-        face.mounts_for_call("execute_command", &json!({"command": "ls"})),
+        face.mounts_for_call("Shell", &json!({"command": "ls"})),
         Vec::<&str>::new(),
         "a plain command must not drag the task bucket in"
     );
     assert_eq!(
-        face.mounts_for_call("execute_command", &json!({"command": "bash", "pty": true})),
+        face.mounts_for_call("Shell", &json!({"command": "bash", "pty": true})),
         vec!["task_output", "task_input"]
     );
     assert_eq!(
@@ -107,29 +93,23 @@ fn face_default_is_the_shipped_8_16_7_verbatim() {
 // 2026-12-11: it is the only LSP-backed tool, and official SWE-bench
 // containers ship no language servers, so a batch face that carries it
 // teaches a tool the official environment cannot answer).
-fn face_lite_is_the_6_0_6_batch_face() {
+fn face_lite_is_the_4_0_5_batch_face() {
     let face = FaceProfile::face_lite();
     assert_eq!(face.name(), "face-lite");
     let resident: Vec<&str> = face.resident().collect();
-    assert_eq!(
-        resident,
-        vec![
-            "read_file",
-            "write_file",
-            "edit_file",
-            "search",
-            "execute_command",
-            "code_cell",
-        ]
-    );
+    assert_eq!(resident, vec!["Read", "Edit", "Shell", "Cell"]);
     assert!(face.deferred().is_empty(), "0 named-only");
-    assert_eq!(face.triggered().count(), 6);
+    assert_eq!(face.triggered().count(), 5);
     assert_eq!(
         face.behavior().wrap_up_nudge,
         Some(crate::agent::wrap_up::WrapUpWindow::Off),
         "an unattended run never gets the wrap-up nudge"
     );
-    assert_eq!(face.triggers().len(), 5, "lite 不带 lsp_publish 行（拍板）");
+    assert_eq!(
+        face.triggers().len(),
+        2,
+        "lite 只有 pty + window_rotation 两行"
+    );
     assert!(face.mounts_for_event(EventKind::LspPublish).is_empty());
     assert!(
         !face.opener_on(),
@@ -184,11 +164,11 @@ fn minimal() -> serde_json::Value {
     json!({
         "name": "t",
         "tools": {
-            "resident": ["read_file"],
+            "resident": ["Read"],
             "deferred": [{"name": "web_fetch", "capability": "fetch a web page as text"}],
-            "triggered": ["verify"]
+            "triggered": ["history"]
         },
-        "triggers": [{"tool": "read_file", "mount": ["verify"]}],
+        "triggers": [{"tool": "Read", "mount": ["history"]}],
         "behavior": {}
     })
 }
@@ -226,11 +206,11 @@ fn every_validation_rule_fails_startup_with_a_named_error() {
 
     // Rule 2 — buckets are disjoint and duplicate-free.
     let mut v = minimal();
-    v["tools"]["deferred"][0]["name"] = json!("read_file");
-    reject(v, "read_file");
+    v["tools"]["deferred"][0]["name"] = json!("Read");
+    reject(v, "Read");
     let mut v = minimal();
-    v["tools"]["triggered"] = json!(["verify", "verify"]);
-    reject(v, "verify");
+    v["tools"]["triggered"] = json!(["history", "history"]);
+    reject(v, "history");
 
     // Rule 3 — every triggered tool is mounted by some trigger row.
     let mut v = minimal();
@@ -240,7 +220,7 @@ fn every_validation_rule_fails_startup_with_a_named_error() {
     // Rule 4 — a trigger's `tool` is known and its `mount` targets sit in
     // the triggered bucket.
     let mut v = minimal();
-    v["triggers"][0]["mount"] = json!(["verify", "web_fetch"]);
+    v["triggers"][0]["mount"] = json!(["history", "web_fetch"]);
     reject(v, "web_fetch");
 
     // Rule 5 — shapes.
@@ -248,13 +228,13 @@ fn every_validation_rule_fails_startup_with_a_named_error() {
     v["triggers"][0]["when"] = json!({"pty": "yes"});
     reject(v, "when");
     let mut v = minimal();
-    v["triggers"][0] = json!({"on": "file_watch", "mount": ["verify"]});
+    v["triggers"][0] = json!({"on": "file_watch", "mount": ["history"]});
     reject(v, "file_watch");
     let mut v = minimal();
     v["triggers"][0]["on"] = json!("window_rotation");
     reject(v, "tool");
     let mut v = minimal();
-    v["triggers"][0] = json!({"mount": ["verify"]});
+    v["triggers"][0] = json!({"mount": ["history"]});
     reject(v, "needs one of");
     let mut v = minimal();
     v["triggers"][0]["mount"] = json!([]);
@@ -271,32 +251,29 @@ fn every_validation_rule_fails_startup_with_a_named_error() {
 fn when_rows_match_boolean_equality_only() {
     let mut v = minimal();
     v["triggers"] = json!([
-        {"tool": "execute_command", "when": {"pty": true, "quiet": false},
-         "mount": ["verify"]}
+        {"tool": "Shell", "when": {"pty": true, "quiet": false},
+         "mount": ["history"]}
     ]);
-    v["tools"]["resident"] = json!(["execute_command"]);
-    v["tools"]["triggered"] = json!(["verify"]);
+    v["tools"]["resident"] = json!(["Shell"]);
+    v["tools"]["triggered"] = json!(["history"]);
     let face = FaceProfile::from_value("t", &v).unwrap();
     assert_eq!(
-        face.mounts_for_call("execute_command", &json!({"pty": true})),
-        vec!["verify"],
+        face.mounts_for_call("Shell", &json!({"pty": true})),
+        vec!["history"],
         "quiet missing reads false — the declared `quiet: false` matches"
     );
     assert!(
-        face.mounts_for_call("execute_command", &json!({"pty": true, "quiet": true}))
+        face.mounts_for_call("Shell", &json!({"pty": true, "quiet": true}))
             .is_empty(),
         "one flipped condition vetoes the mount"
     );
     assert!(
-        face.mounts_for_call("execute_command", &json!({"pty": false}))
+        face.mounts_for_call("Shell", &json!({"pty": false}))
             .is_empty()
     );
+    assert!(face.mounts_for_call("Shell", &json!({})).is_empty());
     assert!(
-        face.mounts_for_call("execute_command", &json!({}))
-            .is_empty()
-    );
-    assert!(
-        face.mounts_for_call("execute_command", &json!({"pty": "true"}))
+        face.mounts_for_call("Shell", &json!({"pty": "true"}))
             .is_empty(),
         "a non-bool never matches"
     );
@@ -308,16 +285,16 @@ fn when_rows_match_boolean_equality_only() {
 #[test]
 fn overlapping_trigger_rows_union_deduped() {
     let mut v = minimal();
-    v["tools"]["resident"] = json!(["read_file", "write_file"]);
-    v["tools"]["triggered"] = json!(["verify", "diagnostics"]);
+    v["tools"]["resident"] = json!(["Read", "Edit"]);
+    v["tools"]["triggered"] = json!(["diagnostics", "history"]);
     v["triggers"] = json!([
-        {"tool": "read_file", "mount": ["verify", "diagnostics"]},
-        {"tool": "write_file", "mount": ["verify"]}
+        {"tool": "Read", "mount": ["diagnostics", "history"]},
+        {"tool": "Edit", "mount": ["diagnostics"]}
     ]);
     let face = FaceProfile::from_value("t", &v).unwrap();
     assert_eq!(
-        face.mounts_for_call("read_file", &json!({})),
-        vec!["verify", "diagnostics"]
+        face.mounts_for_call("Read", &json!({})),
+        vec!["diagnostics", "history"]
     );
     let mut row_tool = None;
     for row in face.triggers() {
@@ -325,7 +302,7 @@ fn overlapping_trigger_rows_union_deduped() {
             row_tool = Some(tool.as_str());
         }
     }
-    assert_eq!(row_tool, Some("write_file"));
+    assert_eq!(row_tool, Some("Edit"));
 }
 
 /// Value: protects=the trigger-bucket reachability of the shipped faces

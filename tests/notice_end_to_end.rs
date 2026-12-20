@@ -122,7 +122,7 @@ async fn build_agent(
         Default::default(),
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
-        None, // throttle (off in tests)
+        None,                                               // throttle (off in tests)
     )
     .await
     .unwrap();
@@ -144,7 +144,7 @@ async fn judge_degradation_renders_red_line_end_to_end() {
                     "tool_calls": [{
                         "id": "call_read_1",
                         "function": {
-                            "name": "read_file",
+                            "name": "Read",
                             "arguments": "{\"path\": \"Cargo.toml\"}"
                         }
                     }]

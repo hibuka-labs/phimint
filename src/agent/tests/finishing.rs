@@ -137,7 +137,7 @@ fn finishing_is_a_declared_behavior_switch() {
         "t",
         &serde_json::json!({
             "name": "t",
-            "tools": {"resident": ["read_file"], "deferred": [], "triggered": []},
+            "tools": {"resident": ["Read"], "deferred": [], "triggered": []},
             "behavior": {"finishing": "yes"}
         }),
     );

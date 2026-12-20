@@ -221,7 +221,7 @@ async fn boot(config_path: &std::path::Path) -> Harness {
         Default::default(),
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
-        None, // throttle (off in tests)
+        None,                                               // throttle (off in tests)
     )
     .await
     .expect("agent build");

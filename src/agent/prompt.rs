@@ -13,7 +13,7 @@ IMPORTANT: Assist with authorized security testing, defensive security, CTF chal
  - Tools run behind a user-selected permission mode; a denied call means the user declined it — adjust, don't retry verbatim.
  - The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results.
  - Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.
- - Four calls must carry a `purpose` argument — `execute_command`, `spawn_agent`, `tool_register`, `task_cancel`: one short phrase of 3-10 words saying why this call happens. Any other tool takes `purpose` only when the reason is not obvious from the change itself; skipping it never blocks the call. Reads and queries need none.
+ - Five calls must carry a `purpose` argument — `Edit`, `Shell`, `spawn_agent`, `tool_register`, `task_cancel`: one short phrase of 3-10 words saying why this call happens. Any other tool takes `purpose` only when the reason is not obvious from the change itself; skipping it never blocks the call. Reads and queries need none.
  - Reference code as `file_path:line_number` — it's clickable.
  - Sub-agent reports and background task outputs arrive on their own and wake you — when you are waiting on them and have no other work, end your turn instead of polling `list_agents`/`task_output` to wait.
  - In a sub-agent task brief, write workspace paths relative to the workspace root. The root is injected into every child as fact and is the only path authority; never hand-write an absolute workspace path in a brief — transcribing a long root drops segments, and a child launched at a wrong root wastes its whole run.
@@ -45,7 +45,8 @@ Facts the user gives you are premises, not hypotheses: numbers, names and "it is
 /// schema throat; this line teaches it). The face subtracts from the
 /// teaching the same way the policy table subtracts from the wire.
 pub(super) const PURPOSE_TOOLS: &[&str] = &[
-    "execute_command",
+    "Edit",
+    "Shell",
     "spawn_agent",
     "tool_register",
     "task_cancel",
@@ -55,7 +56,7 @@ pub(super) const PURPOSE_TOOLS: &[&str] = &[
 /// [`face_replacements`]. `face_replacement_anchors_stay_in_the_system_prompt`
 /// pins the copy to the live line, so a drift fails a test instead of
 /// silently degrading the rewrite into a no-op.
-pub(super) const PURPOSE_LINE: &str = " - Four calls must carry a `purpose` argument — `execute_command`, `spawn_agent`, `tool_register`, `task_cancel`: one short phrase of 3-10 words saying why this call happens. Any other tool takes `purpose` only when the reason is not obvious from the change itself; skipping it never blocks the call. Reads and queries need none.";
+pub(super) const PURPOSE_LINE: &str = " - Five calls must carry a `purpose` argument — `Edit`, `Shell`, `spawn_agent`, `tool_register`, `task_cancel`: one short phrase of 3-10 words saying why this call happens. Any other tool takes `purpose` only when the reason is not obvious from the change itself; skipping it never blocks the call. Reads and queries need none.";
 
 /// The sub-agent / background-output reports line — anchor copy, see
 /// [`PURPOSE_LINE`].
@@ -73,6 +74,7 @@ pub(super) fn purpose_line(names: &[&str]) -> String {
         2 => "Two calls".to_string(),
         3 => "Three calls".to_string(),
         4 => "Four calls".to_string(),
+        5 => "Five calls".to_string(),
         n => format!("{n} calls"),
     };
     let listed = names.join("`, `");

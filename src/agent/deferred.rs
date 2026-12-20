@@ -92,8 +92,7 @@ fn row_phrase(row: &TriggerRow) -> Option<String> {
             Some("when a pty session starts".to_string())
         }
         TriggerRow::Tool { tool, when, .. }
-            if when.is_empty()
-                && matches!(tool.as_str(), "edit_file" | "write_file" | "code_cell") =>
+            if when.is_empty() && matches!(tool.as_str(), "Edit" | "Cell") =>
         {
             Some("after a file edit".to_string())
         }
@@ -184,7 +183,7 @@ mod tests {
             + "- remember across sessions: `memory_write`, `memory_list`, `memory_delete`\n"
             + "- stop a background task: `task_cancel`\n"
             + "- track plan steps and progress: `update_plan`\n"
-            + "\nSome tools mount themselves when the work needs them and you never have to open them: `verify` and `diagnostics` after a file edit, `task_output` and `task_input` when a pty session starts, `history`, `notes_read` and `write_handoff` at a window rotation. They arrive on their own — `tool_search` can still open one early if you need it sooner.\n";
+            + "\nSome tools mount themselves when the work needs them and you never have to open them: `diagnostics` after a file edit, `task_output` and `task_input` when a pty session starts, `history`, `notes_read` and `write_handoff` at a window rotation. They arrive on their own — `tool_search` can still open one early if you need it sooner.\n";
         assert_eq!(roster(&FaceProfile::face_default()), golden);
     }
 
@@ -309,9 +308,8 @@ mod tests {
         let text = roster(&FaceProfile::face_lite());
         assert!(
             text.contains(
-                "`verify` after a file edit, `task_output` and `task_input` \
-             when a pty session starts, `history`, `notes_read` and `write_handoff` at a \
-             window rotation"
+                "`task_output` and `task_input` when a pty session starts, `history`, \
+             `notes_read` and `write_handoff` at a window rotation"
             ),
             "{text}"
         );
@@ -328,12 +326,12 @@ mod tests {
         let face = custom_face(serde_json::json!({
             "name": "t",
             "tools": {"resident": ["web_fetch"], "deferred": [],
-                      "triggered": ["verify"]},
-            "triggers": [{"tool": "web_fetch", "mount": ["verify"]}]
+                      "triggered": ["history"]},
+            "triggers": [{"tool": "web_fetch", "mount": ["history"]}]
         }));
         let text = roster(&face);
         assert!(
-            text.contains("`verify` after a successful `web_fetch` call"),
+            text.contains("`history` after a successful `web_fetch` call"),
             "{text}"
         );
     }
@@ -364,8 +362,8 @@ mod tests {
             "name": "t",
             "tools": {"resident": [], "deferred": [
                 {"name": "web_fetch", "capability": "fetch a web page as text"}],
-                "triggered": ["verify"]},
-            "triggers": [{"tool": "web_fetch", "mount": ["verify"]}]
+                "triggered": ["history"]},
+            "triggers": [{"tool": "web_fetch", "mount": ["history"]}]
         }));
         let text = roster(&face);
         assert!(

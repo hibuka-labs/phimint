@@ -134,7 +134,7 @@ async fn the_model_steps_code_cells_and_the_session_survives_between_them() {
     let script = vec![
         tool_call(
             "call_cells_1",
-            "code_cell",
+            "Cell",
             cells(&[
                 ("bind", "x = 41"),
                 ("print", "print(x + 1)"),
@@ -142,11 +142,7 @@ async fn the_model_steps_code_cells_and_the_session_survives_between_them() {
                 ("shell", "sh.run(\"echo dogfood\")"),
             ]),
         ),
-        tool_call(
-            "call_cells_2",
-            "code_cell",
-            cells(&[("reuse", "print(x * 2)")]),
-        ),
+        tool_call("call_cells_2", "Cell", cells(&[("reuse", "print(x * 2)")])),
         vec![
             StreamChunk::Text("42 and 82 confirmed.".to_string()),
             StreamChunk::Stop {
@@ -180,7 +176,7 @@ async fn the_model_steps_code_cells_and_the_session_survives_between_them() {
         Default::default(),
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
-        None, // throttle (off in tests)
+        None,                                               // throttle (off in tests)
     )
     .await
     .unwrap();

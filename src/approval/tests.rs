@@ -126,73 +126,53 @@ fn classify_sees_writing_forms_of_reading_utilities() {
 #[test]
 fn classify_request_auto_approves_read_tools() {
     // Reads and safe shell never reach the handler — no prompt, ever.
-    assert!(classify_request("read_file", &serde_json::json!({})).is_none());
+    assert!(classify_request("Read", &serde_json::json!({})).is_none());
     assert!(classify_request("search", &serde_json::json!({})).is_none());
-    assert!(
-        classify_request(
-            "execute_command",
-            &serde_json::json!({"command": "cargo check"})
-        )
-        .is_none()
-    );
+    assert!(classify_request("Shell", &serde_json::json!({"command": "cargo check"})).is_none());
 }
 
 #[test]
 fn classify_request_prompts_on_writes() {
-    let req = classify_request("write_file", &serde_json::json!({"path": "src/lib.rs"}))
-        .expect("write_file should prompt");
+    let req = classify_request("Edit", &serde_json::json!({"path": "src/lib.rs"}))
+        .expect("Edit should prompt");
     assert_eq!(req.risk_level, RiskLevel::Sensitive);
-    assert_eq!(req.action_key.as_deref(), Some("write_file:src/lib.rs"));
+    assert_eq!(req.action_key.as_deref(), Some("Edit:src/lib.rs"));
     assert!(req.message.contains("src/lib.rs"));
 }
 
 #[test]
 fn write_approval_key_is_scoped_to_path() {
     // `AllowAlways` must grant a narrow standing approval (this file), not
-    // every write_file — two different paths must produce different keys.
-    let a = classify_request("write_file", &serde_json::json!({"path": "src/cache.rs"})).unwrap();
-    let b = classify_request("write_file", &serde_json::json!({"path": "src/logging.rs"})).unwrap();
-    assert_eq!(a.action_key.as_deref(), Some("write_file:src/cache.rs"));
-    assert_eq!(b.action_key.as_deref(), Some("write_file:src/logging.rs"));
+    // every Edit — two different paths must produce different keys.
+    let a = classify_request("Edit", &serde_json::json!({"path": "src/cache.rs"})).unwrap();
+    let b = classify_request("Edit", &serde_json::json!({"path": "src/logging.rs"})).unwrap();
+    assert_eq!(a.action_key.as_deref(), Some("Edit:src/cache.rs"));
+    assert_eq!(b.action_key.as_deref(), Some("Edit:src/logging.rs"));
     assert_ne!(a.action_key, b.action_key);
 }
 
 #[test]
 fn command_approval_key_is_scoped_to_command() {
-    let req = classify_request(
-        "execute_command",
-        &serde_json::json!({"command": "rm -rf /tmp/x"}),
-    )
-    .expect("rm should prompt");
+    let req = classify_request("Shell", &serde_json::json!({"command": "rm -rf /tmp/x"}))
+        .expect("rm should prompt");
     assert_eq!(req.risk_level, RiskLevel::Destructive);
     assert_eq!(
         req.action_key.as_deref(),
         Some("execute_command:rm -rf /tmp/x")
     );
     // Whitespace is normalised so `touch X` and `touch   X` share a key.
-    let a = classify_request(
-        "execute_command",
-        &serde_json::json!({"command": "touch  X"}),
-    )
-    .unwrap();
-    let b = classify_request(
-        "execute_command",
-        &serde_json::json!({"command": "touch X"}),
-    )
-    .unwrap();
+    let a = classify_request("Shell", &serde_json::json!({"command": "touch  X"})).unwrap();
+    let b = classify_request("Shell", &serde_json::json!({"command": "touch X"})).unwrap();
     assert_eq!(a.action_key, b.action_key);
 }
 
 #[test]
 fn classify_request_classifies_shell() {
     // Destructive command → Destructive risk; unknown → Sensitive.
-    let req = classify_request(
-        "execute_command",
-        &serde_json::json!({"command": "rm -rf /tmp/x"}),
-    )
-    .expect("rm should prompt");
+    let req = classify_request("Shell", &serde_json::json!({"command": "rm -rf /tmp/x"}))
+        .expect("rm should prompt");
     assert_eq!(req.risk_level, RiskLevel::Destructive);
-    let req = classify_request("execute_command", &serde_json::json!({"command": "make"}))
+    let req = classify_request("Shell", &serde_json::json!({"command": "make"}))
         .expect("make should prompt");
     assert_eq!(req.risk_level, RiskLevel::Sensitive);
 }
@@ -389,17 +369,14 @@ async fn auto_mode_policy_passes_everything() {
     let policy = policy.expect("policy present");
     assert!(
         policy
-            .evaluate_approval("write_file", &serde_json::json!({"path": "src/lib.rs"}))
+            .evaluate_approval("Edit", &serde_json::json!({"path": "src/lib.rs"}))
             .await
             .is_none(),
         "auto mode must never prompt — writes included"
     );
     assert!(
         policy
-            .evaluate_approval(
-                "execute_command",
-                &serde_json::json!({"command": "rm -rf /tmp/x"})
-            )
+            .evaluate_approval("Shell", &serde_json::json!({"command": "rm -rf /tmp/x"}))
             .await
             .is_none(),
         "auto mode must never prompt — destructive shell included"
@@ -408,7 +385,7 @@ async fn auto_mode_policy_passes_everything() {
     switch.set(RuntimeApprovalMode::Ask);
     assert!(
         policy
-            .evaluate_approval("write_file", &serde_json::json!({"path": "src/lib.rs"}))
+            .evaluate_approval("Edit", &serde_json::json!({"path": "src/lib.rs"}))
             .await
             .is_some(),
         "the flip must take effect on the next evaluate"
@@ -428,7 +405,7 @@ async fn ask_mode_queues_prompt_and_roundtrips() {
             handler
                 .approve(
                     ApprovalRequest {
-                        title: "write_file".to_string(),
+                        title: "Edit".to_string(),
                         message: "m".to_string(),
                         action_key: None,
                         risk_level: RiskLevel::Sensitive,
@@ -442,7 +419,7 @@ async fn ask_mode_queues_prompt_and_roundtrips() {
     });
 
     let item = queue_rx.recv().await.expect("request should be queued");
-    assert_eq!(item.request.title, "write_file");
+    assert_eq!(item.request.title, "Edit");
     item.decision_tx
         .send(ApprovalDecision::Deny)
         .expect("UI should be able to answer");
@@ -496,7 +473,7 @@ async fn deny_mode_denies_without_queueing() {
     let decision = handler
         .approve(
             ApprovalRequest {
-                title: "write_file".to_string(),
+                title: "Edit".to_string(),
                 message: "m".to_string(),
                 action_key: None,
                 risk_level: RiskLevel::Sensitive,
@@ -552,7 +529,7 @@ async fn sc6_ask_tier_external_prompts_even_in_auto_mode() {
     // Builtin writes still auto-pass in auto mode (unchanged behaviour).
     assert!(
         policy
-            .evaluate_approval("write_file", &serde_json::json!({"path": "a"}))
+            .evaluate_approval("Edit", &serde_json::json!({"path": "a"}))
             .await
             .is_none()
     );

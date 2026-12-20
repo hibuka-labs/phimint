@@ -749,10 +749,11 @@ fn the_composed_prompt_teaches_the_purpose_rule() {
     );
     assert!(
         prompt.contains("must carry a `purpose` argument"),
-        "the demanded tier (four heavy ops) must reach the model"
+        "the demanded tier (five heavy ops) must reach the model"
     );
     for tool in [
-        "`execute_command`",
+        "`Edit`",
+        "`Shell`",
         "`spawn_agent`",
         "`tool_register`",
         "`task_cancel`",
@@ -915,9 +916,9 @@ fn a_partial_face_composes_an_honest_prompt() {
         "t",
         &serde_json::json!({
             "name": "t",
-            "tools": {"resident": ["execute_command", "read_file"], "deferred": [],
-                      "triggered": ["verify", "task_output"]},
-            "triggers": [{"tool": "read_file", "mount": ["verify", "task_output"]}]
+            "tools": {"resident": ["Shell", "Read"], "deferred": [],
+                      "triggered": [ "task_output"]},
+            "triggers": [{"tool": "Read", "mount": [ "task_output"]}]
         }),
     )
     .unwrap();

@@ -72,7 +72,6 @@ async fn a_spawn_delivers_the_face_it_promises() {
             }),
             Some(model_store),
             None,
-            None,
             Default::default(),
             crate::agent::faces::FaceProfile::face_default(),
             None,
@@ -167,8 +166,8 @@ async fn a_child_kit_only_promises_names_on_the_face() {
             &json!({
                 "name": "lean",
                 "tools": {
-                    "resident": ["read_file", "search", "write_file", "edit_file",
-                                 "execute_command", "spawn_agent"],
+                    "resident": ["Read", "Edit",
+                                 "Shell", "spawn_agent"],
                     "deferred": [],
                     "triggered": []
                 },
@@ -197,7 +196,6 @@ async fn a_child_kit_only_promises_names_on_the_face() {
                 session_id: "child-spawn-lean".to_string(),
             }),
             Some(model_store),
-            None,
             None,
             Default::default(),
             lean,

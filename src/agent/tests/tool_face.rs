@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 /// carried into `face-default.json` verbatim). To mount one more tool,
 /// change this number **on purpose** and update
 /// notes/tool-adjustment-design.md.
-const INIT_MOUNTED_TOOLS: usize = 8;
+const INIT_MOUNTED_TOOLS: usize = 6;
 
 /// The named-only roster (face-default's `deferred` bucket), 2026-12-05:
 /// the six who stayed + five moved in from the old mounted face +
@@ -36,7 +36,7 @@ const NAMED_ONLY_TOOLS: usize = 16;
 /// 2026-12-07**: +`write_handoff` (the structured window-handoff writer,
 /// review F2/D3 — trigger bucket, mounts at rotation with the look-back
 /// tools).
-const TRIGGERED_TOOLS: usize = 7;
+const TRIGGERED_TOOLS: usize = 6;
 
 /// The production-shaped default build (token budget + model store + interact
 /// slot + code-exec) driven through one turn, so the mock provider captures
@@ -100,7 +100,6 @@ async fn capture_init_wire(
                 session_id: "tool-face-pin".to_string(),
             }),
             Some(Arc::clone(&model_store)),
-            None,
             None,
             Default::default(),
             profile.clone(), // the face under test
@@ -253,11 +252,11 @@ fn the_face_buckets_are_pinned() {
 /// machine-shaped, so the pin could only hold on the machine that wrote it
 /// (CI measured 12190 and went red for a reason that said nothing about
 /// the product). The normalized count is the same on every machine.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 12280;
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 12265;
 // 2026-12-18: re-pinned 28275 → 28187 (−88 bytes) — the purpose merge gave
 // code_cell one intent slot (per-cell `purpose`) and retired the injected
 // call-level `purpose`: two slots became one on purpose.
-const WIRE_TOOLS_SCHEMA_BYTES: usize = 14939;
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 12937;
 
 /// Value: protects=the §3.7 budget table's wire totals (system prompt +
 /// tool schema bytes); fails_when=the captured totals drift without this
@@ -395,7 +394,7 @@ async fn the_face_lite_face_is_pinned() {
     let mut expected: Vec<String> = face.resident().map(|s| s.to_string()).collect();
     expected.sort();
     assert_eq!(names, expected, "face-lite is its resident set (6 tools)");
-    assert_eq!(names.len(), 6, "face-lite is 6 mounted tools");
+    assert_eq!(names.len(), 4, "face-lite is 4 mounted tools");
 
     // The prompt teaches the face it has: no absent name anywhere (tool
     // teaching is always `backticked` — sweep every name off the face), the
@@ -412,11 +411,22 @@ async fn the_face_lite_face_is_pinned() {
     // *trigger-bucket* tool's description may still name an absent tool
     // (e.g. `notes_read` teaches `notes_write`) — those mount on events and
     // their prose lives with the tool impl, outside this seam.
+    // Name claim: the wire must not REGISTER an off-face tool. Description
+    // claim: prose must not name one in backticks (the teach form). A bare
+    // word like "diagnostics" in prose is not the tool name.
+    let wire_names: Vec<&str> = tools
+        .iter()
+        .filter_map(|d| d["function"]["name"].as_str())
+        .collect();
     let wire = serde_json::to_string(&tools).unwrap();
     for gone in names_off(&face) {
         assert!(
-            !wire.contains(gone),
+            !wire_names.contains(&gone),
             "the wire must not carry `{gone}` on this face: {wire}"
+        );
+        assert!(
+            !wire.contains(&format!("`{gone}`")),
+            "the wire must not teach `{gone}` on this face: {wire}"
         );
     }
     assert!(
@@ -428,8 +438,8 @@ async fn the_face_lite_face_is_pinned() {
         "the memory block goes with its tools:\n{prompt}"
     );
     assert!(
-        prompt.contains("One call must carry"),
-        "the surviving purpose tool is taught:\n{prompt}"
+        prompt.contains("Two calls must carry"),
+        "the surviving purpose tools are taught:\n{prompt}"
     );
     assert!(
         prompt.contains("They arrive on their own"),

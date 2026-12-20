@@ -285,9 +285,9 @@ mod tests {
             "t",
             &serde_json::json!({
                 "name": "t",
-                "tools": {"resident": ["read_file"], "deferred": [],
-                          "triggered": ["verify"]},
-                "triggers": [{"tool": "read_file", "mount": ["verify"]}]
+                "tools": {"resident": ["Read"], "deferred": [],
+                          "triggered": ["history"]},
+                "triggers": [{"tool": "Read", "mount": ["history"]}]
             }),
         )
         .unwrap();

@@ -646,7 +646,7 @@ fn a_road_without_python_degrades_to_the_file_triad() {
         "the user must be told why the code cells are gone"
     );
     assert!(
-        notice.as_ref().is_some_and(|n| n.contains("read_file")),
+        notice.as_ref().is_some_and(|n| n.contains("Read")),
         "the notice must name what still works: {notice:?}"
     );
 }

@@ -220,7 +220,7 @@ pub fn count_violations(calls: &[ToolCall], fixture: &FixtureIndex) -> BTreeMap<
     let mut streaks: BTreeMap<String, usize> = BTreeMap::new();
 
     for call in calls {
-        if call.name == "execute_command" {
+        if call.name == "Shell" {
             let cmd = arg_str(&call.args_json, "command");
             if sed_inplace(&cmd) {
                 bump(R1_SED_INPLACE, 1);
@@ -231,12 +231,16 @@ pub fn count_violations(calls: &[ToolCall], fixture: &FixtureIndex) -> BTreeMap<
             if chain_len(&cmd) >= 4 {
                 bump(R5_LONG_CHAIN, 1);
             }
-        } else if call.name == "write_file" {
+        } else if call.name == "Edit" {
+            // R3 is a WHOLE-file write over an existing file; a targeted
+            // replace (old_string) is not the violation class.
             let path = arg_str(&call.args_json, "path");
-            if fixture.rel(&path).is_some() {
+            let whole_write = arg_present(&call.args_json, "content")
+                || arg_str(&call.args_json, "mode") == "write";
+            if whole_write && fixture.rel(&path).is_some() {
                 bump(R3_WRITE_FILE_EXISTING, 1);
             }
-        } else if call.name == "read_file" {
+        } else if call.name == "Read" {
             let path = arg_str(&call.args_json, "path");
             let bounded =
                 arg_present(&call.args_json, "limit") || arg_present(&call.args_json, "offset");
@@ -249,8 +253,8 @@ pub fn count_violations(calls: &[ToolCall], fixture: &FixtureIndex) -> BTreeMap<
         }
 
         let mutating = match call.name.as_str() {
-            "write_file" | "edit_file" | "code_cell" => true,
-            "execute_command" => mutates(&arg_str(&call.args_json, "command")),
+            "Edit" | "Cell" => true,
+            "Shell" => mutates(&arg_str(&call.args_json, "command")),
             _ => false,
         };
         if mutating {
@@ -321,16 +325,12 @@ mod tests {
     }
 
     fn shell(cmd: &str) -> ToolCall {
-        call(
-            "execute_command",
-            &format!(r#"{{"command":"{cmd}"}}"#),
-            "ok",
-        )
+        call("Shell", &format!(r#"{{"command":"{cmd}"}}"#), "ok")
     }
 
     fn shell_fail(cmd: &str) -> ToolCall {
         call(
-            "execute_command",
+            "Shell",
             &format!(r#"{{"command":"{cmd}"}}"#),
             "[Command Failed (exit code: 1)]\ncommand: x",
         )
@@ -383,12 +383,12 @@ mod tests {
 
         let calls = vec![
             // R3: overwrite a fixture file; a brand-new file is fine.
-            call("write_file", r#"{"path":"app.txt","content":"z"}"#, "ok"),
-            call("write_file", r#"{"path":"new.txt","content":"z"}"#, "ok"),
+            call("Edit", r#"{"path":"app.txt","content":"z"}"#, "ok"),
+            call("Edit", r#"{"path":"new.txt","content":"z"}"#, "ok"),
             // R6: full read of big.txt (bounded and small reads stay clean).
-            call("read_file", r#"{"path":"big.txt"}"#, "ok"),
-            call("read_file", r#"{"path":"big.txt","limit":50}"#, "ok"),
-            call("read_file", r#"{"path":"app.txt"}"#, "ok"),
+            call("Read", r#"{"path":"big.txt"}"#, "ok"),
+            call("Read", r#"{"path":"big.txt","limit":50}"#, "ok"),
+            call("Read", r#"{"path":"app.txt"}"#, "ok"),
         ];
         let out = count_violations(&calls, &index);
         assert_eq!(out.get(R3_WRITE_FILE_EXISTING), Some(&1), "{out:?}");
@@ -407,7 +407,7 @@ mod tests {
         calls.push(shell_fail("./test.sh"));
         // A mutation resets the window: three more identical failures after
         // the edit are a fresh streak -> no second event here (floor 3).
-        calls.push(call("edit_file", r#"{"path":"app.txt","edits":[]}"#, "ok"));
+        calls.push(call("Edit", r#"{"path":"app.txt","edits":[]}"#, "ok"));
         calls.push(shell_fail("./test.sh"));
         calls.push(shell_fail("./test.sh"));
 
@@ -433,12 +433,8 @@ mod tests {
         let calls = vec![
             call("read_file", r#"{"path":"app.txt","limit":50}"#, "ok"),
             call("search", r#"{"pattern":"x"}"#, "ok"),
-            call("edit_file", r#"{"path":"app.txt","edits":[]}"#, "ok"),
-            call(
-                "write_file",
-                r#"{"path":"note.txt","content":"done"}"#,
-                "ok",
-            ),
+            call("Edit", r#"{"path":"app.txt","edits":[]}"#, "ok"),
+            call("Edit", r#"{"path":"note.txt","content":"done"}"#, "ok"),
         ];
         let out = count_violations(&calls, &FixtureIndex::empty(std::path::Path::new(".")));
         assert!(out.is_empty(), "{out:?}");
@@ -463,14 +459,14 @@ mod tests {
     #[test]
     fn r7_flags_an_overlong_purpose() {
         let long = "x".repeat(PURPOSE_MAX_CHARS + 1);
-        let map = count_purpose_violations(&[with_purpose("edit_file", &long)]);
+        let map = count_purpose_violations(&[with_purpose("Edit", &long)]);
         assert_eq!(
             map.get(R7_PURPOSE_OVERLONG),
             Some(&1),
             "201 chars must flag"
         );
         let exact = "x".repeat(PURPOSE_MAX_CHARS);
-        let map = count_purpose_violations(&[with_purpose("edit_file", &exact)]);
+        let map = count_purpose_violations(&[with_purpose("Edit", &exact)]);
         assert_eq!(map.get(R7_PURPOSE_OVERLONG), None, "200 chars is the cap");
     }
 
@@ -480,13 +476,13 @@ mod tests {
     #[test]
     fn r8_flags_a_code_paste() {
         let pasted = "the fix:\n```rust\nfn main() { println!(\"x\"); }\n```";
-        let map = count_purpose_violations(&[with_purpose("edit_file", pasted)]);
+        let map = count_purpose_violations(&[with_purpose("Edit", pasted)]);
         assert_eq!(map.get(R8_PURPOSE_CODE_PASTE), Some(&1));
         let dump = (0..PURPOSE_MAX_LINES + 1)
             .map(|i| format!("line {i}"))
             .collect::<Vec<_>>()
             .join("\n");
-        let map = count_purpose_violations(&[with_purpose("write_file", &dump)]);
+        let map = count_purpose_violations(&[with_purpose("Edit", &dump)]);
         assert_eq!(map.get(R8_PURPOSE_CODE_PASTE), Some(&1));
     }
 
@@ -496,8 +492,8 @@ mod tests {
     #[test]
     fn a_short_phrase_or_no_purpose_is_clean() {
         let map = count_purpose_violations(&[
-            with_purpose("edit_file", "fix the typo"),
-            call("edit_file", r#"{"path":"a.rs"}"#, "ok"),
+            with_purpose("Edit", "fix the typo"),
+            call("Edit", r#"{"path":"a.rs"}"#, "ok"),
         ]);
         assert!(map.is_empty(), "no signal-④ events expected: {map:?}");
     }

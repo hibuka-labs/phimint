@@ -497,7 +497,7 @@ fn child_config_wiring_write_open_and_notes_excluded() {
     // is the gate (see `CellSessions`), not an exclusion entry.
     for cfg in [&ask, &auto] {
         assert!(
-            !cfg.child_excluded_tools.iter().any(|e| e == "code_cell"),
+            !cfg.child_excluded_tools.iter().any(|e| e == "Cell"),
             "sub-agents read via their own read-only code cells"
         );
     }
@@ -539,7 +539,7 @@ fn child_config_threads_the_withhold_threshold() {
 #[test]
 fn child_read_pair_rides_every_kit() {
     let cfg = child_multi_agent_config(true, &browser_tool_names(), 16_000, 8_000);
-    for t in ["read_file", "list_files"] {
+    for t in ["Read", "list_files"] {
         assert!(
             !cfg.child_excluded_tools.iter().any(|e| e == t),
             "{t} is the single-file vehicle and stays on the child menu"
@@ -552,7 +552,7 @@ fn child_read_pair_rides_every_kit() {
         &cfg.child_excluded_tools,
         &cfg.control.write_tools,
     );
-    for t in ["read_file", "list_files"] {
+    for t in ["Read", "list_files"] {
         assert!(
             !res.excluded_tools.contains(t),
             "{t} stays on the menu even for a write child"
@@ -565,14 +565,8 @@ fn child_read_pair_rides_every_kit() {
 /// (notes.* included) -- this pins the behaviour for read-only scenarios like /review.
 #[test]
 fn critical_default_spawn_children_get_no_write_tools() {
-    let write_tools = ["write_file", "edit_file", "execute_command"];
-    let mutating = [
-        "write_file",
-        "edit_file",
-        "execute_command",
-        "notes_write",
-        "notes_append_to_file",
-    ];
+    let write_tools = ["Edit", "Shell"];
+    let mutating = ["Edit", "Shell", "notes_write", "notes_append_to_file"];
     for cfg in [
         child_multi_agent_config(true, &browser_tool_names(), 16_000, 8_000),
         child_multi_agent_config(false, &browser_tool_names(), 16_000, 8_000),
@@ -610,7 +604,7 @@ fn ask_mode_write_request_exempts_write_tools() {
         &cfg.child_excluded_tools,
         &cfg.control.write_tools,
     );
-    for t in ["write_file", "edit_file", "execute_command"] {
+    for t in ["Edit", "Shell"] {
         assert!(
             !res.excluded_tools.contains(t),
             "a write sub-agent needs {t}"
@@ -675,7 +669,7 @@ fn auto_mode_write_request_exempts_write_tools() {
         &cfg.child_excluded_tools,
         &cfg.control.write_tools,
     );
-    for t in ["write_file", "edit_file", "execute_command"] {
+    for t in ["Edit", "Shell"] {
         assert!(
             !res.excluded_tools.contains(t),
             "auto write child needs {t}"

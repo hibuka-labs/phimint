@@ -262,34 +262,34 @@ fn frame_reel() {
     snap(&mut app);
 
     app.handle_event(TuiEvent::Runtime(reel_tool_started(
-        "read_file",
+        "Read",
         r#"{"path":"src/ui/bg_wake.rs"}"#,
     )));
     snap(&mut app);
     app.handle_event(TuiEvent::Runtime(reel_tool_finished(
-        "read_file",
+        "Read",
         "Read 292 lines",
     )));
     snap(&mut app);
 
     app.handle_event(TuiEvent::Runtime(reel_tool_started(
-        "edit_file",
+        "Edit",
         r#"{"path":"src/ui/bg_wake_tests.rs"}"#,
     )));
     snap(&mut app);
     app.handle_event(TuiEvent::Runtime(reel_tool_finished(
-        "edit_file",
+        "Edit",
         "Applied edit",
     )));
     snap(&mut app);
 
     app.handle_event(TuiEvent::Runtime(reel_tool_started(
-        "execute_command",
+        "Shell",
         r#"{"command":"cargo test bg_wake","background":false}"#,
     )));
     snap(&mut app);
     app.handle_event(TuiEvent::Runtime(reel_tool_finished(
-        "execute_command",
+        "Shell",
         "test result: ok. 14 passed; 0 failed",
     )));
     snap(&mut app);
@@ -387,56 +387,56 @@ fn frame_reel_article() {
     snap(&mut app);
 
     app.handle_event(TuiEvent::Runtime(reel_tool_started(
-        "execute_command",
+        "Shell",
         r#"{"command":"cargo test","background":false}"#,
     )));
     snap(&mut app);
     app.handle_event(TuiEvent::Runtime(reel_tool_finished(
-        "execute_command",
+        "Shell",
         "test result: FAILED. 1 failed; 4 passed",
     )));
     snap(&mut app);
 
     app.handle_event(TuiEvent::Runtime(reel_tool_started(
-        "read_file",
+        "Read",
         r#"{"path":"src/parser.rs"}"#,
     )));
     snap(&mut app);
     app.handle_event(TuiEvent::Runtime(reel_tool_finished(
-        "read_file",
+        "Read",
         "Read 214 lines",
     )));
     snap(&mut app);
 
     app.handle_event(TuiEvent::Runtime(reel_tool_started(
-        "edit_file",
+        "Edit",
         r#"{"path":"src/parser.rs"}"#,
     )));
     snap(&mut app);
     app.handle_event(TuiEvent::Runtime(reel_tool_finished(
-        "edit_file",
+        "Edit",
         "Applied edit (+3 -1)",
     )));
     snap(&mut app);
 
     app.handle_event(TuiEvent::Runtime(reel_tool_started(
-        "edit_file",
+        "Edit",
         r#"{"path":"tests/parser.rs"}"#,
     )));
     snap(&mut app);
     app.handle_event(TuiEvent::Runtime(reel_tool_finished(
-        "edit_file",
+        "Edit",
         "Applied edit (+12)",
     )));
     snap(&mut app);
 
     app.handle_event(TuiEvent::Runtime(reel_tool_started(
-        "execute_command",
+        "Shell",
         r#"{"command":"cargo test","background":false}"#,
     )));
     snap(&mut app);
     app.handle_event(TuiEvent::Runtime(reel_tool_finished(
-        "execute_command",
+        "Shell",
         "test result: ok. 5 passed; 0 failed",
     )));
     snap(&mut app);

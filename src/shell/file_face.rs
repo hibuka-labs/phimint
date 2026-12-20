@@ -59,10 +59,10 @@ use serde_json::Value;
 use crate::model::config::CodeExecMode;
 
 /// The file-operation triad: the single-file vehicle.
-pub(crate) const FILE_TRIAD: [&str; 3] = ["read_file", "list_files", "write_file"];
+pub(crate) const FILE_TRIAD: [&str; 3] = ["Read", "list_files", "Edit"];
 
 /// The code road's tool name on the tool road (wire name, agent-works).
-const CODE_CELL_TOOL: &str = "code_cell";
+const CODE_CELL_TOOL: &str = "Cell";
 
 /// Env-death markers of the code road as they ride the model-visible error
 /// text (`ExecError::Worker` renders as `worker error: {inner}`). Only
@@ -215,7 +215,7 @@ fn set_startup_notice(msg: String) {
 /// what is missing rather than what "took over".
 #[cfg(feature = "code-exec")]
 const DEGRADE_NOTICE: &str = "code cells need Python 3 - none found (checked CODEXEC_PYTHON, \
-    python3, python). code_cell stays unloaded; read_file/list_files/write_file cover file work \
+    python3, python). Cell stays unloaded; Read/list_files/Edit cover file work \
     as always. Install Python 3 and restart to get code cells";
 
 /// PATH lookup that never spawns (Windows preflight). A bare name is checked
@@ -527,12 +527,7 @@ mod tests {
         FILE_TRIAD
             .iter()
             .map(|n| tool_def(n))
-            .chain([
-                tool_def(CODE_CELL_TOOL),
-                tool_def("edit_file"),
-                tool_def("search"),
-                tool_def("execute_command"),
-            ])
+            .chain([tool_def(CODE_CELL_TOOL), tool_def("Shell")])
             .collect()
     }
 
@@ -582,7 +577,7 @@ mod tests {
         drop_tools(&mut tools, &FILE_TRIAD);
         assert_eq!(
             names_of(&tools),
-            vec![CODE_CELL_TOOL, "edit_file", "search", "execute_command"],
+            vec![CODE_CELL_TOOL, "Shell"],
             "the triad goes, everything else stays"
         );
     }
@@ -593,14 +588,7 @@ mod tests {
         drop_tools(&mut tools, &[CODE_CELL_TOOL]);
         assert_eq!(
             names_of(&tools),
-            vec![
-                "read_file",
-                "list_files",
-                "write_file",
-                "edit_file",
-                "search",
-                "execute_command"
-            ],
+            vec!["Read", "list_files", "Edit", "Shell"],
             "the file floor never rides the code cell's cut"
         );
     }
@@ -609,10 +597,7 @@ mod tests {
     fn names_outside_the_wire_shape_pass_through() {
         // The filter only reads the OpenAI-style {"function": {"name": …}}
         // shape; anything else is not a managed name and stays.
-        let mut tools = vec![
-            tool_def("read_file"),
-            serde_json::json!({"name": "read_file"}),
-        ];
+        let mut tools = vec![tool_def("Read"), serde_json::json!({"name": "Read"})];
         drop_tools(&mut tools, &FILE_TRIAD);
         assert_eq!(tools.len(), 1, "only the managed shape is filtered");
     }
@@ -702,7 +687,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             names_of(&ctx.tools).len(),
-            7,
+            5,
             "default face: the whole menu rides"
         );
 
@@ -718,14 +703,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             names_of(&ctx.tools),
-            vec![
-                "read_file",
-                "list_files",
-                "write_file",
-                "edit_file",
-                "search",
-                "execute_command"
-            ],
+            vec!["Read", "list_files", "Edit", "Shell"],
             "code cell dead: it leaves, the file tools stay"
         );
     }
@@ -740,7 +718,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             names_of(&ctx.tools),
-            vec![CODE_CELL_TOOL, "edit_file", "search", "execute_command"],
+            vec![CODE_CELL_TOOL, "Shell"],
             "code alive: the triad is off the wire"
         );
 
@@ -755,14 +733,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             names_of(&ctx.tools),
-            vec![
-                "read_file",
-                "list_files",
-                "write_file",
-                "edit_file",
-                "search",
-                "execute_command"
-            ],
+            vec!["Read", "list_files", "Edit", "Shell"],
             "code dead: the file tools load back and the dead cell leaves"
         );
     }
@@ -778,7 +749,7 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            names_of(&ctx.tools).contains(&"read_file"),
+            names_of(&ctx.tools).contains(&"Read"),
             "the triad stays even under the =code face without an engine"
         );
     }
@@ -803,7 +774,7 @@ mod tests {
             let msg = notice.expect("degrading must be announced");
             assert!(msg.contains("Python 3"), "{msg}");
             assert!(msg.contains("CODEXEC_PYTHON"), "{msg}");
-            assert!(msg.contains("read_file/list_files/write_file"), "{msg}");
+            assert!(msg.contains("Read/list_files/Edit"), "{msg}");
             assert!(!msg.contains("Fell back"), "{msg}");
         }
         // Configured off is the user's decision — silent.

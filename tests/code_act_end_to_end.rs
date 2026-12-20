@@ -189,12 +189,11 @@ async fn the_model_acts_in_code_and_the_session_survives_between_steps() {
         }),
         None,
         None,
-        None, // writes_possible: no approval switch in tests, so always writable
         Default::default(),
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
         None,                                               // max_turns: the shipped backstop
-        None, // throttle (off in tests)
+        None,                                               // throttle (off in tests)
     )
     .await
     .unwrap();
@@ -249,7 +248,7 @@ async fn the_model_acts_in_code_and_the_session_survives_between_steps() {
     );
     assert!(
         !first.contains("run code cells in a resident Python session"),
-        "the code_cell bullet must be gone on the act road:\n{first}"
+        "the Cell bullet must be gone on the act road:\n{first}"
     );
 
     // The menu is the other half of the swap: no `code_cell` tool on this
@@ -258,17 +257,17 @@ async fn the_model_acts_in_code_and_the_session_survives_between_steps() {
     // are the chain path, and the prompt teaches the dispatch rule).
     let menu = provider.menu_text();
     assert!(
-        !menu.contains("\"code_cell\""),
-        "the act road's menu must not carry code_cell:\n{menu}"
+        !menu.contains("\"Cell\""),
+        "the act road's menu must not carry Cell:\n{menu}"
     );
-    for name in ["\"read_file\"", "\"write_file\""] {
+    for name in ["\"Read\"", "\"Edit\""] {
         assert!(
             menu.contains(name),
-            "the file triad must ride the act road's menu ({name}):\n{menu}"
+            "the file vehicle must ride the act road's menu ({name}):\n{menu}"
         );
     }
     assert!(
-        menu.contains("\"edit_file\""),
+        menu.contains("\"Shell\""),
         "ordinary tools must stay on the menu:\n{menu}"
     );
 
@@ -395,12 +394,11 @@ async fn the_file_chain_lands_whole_in_one_step_with_no_code_cell_in_the_menu() 
         }),
         None,
         None,
-        None, // writes_possible: no approval switch in tests, so always writable
         Default::default(),
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
         None,                                               // max_turns: the shipped backstop
-        None, // throttle (off in tests)
+        None,                                               // throttle (off in tests)
     )
     .await
     .unwrap();
@@ -447,12 +445,12 @@ async fn the_file_chain_lands_whole_in_one_step_with_no_code_cell_in_the_menu() 
     let menu = provider.menu_text();
     assert!(
         !menu.contains("\"code_cell\""),
-        "判别门: the menu must not carry code_cell:\n{menu}"
+        "判别门: the menu must not carry Cell:\n{menu}"
     );
     // The file pair rides this menu (listing rides the shell since the 2026-12-18 menu cut; child kits keep the triad) — the whole chain
     // landed in one code step by the prompt's dispatch rule, not because the
     // wire withheld the single-file tools.
-    for name in ["\"read_file\"", "\"write_file\""] {
+    for name in ["\"Read\"", "\"Edit\""] {
         assert!(
             menu.contains(name),
             "判别门: the file pair rides the menu beside the code road ({name}):\n{menu}"
@@ -524,12 +522,11 @@ async fn the_menu_schema_tax_account_names_the_per_request_bytes() {
         }),
         None,
         None,
-        None, // writes_possible
         Default::default(),
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
         None,                                               // max_turns: the shipped backstop
-        None, // throttle (off in tests)
+        None,                                               // throttle (off in tests)
     )
     .await
     .unwrap();
@@ -570,12 +567,11 @@ async fn the_menu_schema_tax_account_names_the_per_request_bytes() {
         }),
         None,
         None,
-        None, // writes_possible
         Default::default(),
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
         None,                                               // max_turns: the shipped backstop
-        None, // throttle (off in tests)
+        None,                                               // throttle (off in tests)
     )
     .await
     .unwrap();
@@ -593,8 +589,8 @@ async fn the_menu_schema_tax_account_names_the_per_request_bytes() {
     let tool_menu = tool_provider.menu_text();
     let act_menu = act_provider.menu_text();
     assert!(
-        tool_menu.contains("\"code_cell\""),
-        "the tool road must carry code_cell:\n{tool_menu}"
+        tool_menu.contains("\"Cell\""),
+        "the tool road must carry Cell:\n{tool_menu}"
     );
     assert!(
         !act_menu.contains("\"code_cell\""),
@@ -625,9 +621,9 @@ async fn the_menu_schema_tax_account_names_the_per_request_bytes() {
     let tax = tool_bytes - act_bytes;
     let cell_bytes = shares
         .iter()
-        .find(|(n, _)| n == "code_cell")
+        .find(|(n, _)| n == "Cell")
         .map(|(_, b)| *b)
-        .expect("code_cell is on the tool road's menu");
+        .expect("Cell is on the tool road's menu");
     let act_tools = serde_json::from_str::<serde_json::Value>(&act_menu)
         .expect("act menu is a JSON array")
         .as_array()

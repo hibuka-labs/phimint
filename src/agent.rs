@@ -26,7 +26,7 @@ use crate::shell::skills::{
     ActiveSkillSet, SkillResolver, SkillTelemetry, SkillTool, render_catalog,
 };
 use crate::tools::diagnostics::DiagnosticsTool;
-use crate::tools::{repomap::RepoMapTool, ripgrep::RipgrepTool};
+use crate::tools::repomap::RepoMapTool;
 use code_intel::lsp::{ClientInfo, LspManager, LspServerSpec};
 use phi_kernel_tools::background_shell::{BackgroundTaskRegistry, TaskCancelTool, TaskOutputTool};
 use phi_kernel_tools::context_rotation::{
@@ -52,7 +52,6 @@ mod code_road;
 pub mod deferred;
 mod diagnostics_push;
 pub mod faces;
-pub mod gate;
 mod instructions;
 /// The QuickJS fallback's host-call seam (see the JS code-road design).
 #[cfg(feature = "code-exec-js")]
@@ -67,7 +66,6 @@ pub mod wrap_up;
 
 pub use budget::TokenBudgetOptions;
 pub use build::{BuildOutput, build, build_with_code_exec};
-pub use gate::{VerifyGateConfig, VerifyGateMiddleware};
 pub use prompt::compose_system_prompt;
 
 #[cfg(test)]

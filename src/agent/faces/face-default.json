@@ -1,9 +1,8 @@
 {
   "name": "face-default",
   "tools": {
-    "resident": ["tool_search", "ask_user", "read_file",
-                 "write_file", "edit_file", "search",
-                 "execute_command", "code_cell"],
+    "resident": ["tool_search", "ask_user", "Read",
+                 "Edit", "Shell", "Cell"],
     "deferred": [
       {"name": "view_image", "capability": "read a picture's contents"},
       {"name": "send_message", "capability": "delegate independent work to a sub-agent"},
@@ -22,14 +21,13 @@
       {"name": "task_cancel", "capability": "stop a background task"},
       {"name": "web_fetch", "capability": "fetch a web page as text"}
     ],
-    "triggered": ["verify", "diagnostics", "history", "notes_read",
+    "triggered": ["diagnostics", "history", "notes_read",
                   "write_handoff", "task_output", "task_input"]
   },
   "triggers": [
-    {"tool": "edit_file", "mount": ["verify", "diagnostics"]},
-    {"tool": "write_file", "mount": ["verify", "diagnostics"]},
-    {"tool": "code_cell", "mount": ["verify", "diagnostics"]},
-    {"tool": "execute_command", "when": {"pty": true},
+    {"tool": "Edit", "mount": ["diagnostics"]},
+    {"tool": "Cell", "mount": ["diagnostics"]},
+    {"tool": "Shell", "when": {"pty": true},
       "mount": ["task_output", "task_input"]},
     {"on": "window_rotation",
       "mount": ["history", "notes_read", "write_handoff"]},

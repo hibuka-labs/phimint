@@ -20,7 +20,6 @@ pub mod shell;
 pub mod tips;
 pub mod tools;
 pub mod update;
-pub mod verify_ledger;
 
 /// Shared test helpers (path shapes that hold on every platform).
 ///

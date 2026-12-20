@@ -83,7 +83,6 @@ pub async fn build(
         token_budget_opts,
         model_store,
         router,
-        None,
         wrap_up,
         profile,
         ttfb_timeout,
@@ -125,7 +124,6 @@ pub async fn build_with_code_exec(
     // not a flag: the approval mode is a live switch (Shift+Tab), so this is
     // re-read every turn. `None` means "writes are always possible" (tests
     // have no switch to consult).
-    _writes_possible: Option<crate::agent::gate::WritesProbe>,
     // The wrap-up nudge's window and off switch — the product's resolved
     // config (CLI over `config.json` over the measured default, see
     // `WrapUpNudgeConfig::resolve`). Mounted as-is below.
@@ -357,46 +355,6 @@ pub async fn build_with_code_exec(
     // builder here.
     let guard_client = Arc::clone(&llm_client);
 
-    // The verify gate's shared evidence ledger (design §5.3): the `verify` tool
-    // records what it ran and whether it passed — it is the only component that
-    // knows the exit code — and `agent::gate` reads freshness at hand-back time.
-    // One instance for both, or the gate could never see the tool's evidence.
-    let verify_ledger = Arc::new(std::sync::Mutex::new(
-        crate::verify_ledger::EvidenceLedger::new(),
-    ));
-    {
-        // Whether this workspace has a compile layer is asked LIVE, not
-        // snapshotted at startup: a session that starts in an empty directory
-        // creates the project it later compiles, and a startup answer kept the
-        // gate asleep for the whole session (dogfood 20261113_02a8f11b — the
-        // gate never woke, so a hand-back passed with no green light behind
-        // it). `false` switches the gate to its honest "nothing to verify
-        // against" path instead of nagging for a verification that cannot
-        // exist.
-        //
-        // Resolved, not table-looked-up: a project can supply its own command
-        // even when the language table has none for it (a Makefile `check`
-        // target, `.phimint.toml`). See `code_intel::lang::resolve_verify_command`.
-        let probe_root = workspace_root.clone();
-        let probe = crate::verify_ledger::CompileLayerProbe::new(move || {
-            code_intel::lang::resolve_verify_command(&probe_root).is_some()
-        });
-        verify_ledger
-            .lock()
-            .expect("verify ledger lock poisoned")
-            .set_compile_layer_probe(probe);
-        // The startup answer stays in the log for the trail — the probe
-        // re-asks later, so the two may differ.
-        let resolved = code_intel::lang::resolve_verify_command(&workspace_root);
-        tracing::info!(
-            workspace = %workspace_root.display(),
-            has_compile_layer = resolved.is_some(),
-            verify_command = resolved.as_ref().map(|v| v.command.as_str()).unwrap_or(""),
-            verify_command_source = resolved.as_ref().map(|v| v.source.label()).unwrap_or(""),
-            "verify gate: workspace compile layer at startup"
-        );
-    }
-
     // Token-budget context management: when enabled, use window rotation +
     // history/notes tools instead of LLM-based summarization.
     let mut tool_output_cap = 4_000usize;
@@ -575,7 +533,7 @@ pub async fn build_with_code_exec(
     // names phi-agent's base builder registers unconditionally
     // (`update_plan`, `view_image`).
     let mut face_tools: Vec<Arc<dyn phi_agent::Tool>> = Vec::new();
-    if profile.has("execute_command") {
+    if profile.has("Shell") {
         face_tools.push(Arc::new(
             LocalShellTool::new(shell_timeout_ms)
                 .with_registry(bg_registry.clone())
@@ -606,9 +564,6 @@ pub async fn build_with_code_exec(
             }
         }));
     }
-    if profile.has("search") {
-        face_tools.push(Arc::new(RipgrepTool::new(workspace_root.clone())));
-    }
     if profile.has("repo_map") {
         face_tools.push(Arc::new(RepoMapTool::new(workspace_root.clone())));
     }
@@ -616,16 +571,6 @@ pub async fn build_with_code_exec(
     // web trio — deferred like the rest of the web family.
     if profile.has("web_fetch") {
         face_tools.push(Arc::new(crate::tools::web_fetch::WebFetchTool::new()));
-    }
-    // verify gate, mechanism half (design §5.2): spawn the project's
-    // compile-level check directly and record the real exit code in the
-    // shared ledger. It is the only component that can mint a green light,
-    // which is what lets `agent::gate` never have to trust a claim.
-    if profile.has("verify") {
-        face_tools.push(Arc::new(crate::tools::verify::VerifyTool::new(
-            workspace_root.clone(),
-            Arc::clone(&verify_ledger),
-        )));
     }
     let mut builder = builder;
     for tool in face_tools {
@@ -683,7 +628,6 @@ pub async fn build_with_code_exec(
         // error), and the miss shrinks as models improve while the friction
         // does not. Dormant, not deleted — restore with the parked prompt
         // rules in `src/agent/tests/prompt.rs` if the tail shows up again.
-        // .middleware(crate::agent::gate::VerifyGateMiddleware::new(...))
         // Wrap-up nudge: the mirror of `reasoning_only_nudge`. That one fires
         // when the model thinks without acting; this one fires when it acts
         // without saying anything — a run of turns whose reply text is empty.

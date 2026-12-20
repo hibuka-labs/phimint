@@ -31,7 +31,5 @@ pub mod current_model;
 pub mod diagnostics;
 pub mod display_class;
 pub mod repomap;
-pub mod ripgrep;
 pub mod tool_register;
-pub mod verify;
 pub mod web_fetch;

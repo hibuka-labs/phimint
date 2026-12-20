@@ -49,7 +49,6 @@ async fn wire_tool_names(plan: RoadPlan) -> Vec<String> {
             }),
             None,
             None,
-            None,
             Default::default(),
             crate::agent::faces::FaceProfile::face_default(),
             None,

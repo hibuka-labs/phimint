@@ -24,8 +24,7 @@ use phi_agent_tui::ToolDisplay;
 /// 调用行隐藏的工具（结果行默认留下）。
 pub const HIDE_CALLS: &[&str] = &[
     // 只reads/search/structure/diagnostics: the call is process
-    "read_file",
-    "search",
+    "Read",
     "repo_map",
     "diagnostics",
     "memory_read",
@@ -99,8 +98,10 @@ pub const VERBOSE: ToolDisplay = ToolDisplay {
 /// radius), delegation (costs money), plugin mount (installs executable
 /// code), kill (someone else's work).
 pub const PURPOSE_REQUIRED: &[&str] = &[
+    // file mutation — one line naming why this change happens (kernel-enforced)
+    "Edit",
     // execution — a command could do anything
-    "execute_command",
+    "Shell",
     // delegation — dispatched work spends money and time
     "spawn_agent",
     // plugin mount — installs executable code
@@ -113,9 +114,6 @@ pub const PURPOSE_REQUIRED: &[&str] = &[
 /// consent dialog) — `purpose` rides as a voluntary channel (optional
 /// property, never demanded). A call that skips it audits as "unstated".
 pub const PURPOSE_OPTIONAL: &[&str] = &[
-    // file mutation — the diff is the intent
-    "write_file",
-    "edit_file",
     // self-notes are still writes
     "memory_write",
     "memory_delete",
@@ -125,7 +123,6 @@ pub const PURPOSE_OPTIONAL: &[&str] = &[
     "update_plan",
     "task_input",
     // execution whose payload IS the intent (the check)
-    "verify",
     // sub-agent lifecycle — the message content is the intent; closing
     // tidies up (`task_cancel` is the killer, and it stays required)
     "send_message",
@@ -159,8 +156,7 @@ pub const PURPOSE_OPTIONAL: &[&str] = &[
 /// their label some other way (`code_cell`: inside the cell).
 pub const PURPOSE_EXEMPT: &[&str] = &[
     // reads / searches / structure
-    "read_file",
-    "search",
+    "Read",
     "repo_map",
     "diagnostics",
     "view_image",
@@ -192,7 +188,7 @@ pub const PURPOSE_EXEMPT: &[&str] = &[
     // code_cell — the label lives inside the cell (per-cell `purpose`, the
     // 2026-12-18 merge): one intent slot on the wire, not two. An injected
     // call-level purpose here is exactly the mis-slot this merge retired.
-    "code_cell",
+    "Cell",
 ];
 
 /// The verdict carrier for the kernel's injection throat: three explicit
@@ -215,15 +211,14 @@ mod tests {
     fn the_taxonomy_is_pinned() {
         // writes/executions: both rows show (unlisted)
         for tool in [
-            "execute_command",
-            "code_cell",
-            "write_file",
-            "edit_file",
+            "Shell",
+            "Cell",
+            "Edit",
+            "Edit",
             "memory_write",
             "notes_write",
             "memory_delete",
             "close_agent",
-            "verify",
             "browser_navigate",
         ] {
             assert!(!TOOL_DISPLAY.hides_call(tool), "{tool} call shows");
@@ -232,7 +227,6 @@ mod tests {
         // findings: both rows hide too (the evidence layer lives behind
         // /audit; the screen keeps the conclusion layer)
         for tool in [
-            "search",
             "history_search_contents",
             "repo_map",
             "diagnostics",
@@ -243,7 +237,7 @@ mod tests {
         }
         // process summaries: both rows hide (the status bar still rolls)
         for tool in [
-            "read_file",
+            "Read",
             "list_files",
             "memory_read",
             "task_output",
@@ -273,8 +267,7 @@ mod tests {
     #[test]
     fn verbose_mode_hides_nothing() {
         for tool in [
-            "read_file",
-            "search",
+            "Read",
             "repo_map",
             "spawn_agent",
             "tool_search",
@@ -326,12 +319,7 @@ mod tests {
     #[test]
     fn the_required_tier_is_the_four_heavy_ops() {
         let policy = purpose_policy();
-        for tool in [
-            "execute_command",
-            "spawn_agent",
-            "tool_register",
-            "task_cancel",
-        ] {
+        for tool in ["Shell", "spawn_agent", "tool_register", "task_cancel"] {
             assert!(
                 PURPOSE_REQUIRED.contains(&tool),
                 "{tool} must be listed as required"
@@ -340,8 +328,8 @@ mod tests {
         }
         assert_eq!(
             PURPOSE_REQUIRED.len(),
-            4,
-            "B-3 case one pins the demanded column at four"
+            5,
+            "B-3 case one pins the demanded column at five"
         );
     }
 
@@ -354,9 +342,6 @@ mod tests {
     fn the_optional_tier_declares_without_demanding() {
         let policy = purpose_policy();
         for tool in [
-            "write_file",
-            "edit_file",
-            "verify",
             "memory_write",
             "notes_write",
             "update_plan",
@@ -390,11 +375,11 @@ mod tests {
     fn code_cell_declares_no_call_level_purpose() {
         let policy = purpose_policy();
         assert!(
-            PURPOSE_EXEMPT.contains(&"code_cell"),
+            PURPOSE_EXEMPT.contains(&"Cell"),
             "the merged face retires the injected channel"
         );
         assert!(
-            !policy.declares_purpose("code_cell"),
+            !policy.declares_purpose("Cell"),
             "one intent slot on the wire: the cell's own"
         );
     }
@@ -406,8 +391,7 @@ mod tests {
     fn read_class_verdicts_are_pinned() {
         let policy = purpose_policy();
         for tool in [
-            "read_file",
-            "search",
+            "Read",
             "repo_map",
             "diagnostics",
             "memory_read",

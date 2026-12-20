@@ -42,13 +42,11 @@ pub const KNOWN_TOOLS: &[&str] = &[
     "ask_user",
     "skill",
     "update_plan",
-    "read_file",
-    "write_file",
-    "edit_file",
+    "Read",
+    "Edit",
     "list_files",
-    "search",
-    "execute_command",
-    "code_cell",
+    "Shell",
+    "Cell",
     "spawn_agent",
     "repo_map",
     // named-only (deferred) family
@@ -65,7 +63,8 @@ pub const KNOWN_TOOLS: &[&str] = &[
     "task_cancel",
     "web_fetch",
     // event-mounted (triggered) family
-    "verify",
+    // (write_file / search / verify withdrawn 2026-12-20 — no name may
+    // resurrect them; the four organs absorbed their capabilities.)
     "diagnostics",
     "history",
     "notes_read",

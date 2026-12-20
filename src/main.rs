@@ -380,7 +380,6 @@ async fn run() -> Result<()> {
         approval::build_live_approval_with_workspace(
             &cli.approval,
             Some(base_dir.join("approvals.json")),
-            &workspace,
         );
     // tool-socket P3: ExternalState's ledger gate is this same gate (the
     // install confirmation surface reuses the same TUI approval queue, but
@@ -474,16 +473,6 @@ async fn run() -> Result<()> {
         session_id: session_ctx.session_id.clone(),
     };
 
-    // The verify gate's write probe (design §5.4): in `deny` every write tool is
-    // refused, so nothing can ever dirty the workspace and the gate would only
-    // ever nag a read-only run. A **probe** rather than a snapshot because the
-    // mode is a live switch — Shift+Tab flips it mid-session.
-    let gate_writes = {
-        let switch = Arc::clone(&approval_mode);
-        Arc::new(move || switch.get() != phi_agent_tui::RuntimeApprovalMode::Deny)
-            as agent::gate::WritesProbe
-    };
-
     let (agent, skill_resolver, skill_telemetry, bg_registry, canvas_activity, face_state) =
         agent::build_with_code_exec(
             code_road,
@@ -500,7 +489,6 @@ async fn run() -> Result<()> {
             Some(token_budget_opts),
             Some(model_store.clone()),
             Some(router.clone()),
-            Some(gate_writes),
             wrap_up,
             profile.clone(),
             ttfb_timeout,
