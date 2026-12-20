@@ -61,6 +61,7 @@ mod prompt;
 pub mod spawn_resolve;
 mod spill;
 mod subagents;
+pub mod tool_caps;
 pub mod trigger;
 pub mod wrap_up;
 

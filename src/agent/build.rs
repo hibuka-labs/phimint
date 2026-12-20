@@ -357,7 +357,7 @@ pub async fn build_with_code_exec(
 
     // Token-budget context management: when enabled, use window rotation +
     // history/notes tools instead of LLM-based summarization.
-    let mut tool_output_cap = 4_000usize;
+    let mut tool_output_cap = 131_072usize;
     let builder = if let Some(ref tb_opts) = token_budget_opts {
         // Append context management instructions to system prompt — the
         // face-aware render (a face without `notes_write` loses its teaching).
@@ -408,7 +408,14 @@ pub async fn build_with_code_exec(
         // spiral burn 3/6 → 0/6; smart head+tail matched the crude cut) —
         // 4k ≈ the phi-agent default; the old 16k "comfort" cap let shell
         // floods fill the history and feed the spiral.
-        tool_output_cap = 4_000.min(core.max_result_tokens().saturating_mul(4));
+        // 128K ≈ the hermes scale (100K result chars, read_file pinned inf).
+        // The 2026-12-20 paging-tax incident: at a 4k cap (withhold 2k) one
+        // 10KB file walked in eight 2KB reads — +42% model round-trips vs the
+        // lab arm. The old "16k cap holds off spirals" reading of the L1
+        // experiment predates the thinking-replay fix; at 24K–64K with replay
+        // live the think band stayed flat (no spiral). History-level defense
+        // (window rotation + head/tail spill) owns the flood risk.
+        tool_output_cap = 131_072.min(core.max_result_tokens().saturating_mul(4));
 
         // The shared scope every session-keyed store resolves its paths
         // through — built from the same token-budget options the engine
@@ -514,6 +521,7 @@ pub async fn build_with_code_exec(
                 memory
             })
     };
+    let tool_output_cap = crate::agent::tool_caps::env_override(tool_output_cap);
     let builder = builder
         // base_agent_builder caps tool output at 4000 chars and REJECTS (rather
         // than truncates) anything larger. That is too small to read a normal
