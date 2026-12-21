@@ -21,7 +21,7 @@ use agent_base::{
 use async_trait::async_trait;
 use serde_json::Value;
 
-use crate::agent::faces::{EventKind, FaceProfile};
+use crate::agent::faces::{Bucket, EventKind, FaceProfile};
 
 /// What this successful call mounts, if anything — the profile's tool rows
 /// whose `when` conditions match the call's arguments (boolean equality,
@@ -60,26 +60,37 @@ pub fn mount_on_rotation(profile: &FaceProfile, activation: &ToolActivation) {
 // result's hint band (see `after_call_hint` below), a text-only turn end, or
 // the next request's system context. No mount state participates.
 
-// ── Mount lifecycle: rotation mounts, nothing drops ────────────────────────
+// ── Mount lifecycle: bounded attention, cache-safe eviction ───────────────
 //
 // The tools array is the head of the provider's cached prefix: adding or
 // removing a tool invalidates the system prompt and the whole conversation
-// after it. A mounted tool is therefore sticky for the session.
+// after it. Mounting is therefore sticky between events, and every drop rides
+// an event that already changes the tools array:
 //
-// - window rotation appends the look-back bucket (History/Notes) but keeps
-//   everything already mounted — dropping at the boundary would move the wire
-//   right after the history rewrite, losing the static prefix too.
-// - the idle sweep is deliberately NOT wired into `FaceMaintenance` any more
-//   (prompt-cache discipline): one dropped tool re-bills the entire
-//   conversation when the model reopens it, while the schema it saved is a few
-//   hundred tokens per request at the read rate. `FaceState::idle_sweep`
-//   remains as an explicit knob for a host that chooses to pay that cost.
+// - `ToolSearch` opening a new deferred tool over [`MAX_OPEN_DEFERRED`]
+//   evicts the least-recently-used opened deferred tool in the same turn —
+//   the wire changes once, so the eviction costs no extra cache miss and the
+//   mounted set stays bounded (attention/token hygiene).
+// - window rotation prunes tools unused during the previous window (plus
+//   open-handle exemptions), then mounts the look-back bucket (History/Notes).
+//   The rotation already rewrites history, so the pruning costs no extra
+//   cache miss and only what is still in use survives.
+// - a standalone idle sweep is NOT wired into `FaceMaintenance`: dropping a
+//   tool on its own re-bills the whole conversation when the model reopens it.
+//   `FaceState::idle_sweep` remains an explicit opt-in knob.
 
 /// The idle sweep's patience (tool-adjustment-design §4.3): a mounted tool
 /// unused for this many turns drops back to the roster. Only an explicit
 /// `FaceState::idle_sweep` call acts on it; the default `FaceMaintenance`
 /// middleware never sweeps (prompt-cache discipline).
 pub const IDLE_TURNS: usize = 15;
+
+/// Cap on opened `Deferred` tools (attention/token hygiene): when a mount
+/// pushes the count past this bound, the least-recently-used opened deferred
+/// tool is evicted in the same turn (one tools-array change, no extra cache
+/// miss). Open-handle exemptions (`Agent`/`Task` with a live handle) are
+/// never evicted, so the set may exceed the cap while handles are open.
+pub const MAX_OPEN_DEFERRED: usize = 4;
 
 /// The face-maintenance state: turn clock, per-tool last use (a mount counts
 /// as use), and the dirty flag behind the verify exemption. `profile` is the
@@ -91,6 +102,11 @@ pub struct FaceState {
     turns: std::sync::atomic::AtomicUsize,
     /// name -> the turn it was last called on, or first seen mounted.
     seen: Mutex<std::collections::HashMap<String, usize>>,
+    /// Turn at which the current context window started (updated on rotation);
+    /// rotation pruning drops mounted tools whose last seen turn is older.
+    window_start: std::sync::atomic::AtomicUsize,
+    /// Cap on opened deferred tools; see [`MAX_OPEN_DEFERRED`].
+    max_open_deferred: std::sync::atomic::AtomicUsize,
     bg: Option<std::sync::Arc<phi_kernel_tools::background_shell::BackgroundTaskRegistry>>,
     children: Mutex<Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>>,
 }
@@ -106,9 +122,28 @@ impl FaceState {
             profile,
             turns: std::sync::atomic::AtomicUsize::new(0),
             seen: Mutex::new(std::collections::HashMap::new()),
+            window_start: std::sync::atomic::AtomicUsize::new(0),
+            max_open_deferred: std::sync::atomic::AtomicUsize::new(MAX_OPEN_DEFERRED),
             bg,
             children: Mutex::new(None),
         }
+    }
+
+    /// Override the opened-deferred cap (tests; a host may tune it).
+    pub fn set_max_open_deferred(&self, cap: usize) {
+        self.max_open_deferred
+            .store(cap, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Last-seen turn of a mounted tool, `0` when the ledger has no entry
+    /// (never called nor stamped) — rotation pruning treats that as stale.
+    fn seen_turn_or_zero(&self, name: &str) -> usize {
+        self.seen
+            .lock()
+            .expect("seen poisoned")
+            .get(name)
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Wire the sub-agent liveness probe (the same busy rule `ListAgents`
@@ -227,18 +262,76 @@ impl FaceState {
         keep
     }
 
-    /// The rotation hook: mount the profile's `window_rotation` bucket and
-    /// keep every already-mounted tool. Rotation rewrites the conversation
-    /// history anyway; dropping hand-opened tools here would additionally
-    /// change the tools array and lose the static tools+system prefix, so the
-    /// mount ledger stays sticky (prompt-cache discipline).
+    /// The rotation hook: prune tools unused during the previous window,
+    /// mount the profile's `window_rotation` bucket, and enforce the open cap.
+    ///
+    /// Rotation already rewrites the conversation history (the provider cache
+    /// is cold either way), so pruning here costs no extra cache miss. Tools
+    /// used in the window that just closed and open-handle exemptions survive;
+    /// everything else drops back to the roster.
     pub fn on_rotation(&self) {
+        let now = self.turn();
+        let window_start = self
+            .window_start
+            .swap(now, std::sync::atomic::Ordering::Relaxed);
+        let exempt = self.exempt_names();
+        let stale: Vec<String> = self
+            .activation
+            .snapshot()
+            .into_iter()
+            .filter(|name| !exempt.contains(name))
+            .filter(|name| self.seen_turn_or_zero(name) < window_start)
+            .collect();
+        for name in stale {
+            self.activation.deactivate(&name);
+        }
         mount_on_rotation(&self.profile, &self.activation);
+        self.enforce_open_cap();
+    }
+
+    /// Bound the opened `Deferred` set to `max_open_deferred`.
+    ///
+    /// Runs in the same turn as a mount (or a rotation), so the tools array
+    /// changes once. Evicts the least-recently-used opened deferred tools
+    /// (older `seen` turn first; wire/open order breaks ties) until the count
+    /// fits, skipping open-handle exemptions. Survivors keep their wire order:
+    /// `deactivate` removes without reordering.
+    pub fn enforce_open_cap(&self) -> usize {
+        let exempt = self.exempt_names();
+        let cap = self
+            .max_open_deferred
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let opened = self.activation.snapshot();
+        let mut deferred: Vec<(usize, usize, String)> = opened
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| self.profile.bucket(name) == Some(Bucket::Deferred))
+            .filter(|(_, name)| !exempt.contains(*name))
+            .map(|(order, name)| (self.last_seen(name), order, name.clone()))
+            .collect();
+        if deferred.len() <= cap {
+            return 0;
+        }
+        deferred.sort_by_key(|(seen, order, _)| (*seen, *order));
+        let evict = deferred.len() - cap;
+        let mut dropped = 0;
+        for (_, _, name) in deferred.into_iter().take(evict) {
+            if self.activation.deactivate(&name) {
+                dropped += 1;
+                tracing::info!(
+                    tool = %name,
+                    cap,
+                    "open deferred tool evicted (LRU; same-turn mount, no extra cache miss)"
+                );
+            }
+        }
+        dropped
     }
 
     /// The idle sweep (§3.2, soft decay): drop what nothing needed for
     /// [`IDLE_TURNS`], keep the exemptions. Returns the drop count — zero
     /// means the wire did not move (the empty-scan protection falls out).
+    /// Explicit opt-in only: `FaceMaintenance` does not call this.
     pub fn idle_sweep(&self) -> usize {
         let now = self.turn();
         let exempt = self.exempt_names();
@@ -366,6 +459,12 @@ impl ToolPolicy for TriggerPolicy {
             for name in &mounts {
                 face.note_use(name);
             }
+            // Stamp newly activated mounts (a `ToolSearch` call opens tools
+            // inside the tool, before this hook runs) and enforce the open
+            // cap in the same turn as the mount: the tools array changes
+            // once, so the eviction adds no extra cache miss.
+            face.note_mounts();
+            face.enforce_open_cap();
         }
         Ok(())
     }
@@ -707,5 +806,90 @@ mod tests {
             !activation.is_active("Notes"),
             "rotation mounts only what its row names"
         );
+    }
+
+    /// Value: protects=bounded attention/token load without extra cache
+    /// misses — rotation prunes tools that were unused during the window
+    /// that just closed, keeps the ones still in use, and still mounts the
+    /// look-back bucket. fails_when=rotation keeps stale mounted tools forever
+    /// or drops a tool the window actually used.
+    #[test]
+    fn rotation_prunes_only_tools_unused_in_the_previous_window() {
+        let activation = ToolActivation::new();
+        let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
+        face.set_children_probe(Arc::new(|| false));
+        activation.activate("ViewImage");
+        activation.activate("WebFetch");
+        face.note_mounts(); // both stamped at turn 0 (mount grace)
+        for _ in 0..3 {
+            face.bump_turn();
+        }
+        face.note_use("ViewImage"); // used in window 1
+        face.on_rotation(); // first boundary: both were seen in window 1
+        assert!(activation.is_active("ViewImage"));
+        assert!(activation.is_active("WebFetch"));
+
+        for _ in 0..2 {
+            face.bump_turn();
+        }
+        face.note_use("ViewImage"); // used again in window 2; WebFetch never
+        face.on_rotation();
+        assert!(
+            activation.is_active("ViewImage"),
+            "used this window survives"
+        );
+        assert!(
+            !activation.is_active("WebFetch"),
+            "unused all previous window drops at the boundary"
+        );
+        assert!(activation.is_active("History") && activation.is_active("Notes"));
+    }
+
+    /// Value: protects=the attention cap — opening deferred tools past the
+    /// cap evicts the least-recently-used one in the same turn (same tools
+    /// array change, no extra cache miss) and keeps wire order of survivors.
+    /// fails_when=the mounted set grows without bound or evicts the hot tool.
+    #[test]
+    fn open_cap_evicts_the_least_recently_used_deferred_tool() {
+        let activation = ToolActivation::new();
+        let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
+        face.set_children_probe(Arc::new(|| false));
+        face.set_max_open_deferred(2);
+        activation.activate("ViewImage");
+        activation.activate("WebFetch");
+        face.note_mounts();
+        face.bump_turn();
+        face.note_use("ViewImage"); // ViewImage is hot, WebFetch is stale
+        activation.activate("RepoMap"); // pushes over the cap
+        assert_eq!(face.enforce_open_cap(), 1, "exactly one eviction");
+        assert!(!activation.is_active("WebFetch"), "LRU evicted");
+        assert!(activation.is_active("ViewImage"));
+        assert!(activation.is_active("RepoMap"));
+        assert_eq!(
+            activation.snapshot(),
+            vec!["ViewImage".to_string(), "RepoMap".to_string()],
+            "survivors keep their wire order"
+        );
+    }
+
+    /// Value: protects=open-handle exemptions — a live sub-agent (or
+    /// background task) is never evicted by the cap, even when that leaves
+    /// the non-exempt count at the bound. fails_when=eviction strands a
+    /// running handle.
+    #[test]
+    fn open_cap_never_evicts_an_open_handle() {
+        let activation = ToolActivation::new();
+        let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
+        face.set_children_probe(Arc::new(|| true)); // a child is running
+        face.set_max_open_deferred(1);
+        activation.activate("Agent");
+        activation.activate("Skill");
+        activation.activate("RepoMap");
+        face.note_mounts();
+        let dropped = face.enforce_open_cap();
+        assert_eq!(dropped, 1, "one non-exempt tool drops to fit the cap");
+        assert!(activation.is_active("Agent"), "open handle survives");
+        assert!(!activation.is_active("Skill"), "oldest non-exempt drops");
+        assert!(activation.is_active("RepoMap"));
     }
 }

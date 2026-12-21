@@ -591,6 +591,7 @@ impl phi_agent::llm_trait::LlmProvider for TitleProvider {
                 total_tokens: None,
                 reasoning_tokens: None,
                 cache_read_tokens: None,
+                cache_creation_tokens: None,
             },
             raw: None,
         })
