@@ -236,9 +236,9 @@ fn shorten_home_replaces_prefix() {
     assert_eq!(shorten_home_with(Path::new("/p"), None), "/p");
 }
 
-/// The four content rows' plain text: slogan, ad, Workspace, Logs. Same
-/// words in both layouts — only their position differs.
-fn assert_content_text(tagline: &str, ad: &str, ws: &str, logs: &str) {
+/// The three content rows' plain text: slogan, ad, Workspace. Same words in
+/// both layouts — only their position differs.
+fn assert_content_text(tagline: &str, ad: &str, ws: &str) {
     assert!(
         tagline.contains("Forged with intent. Shipped with care."),
         "missing slogan: {tagline}"
@@ -255,27 +255,18 @@ fn assert_content_text(tagline: &str, ad: &str, ws: &str, logs: &str) {
         "missing docs url: {ad}"
     );
     let want_ws = shorten_home(Path::new("/Users/eve/w"));
-    let want_logs = shorten_home(Path::new("/Users/eve/.phimint/s/1/session.log"));
     assert!(
         ws.starts_with("Workspace") && ws.ends_with(&want_ws),
         "bad ws row: {ws}"
     );
-    assert!(
-        logs.starts_with("Logs") && logs.ends_with(&want_logs),
-        "bad logs: {logs}"
-    );
 }
 
-/// Label column is 11 display columns (`{label:<9}  `) on all three label
-/// rows — ad/Workspace/Logs values start at the same x. Pinned on the row
+/// Label column is 11 display columns (`{label:<9}  `) on both label
+/// rows — ad/Workspace values start at the same x. Pinned on the row
 /// builders so neither layout can reflow it.
 #[test]
 fn label_column_is_eleven_display_columns() {
-    for (n, row) in [
-        ("ad", ad_row()),
-        ("ws", info_row("Workspace", "/w")),
-        ("logs", info_row("Logs", "/l")),
-    ] {
+    for (n, row) in [("ad", ad_row()), ("ws", info_row("Workspace", "/w"))] {
         let label = &row.spans[0].0;
         assert_eq!(
             unicode_width::UnicodeWidthStr::width(label.as_str()),
@@ -287,61 +278,47 @@ fn label_column_is_eleven_display_columns() {
 
 #[test]
 fn build_stacks_wordmark_and_text_when_the_lockup_does_not_fit() {
-    let rows = build(
-        Path::new("/Users/eve/w"),
-        Path::new("/Users/eve/.phimint/s/1/session.log"),
-        "0.1.0",
-        80,
-    );
+    let rows = build(Path::new("/Users/eve/w"), "0.1.0", 80);
     assert_eq!(
         rows.len(),
-        11,
-        "5 art + spacer + slogan + ad + 2 info + rule"
+        10,
+        "5 art + spacer + slogan + ad + 1 info + rule"
     );
     // The wordmark owns its five rows outright.
     for (i, art) in logo_rows().iter().enumerate() {
         assert_eq!(rows[i].text(), art.text(), "row {i} must be bare wordmark");
     }
     assert_eq!(rows[5].text(), "", "spacer row");
-    assert_content_text(
-        &rows[6].text(),
-        &rows[7].text(),
-        &rows[8].text(),
-        &rows[9].text(),
-    );
+    assert_content_text(&rows[6].text(), &rows[7].text(), &rows[8].text());
 }
 
 #[test]
 fn build_locks_up_wordmark_and_text_when_it_fits() {
-    let rows = build(
-        Path::new("/Users/eve/w"),
-        Path::new("/Users/eve/.phimint/s/1/session.log"),
-        "0.1.0",
-        200,
-    );
+    let rows = build(Path::new("/Users/eve/w"), "0.1.0", 200);
     assert_eq!(rows.len(), 6, "5 lockup rows + rule");
     let logo = logo_rows();
     // Char offset of the right-hand block: wordmark + gap. Slicing by char
     // (not display width) so a CJK path in the text block cannot skew it.
     let x = logo[0].text().chars().count() + LOCKUP_GAP;
 
-    // Row 0 is wordmark only — the text block hangs at the bottom.
+    // Rows 0 and 1 are wordmark only — the text block hangs at the bottom.
     assert_eq!(rows[0].text(), logo[0].text(), "row 0 carries no text");
-    for (i, art) in logo.iter().enumerate().skip(1) {
+    assert_eq!(rows[1].text(), logo[1].text(), "row 1 carries no text");
+    for (i, art) in logo.iter().enumerate().skip(2) {
         assert!(
             rows[i].text().starts_with(&art.text()),
             "row {i} must lead with the wordmark: {}",
             rows[i].text()
         );
     }
-    // Rows 1..=4 carry slogan/ad/Workspace/Logs, bottoms aligned onto the
+    // Rows 2..=4 carry slogan/ad/Workspace, bottoms aligned onto the
     // wordmark's last row.
     let right = |i: usize| -> String { rows[i].text().chars().skip(x).collect() };
-    assert_content_text(&right(1), &right(2), &right(3), &right(4));
+    assert_content_text(&right(2), &right(3), &right(4));
 
     // The right-hand text keeps its own runs — the slogan still rides
     // Slogan, just shifted past the wordmark.
-    let (_, runs) = rows[1].to_runs();
+    let (_, runs) = rows[2].to_runs();
     assert!(
         runs.iter().any(|r| r.style == BannerStyle::Slogan),
         "slogan run lost in the lockup"
@@ -354,26 +331,25 @@ fn build_locks_up_wordmark_and_text_when_it_fits() {
 #[test]
 fn build_picks_the_lockup_only_when_the_block_fits() {
     let ws = Path::new("/Users/eve/w");
-    let log = Path::new("/Users/eve/.phimint/s/1/session.log");
-    let stacked = build(ws, log, "0.1.0", 80);
-    let lockup = build(ws, log, "0.1.0", 400);
-    let text_width = (6..10).map(|i| row_width(&stacked[i])).max().unwrap();
+    let stacked = build(ws, "0.1.0", 80);
+    let lockup = build(ws, "0.1.0", 400);
+    let text_width = (6..9).map(|i| row_width(&stacked[i])).max().unwrap();
     let need = row_width(&logo_rows()[0]) + LOCKUP_GAP + text_width;
 
     assert_eq!(
-        build(ws, log, "0.1.0", need - 1).len(),
+        build(ws, "0.1.0", need - 1).len(),
         stacked.len(),
         "stacked one column short of the need"
     );
     assert_eq!(
-        build(ws, log, "0.1.0", need).len(),
+        build(ws, "0.1.0", need).len(),
         lockup.len(),
         "lockup exactly at the need"
     );
 
     let long = Path::new("/Users/eve/a/deeply/nested/workspace/that/keeps/going/on/and/on");
     assert_eq!(
-        build(long, log, "0.1.0", need).len(),
+        build(long, "0.1.0", need).len(),
         stacked.len(),
         "long path must fall back to the stack"
     );
@@ -384,12 +360,7 @@ fn build_picks_the_lockup_only_when_the_block_fits() {
 /// emphasis, Ad brightness, Dim separators).
 #[test]
 fn content_row_runs_match_design_styles() {
-    let rows = build(
-        Path::new("/Users/eve/w"),
-        Path::new("/Users/eve/.phimint/s/1/session.log"),
-        "0.1.0",
-        80,
-    );
+    let rows = build(Path::new("/Users/eve/w"), "0.1.0", 80);
     fn run_text(text: &str, start: usize, len: usize) -> &str {
         &text[start..start + len]
     }
@@ -431,7 +402,7 @@ fn content_row_runs_match_design_styles() {
 #[test]
 fn rule_row_is_full_width_dash_line() {
     for width in [1usize, 60, 100] {
-        let rows = build(Path::new("/w"), Path::new("/l"), "0.1.0", width);
+        let rows = build(Path::new("/w"), "0.1.0", width);
         let rule = rows.last().unwrap();
         let (text, spans) = rule.to_runs();
         assert_eq!(text.chars().count(), width, "rule width {width}");
@@ -570,12 +541,7 @@ fn banner_spans_render_palette_on_top_of_system_style() {
     let mut terminal = Terminal::new(backend).unwrap();
     let mut app = App::new();
     app.push_banner(brand_rows(
-        build(
-            std::path::Path::new("/tmp/ws"),
-            std::path::Path::new("/tmp/ws/.phimint/s/1/session.log"),
-            "0.1.0",
-            120,
-        ),
+        build(std::path::Path::new("/tmp/ws"), "0.1.0", 120),
         ColorScheme::Dark,
     ));
     terminal.draw(|f| draw(f, &mut app)).unwrap();
@@ -592,7 +558,7 @@ fn banner_spans_render_palette_on_top_of_system_style() {
     assert_eq!(cell(8, 0).style().fg, Some(Theme::dark().muted));
 
     // The lockup hangs the text block off the right of the wordmark,
-    // bottom-aligned: slogan on wordmark row 1, ad on row 2. "Forged…" is
+    // bottom-aligned: slogan on wordmark row 2, ad on row 3. "Forged…" is
     // bold Slogan #FFB066; "Built on" is label #F2A462 and "phi-agent" is
     // Ad #FFC66E (bold).
     let row_text = |y: usize| -> String {
@@ -606,19 +572,19 @@ fn banner_spans_render_palette_on_top_of_system_style() {
         let t = row_text(y);
         t.find(needle).map(|b| t[..b].chars().count())
     };
-    let x = find_col(1, "Forged").expect("slogan on wordmark row 1");
+    let x = find_col(2, "Forged").expect("slogan on wordmark row 2");
     assert_eq!(
-        find_col(2, "Built on"),
+        find_col(3, "Built on"),
         Some(x),
         "ad must hang at the same x as the slogan"
     );
-    let slogan = cell(x, 1).style();
+    let slogan = cell(x, 2).style();
     assert_eq!(slogan.fg, Some(Color::Rgb(0xff, 0xb0, 0x66)));
     assert!(slogan.add_modifier.contains(Modifier::BOLD));
 
-    assert_eq!(cell(x, 2).style().fg, Some(Color::Rgb(0xf2, 0xa4, 0x62)));
+    assert_eq!(cell(x, 3).style().fg, Some(Color::Rgb(0xf2, 0xa4, 0x62)));
     let ad_x = x + "Built on   ".len();
-    let ad = cell(ad_x, 2).style();
+    let ad = cell(ad_x, 3).style();
     assert_eq!(ad.fg, Some(Color::Rgb(0xff, 0xc6, 0x6e)));
     assert!(ad.add_modifier.contains(Modifier::BOLD));
 }
@@ -639,12 +605,7 @@ fn styled_banner_rows_stay_whole_and_do_not_soft_wrap() {
     let mut app = App::new();
     // 100-col rule on a 40-col pane: wider than the backend, no break points.
     app.push_banner(brand_rows(
-        build(
-            std::path::Path::new("/w"),
-            std::path::Path::new("/l"),
-            "0.1.0",
-            100,
-        ),
+        build(std::path::Path::new("/w"), "0.1.0", 100),
         ColorScheme::Dark,
     ));
     let snap = snapshot_text(&mut app, 40, 30);

@@ -25,7 +25,7 @@ pub enum BannerStyle {
     Slogan,
     /// `   -   v{version}` tail.
     Version,
-    /// "Workspace" / "Logs" / "Built on" labels.
+    /// "Workspace" / "Built on" labels.
     Label,
     /// Path values.
     Value,
@@ -357,17 +357,11 @@ fn row_width(row: &BannerRow) -> usize {
 /// terminal's column count at startup (resize afterwards may leave the rule
 /// slightly stale — clipped when narrower, a stub when wider; accepted by
 /// design).
-pub fn build(
-    workspace: &Path,
-    log_path: &Path,
-    version: &str,
-    term_width: usize,
-) -> Vec<BannerRow> {
+pub fn build(workspace: &Path, version: &str, term_width: usize) -> Vec<BannerRow> {
     let text = [
         tagline_row(version),
         ad_row(),
         info_row("Workspace", &shorten_home(workspace)),
-        info_row("Logs", &shorten_home(log_path)),
     ];
     let logo = logo_rows();
     let logo_width = logo.iter().map(row_width).max().unwrap_or(0);

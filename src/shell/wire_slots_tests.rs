@@ -349,6 +349,30 @@ fn the_startup_notices_keep_a_stable_order() {
     assert_eq!(first, second, "the startup notices must be deterministic");
 }
 
+/// protects: the quiet boot hint carries only the resolved main model and the
+/// session log path on one line, with no exclamation marker, pointer-override
+/// explanation, or binary-shadow noise.
+/// fails_when: the hint splits into two lines, regains the verbose pointer
+/// wording, or re-adds the `!` prefix.
+#[test]
+fn boot_hint_names_the_main_model_and_log_path_on_one_line() {
+    let hint = boot_hint(
+        "alit-deepseek-v4.1-flash-1214",
+        std::path::Path::new("/tmp/sessions/1/session.log"),
+    );
+    assert_eq!(
+        hint,
+        "main model: alit-deepseek-v4.1-flash-1214 - Logs: /tmp/sessions/1/session.log"
+    );
+    assert!(
+        !hint.starts_with('!'),
+        "hint must have no exclamation: {hint}"
+    );
+    assert!(!hint.contains('\n'), "hint must stay one line: {hint}");
+    assert!(!hint.contains("multiple phimint binaries"));
+    assert!(!hint.contains("overrides"));
+}
+
 // ── The consent probe ────────────────────────────────────────────────────
 
 /// protects: the consent probe separates a canvas-launch consent from a

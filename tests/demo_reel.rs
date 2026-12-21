@@ -175,7 +175,6 @@ fn frame_reel() {
     app.push_banner(brand_rows(
         build(
             std::path::Path::new("/Users/you/src/your-project"),
-            std::path::Path::new("/home/you/.phimint/sessions/20260930_demo01"),
             // No leading `v`: the banner's tagline row prepends it.
             "0.1.0",
             W as usize,
@@ -338,7 +337,6 @@ fn frame_reel_article() {
     app.push_banner(brand_rows(
         build(
             std::path::Path::new("/Users/you/src/tiny-cfg"),
-            std::path::Path::new("/home/you/.phimint/sessions/20261119_article_demo"),
             "0.11.0",
             W as usize,
         ),

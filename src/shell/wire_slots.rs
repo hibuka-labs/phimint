@@ -243,19 +243,25 @@ pub fn vision_probe(model_store: Arc<AsyncMutex<ModelStore>>) -> VisionProbe {
 
 // ── Boot notices ────────────────────────────────────────────────────────
 
+/// Quiet boot hint naming the main model in force and this session's log path
+/// on one line (home shortened to `~`).
+pub fn boot_hint(model: &str, log_path: &Path) -> String {
+    format!(
+        "main model: {model} - Logs: {}",
+        crate::banner::shorten_home(log_path)
+    )
+}
+
 /// One-shot startup notices, aggregated product-side before `run()` (the
 /// shell prints each as `! {notice}` on the first frame): the token-budget
-/// clamp, the socket-board load errors, PATH binary shadows, and the code
-/// road degrade. A session switch never replays them.
+/// clamp, the socket-board load errors, and the code road degrade. A session
+/// switch never replays them.
 pub fn startup_notices(socket_notices: Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(notice) = crate::shell::context_rotation::take_clamp_notice() {
         out.push(notice);
     }
     out.extend(socket_notices);
-    if let Some(notice) = crate::ops::bin_shadow::notice() {
-        out.push(notice);
-    }
     if let Some(notice) = crate::shell::file_face::take_startup_notice() {
         out.push(notice);
     }

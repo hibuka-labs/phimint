@@ -558,13 +558,10 @@ async fn run() -> Result<()> {
         let workspace = workspace.clone();
         let version = version.to_string();
         phi_agent_tui::Wordmark {
-            build: Box::new(move |log_path, width| {
+            build: Box::new(move |_log_path, width| {
                 // The brand layer compiles its roles into literal colors here
                 // (design §4.3, Issue 2.2) — the seam never sees the roles.
-                crate::banner::brand_rows(
-                    crate::banner::build(&workspace, log_path, &version, width),
-                    scheme,
-                )
+                crate::banner::brand_rows(crate::banner::build(&workspace, &version, width), scheme)
             }),
         }
     });
@@ -584,7 +581,7 @@ async fn run() -> Result<()> {
     // shell). Once per process; a session switch never redoes it — the tool
     // table is global. Graceful load errors ride `startup_notices` into the
     // transcript, never silently dropped.
-    let mut startup_notices = {
+    let startup_notices = {
         let host = external::PhiToolHost {
             agent: agent.clone(),
             face_state: Arc::clone(&face_state),
@@ -593,18 +590,16 @@ async fn run() -> Result<()> {
         let mut state = external.lock().await;
         state.start(&host).await
     };
-    // The selection pointer is invisible otherwise: a `model` key in
-    // config.json quietly overrides `main`, so name the pointer in force at
-    // boot (finding: the new key was undocumented and silent).
-    {
+    // One quiet boot hint: the main model currently in force (the tier table
+    // already resolves the `model` pointer / `--model` / `main`) and where this
+    // session's log lives.
+    let startup_hints = {
         let store = model_store.lock().await;
-        if store.config().model.is_some() {
-            startup_notices.push(format!(
-                "model pointer in force: {} (config.json `model` overrides `main`)",
-                store.tier_model("main")
-            ));
-        }
-    }
+        vec![wire::boot_hint(
+            store.tier_model("main"),
+            &session_ctx.log_path(),
+        )]
+    };
     // `ToolRegister`: the human-review entry point for tools the agent writes on
     // the user's behalf. **post-build registration = root-only** — a
     // multi-agent's business_tools is a build-time snapshot, so a child
@@ -730,9 +725,10 @@ async fn run() -> Result<()> {
         // Session titles: shell trigger (the 10th user turn, the pending
         // marker on exit), product generation + persistence layout.
         title_gen: Some(wire::title_slot(model_store.clone())),
-        // Boot notices (clamp / socket-board errors / binary shadows /
-        // code-road degrade), printed once on the first frame.
+        // Boot notices (clamp / socket-board errors / code-road degrade),
+        // printed once on the first frame.
         startup_notices: wire::startup_notices(startup_notices),
+        startup_hints,
         update: Some(wire::update_slot(
             update_config,
             version,

@@ -41,8 +41,8 @@ use crate::tools::canvas::{CanvasActivity, new_canvas_tools};
 // per-session canvas kit); they are re-exported here so the shell and the
 // product keep one import path.
 pub use crate::shell::wire_slots::{
-    consent_probe, notice_probe, session_io, startup_notices, tips_slot, title_slot, update_slot,
-    vision_probe,
+    boot_hint, consent_probe, notice_probe, session_io, startup_notices, tips_slot, title_slot,
+    update_slot, vision_probe,
 };
 // ── Skill routing (skill-lifetime v3) ───────────────────────────────────
 
