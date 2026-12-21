@@ -17,14 +17,16 @@
 //!   words) and runs the deterministic [`detect`] script heuristic on it. An
 //!   undetectable message ("ok", `cargo test`) falls further back instead of
 //!   answering, so a short message inherits the last language that spoke.
-//! - **Anchor** — a `<reply-language>…</reply-language>` region appended to
-//!   the system message. The tag pair is the region boundary: it does not
-//!   participate in the `\n\n## ` heading surgery the skills catalog and the
-//!   browser tool-face do, and it cannot collide with a `## Language` heading
-//!   the user's own CLAUDE.md might carry.
-//! - **Refresh** — [`refresh_language_section`] replaces the region in place
-//!   (or appends it once). Same detection → same bytes → the provider-side
-//!   prompt cache keeps its prefix; only a real language change moves bytes.
+//! - **Anchor** — a `<reply-language>…</reply-language>` block appended to the
+//!   request as an **ephemeral tail message** (request-local, never persisted,
+//!   never in the system prompt). The system block heads the provider's cached
+//!   prefix: editing it on a language change would re-bill the whole
+//!   conversation, while a tail append moves only the tail block.
+//! - **Refresh** — every LLM call re-derives the detection and appends one
+//!   fresh tail block. Same detection → same tail bytes (the persistent
+//!   history and system prompt stay byte-identical); the cache breakpoint sits
+//!   on the last persistent message (`llm_engine::build_chat_request`), so the
+//!   tail is never part of the cached prefix.
 //!
 //! Detection is pure code — Unicode script ranges plus a function-word vote
 //! for the Latin languages. No model call, no language library, microseconds.
@@ -37,10 +39,8 @@ use phi_agent::{AgentResult, ChatMessage, Middleware, PreLlmCtx};
 
 /// Opening tag of the anchor region, lead-in included (the `\n\n` separator
 /// callers prepend, same convention as the catalog and browser anchors).
-const REGION_START: &str = "\n\n<reply-language>\n";
-/// Closing tag — the region end anchor. A forged earlier copy cannot stop
-/// the search: the region is found from the START tag, and the END tag after
-/// it is the only one that closes this region.
+const REGION_START: &str = "<reply-language>\n";
+/// Closing tag — the block end anchor.
 const REGION_END: &str = "\n</reply-language>";
 
 /// The languages the anchor can name outright. Latin-script languages beyond
@@ -356,32 +356,6 @@ fn render_region(detection: Detection) -> Option<String> {
     Some(format!("{REGION_START}{sentence}{REGION_END}"))
 }
 
-/// Locate the existing anchor region: from the start tag through the first
-/// end tag after it.
-fn find_region(content: &str) -> Option<(usize, usize)> {
-    let start = content.find(REGION_START)?;
-    let search_from = start + REGION_START.len();
-    let end = content[search_from..]
-        .find(REGION_END)
-        .map(|rel| search_from + rel + REGION_END.len())?;
-    Some((start, end))
-}
-
-/// Put the anchor region into `content`: replace the existing one in place,
-/// append once when absent. Steady state — same detection, same region bytes
-/// — is a fixed point, so an unchanged language keeps the prompt byte-identical
-/// for provider-side caching. Content outside the region is preserved
-/// byte-for-byte, and an `Unknown` detection with no region changes nothing.
-pub(crate) fn refresh_language_section(content: &str, detection: Detection) -> String {
-    let Some(region) = render_region(detection) else {
-        return content.to_string();
-    };
-    match find_region(content) {
-        Some((start, end)) => format!("{}{}{}", &content[..start], region, &content[end..]),
-        None => format!("{content}{region}"),
-    }
-}
-
 /// Per-turn language anchor (see the module docs). Stateless: the detection
 /// is re-derived from `ctx.messages` on every call, so resume, rotation and
 /// a baked skill prompt (which replaces the system message wholesale) all
@@ -392,21 +366,25 @@ pub struct LanguageAnchorMiddleware;
 impl Middleware for LanguageAnchorMiddleware {
     async fn on_pre_llm(&self, ctx: &mut PreLlmCtx) -> AgentResult<()> {
         let detection = detect_from_messages(&ctx.messages);
-        if detection == Detection::Unknown {
+        let Some(region) = render_region(detection) else {
+            return Ok(());
+        };
+        // Prompt-cache discipline: the anchor is per-turn volatile context, so
+        // it appends at the tail as an ephemeral (request-local) user message.
+        // Never rewrite the system prompt here — it heads the cached prefix and
+        // a language change would re-bill the whole conversation. Idempotent
+        // on the same request clone (a second call adds nothing).
+        if matches!(
+            ctx.messages.last(),
+            Some(ChatMessage::User {
+                content,
+                ephemeral: true,
+                ..
+            }) if content == &region
+        ) {
             return Ok(());
         }
-        match ctx.messages.first_mut() {
-            Some(ChatMessage::System { content, .. }) => {
-                *content = refresh_language_section(content, detection);
-            }
-            // Skipping silently would hide a wiring error where the anchor
-            // never reaches the model — at least leave a log (the skills
-            // catalog refresh has the same contract).
-            _ => tracing::warn!(
-                "reply-language anchor skipped: first message is not System \
-                 (the detection ran but no anchor can be written)"
-            ),
-        }
+        ctx.messages.push(ChatMessage::user_ephemeral(region));
         Ok(())
     }
 }
@@ -587,65 +565,31 @@ mod tests {
         assert_eq!(detect_from_messages(&messages), Detection::Unknown);
     }
 
-    // ── refresh_language_section: region surgery ──
+    // ── render_region: block shape ──
 
     const BASE: &str = "You are phimint, a coding agent in a terminal.\n";
 
     #[test]
-    fn appends_once_when_absent() {
-        let out = refresh_language_section(BASE, Detection::Named(Lang::Zh));
-        assert!(out.starts_with(BASE));
-        assert!(out.contains("<reply-language>"));
-        assert!(out.contains("Chinese (中文)"));
-        // Exactly one region.
-        assert_eq!(out.matches("<reply-language>").count(), 1);
-    }
-
-    #[test]
-    fn same_detection_is_byte_identical() {
-        let first = refresh_language_section(BASE, Detection::Named(Lang::Zh));
-        let second = refresh_language_section(&first, Detection::Named(Lang::Zh));
-        assert_eq!(first, second, "steady state must be a fixed point");
-    }
-
-    #[test]
-    fn language_change_replaces_in_place() {
-        let zh = refresh_language_section(BASE, Detection::Named(Lang::Zh));
-        let en = refresh_language_section(&zh, Detection::Named(Lang::En));
-        assert!(!en.contains("中文"), "old language must be gone");
-        assert!(en.contains("English"));
-        assert_eq!(en.matches("<reply-language>").count(), 1);
-        // The base prompt is untouched around the region.
-        assert!(en.starts_with(BASE));
-    }
-
-    #[test]
-    fn unknown_detection_changes_nothing() {
-        let zh = refresh_language_section(BASE, Detection::Named(Lang::Zh));
-        let unchanged = refresh_language_section(&zh, Detection::Unknown);
-        assert_eq!(zh, unchanged, "no letters → keep the anchor that spoke");
-    }
-
-    #[test]
-    fn content_after_the_region_survives() {
-        // Refresh appends when absent, so build the region first, then put a
-        // trailing section behind it — as a later mutator would. Every
-        // refresh must preserve that trailing content byte-for-byte.
-        let zh = refresh_language_section(BASE, Detection::Named(Lang::Zh));
-        let with_trailing = format!("{zh}\n<trailer>keep me</trailer>");
-        let en = refresh_language_section(&with_trailing, Detection::Named(Lang::En));
-        assert!(en.ends_with("\n<trailer>keep me</trailer>"));
-        assert!(en.contains("English"));
-        assert!(!en.contains("中文"));
+    fn named_language_renders_its_own_script() {
+        let region = render_region(Detection::Named(Lang::Zh)).expect("named region");
+        assert!(region.starts_with("<reply-language>"));
+        assert!(region.contains("Chinese (中文)"));
+        assert!(region.ends_with("</reply-language>"));
+        assert_eq!(region.matches("<reply-language>").count(), 1);
     }
 
     #[test]
     fn mirror_region_wording() {
-        let out = refresh_language_section(BASE, Detection::Mirror);
-        assert!(out.contains(
+        let region = render_region(Detection::Mirror).expect("mirror region");
+        assert!(region.contains(
             "Write everything you show the user in the same language the user writes in."
         ));
-        assert!(!out.contains("The user writes in"));
+        assert!(!region.contains("The user writes in"));
+    }
+
+    #[test]
+    fn unknown_detection_renders_nothing() {
+        assert!(render_region(Detection::Unknown).is_none());
     }
 
     // ── middleware: the wiring seam ──
@@ -664,53 +608,96 @@ mod tests {
         }
     }
 
+    fn tail_text(ctx: &PreLlmCtx) -> Option<String> {
+        match ctx.messages.last()? {
+            ChatMessage::User {
+                content,
+                ephemeral: true,
+                ..
+            } => Some(content.clone()),
+            _ => None,
+        }
+    }
+
     #[tokio::test]
-    async fn middleware_anchors_a_chinese_conversation() {
+    async fn middleware_anchors_chinese_in_the_tail_and_leaves_system_alone() {
         let mw = LanguageAnchorMiddleware;
         let mut ctx = pre_llm_ctx(vec![ChatMessage::system(BASE), user("帮我修个 bug")]);
+        let before = ctx.messages.clone();
         mw.on_pre_llm(&mut ctx).await.unwrap();
         match &ctx.messages[0] {
             ChatMessage::System { content, .. } => {
-                assert!(content.contains("Chinese (中文)"));
-                assert!(content.starts_with(BASE));
+                assert_eq!(content, BASE, "system prompt must stay byte-identical");
             }
             other => panic!("expected System, got {other:?}"),
         }
+        assert_eq!(ctx.messages.len(), before.len() + 1, "one tail block");
+        let tail = tail_text(&ctx).expect("ephemeral tail block");
+        assert!(tail.contains("Chinese (中文)"), "{tail}");
     }
 
     #[tokio::test]
-    async fn middleware_is_idempotent_across_calls() {
+    async fn middleware_tail_is_byte_identical_when_language_is_unchanged() {
+        let mw = LanguageAnchorMiddleware;
+        let mut a = pre_llm_ctx(vec![ChatMessage::system(BASE), user("帮我修个 bug")]);
+        mw.on_pre_llm(&mut a).await.unwrap();
+        // The next LLM call re-clones the session history (the ephemeral tail
+        // is never persisted); re-deriving the same language must produce the
+        // same tail bytes.
+        let mut b = pre_llm_ctx(vec![ChatMessage::system(BASE), user("帮我修个 bug")]);
+        mw.on_pre_llm(&mut b).await.unwrap();
+        assert_eq!(
+            tail_text(&a),
+            tail_text(&b),
+            "steady state is a fixed point"
+        );
+    }
+
+    #[tokio::test]
+    async fn middleware_is_idempotent_on_the_same_request_clone() {
         let mw = LanguageAnchorMiddleware;
         let mut ctx = pre_llm_ctx(vec![ChatMessage::system(BASE), user("帮我修个 bug")]);
         mw.on_pre_llm(&mut ctx).await.unwrap();
-        let after_first = match &ctx.messages[0] {
-            ChatMessage::System { content, .. } => content.clone(),
-            other => panic!("expected System, got {other:?}"),
-        };
-
-        // The next LLM call re-clones messages from the session — the same
-        // prompt goes through the middleware again.
-        let mut ctx2 = pre_llm_ctx(vec![
-            ChatMessage::system(after_first.clone()),
-            user("帮我修个 bug"),
-        ]);
-        mw.on_pre_llm(&mut ctx2).await.unwrap();
-        match &ctx2.messages[0] {
-            ChatMessage::System { content, .. } => {
-                assert_eq!(
-                    content, &after_first,
-                    "repeated refresh must be a fixed point (prompt-cache safety)"
-                );
-            }
-            other => panic!("expected System, got {other:?}"),
-        }
+        let len = ctx.messages.len();
+        let tail = tail_text(&ctx);
+        mw.on_pre_llm(&mut ctx).await.unwrap();
+        assert_eq!(
+            ctx.messages.len(),
+            len,
+            "a second call adds no second block"
+        );
+        assert_eq!(tail_text(&ctx), tail);
     }
 
     #[tokio::test]
-    async fn middleware_leaves_prompt_alone_without_a_detection() {
+    async fn language_switch_moves_only_the_tail() {
+        let mw = LanguageAnchorMiddleware;
+        let mut zh = pre_llm_ctx(vec![ChatMessage::system(BASE), user("帮我修个 bug")]);
+        mw.on_pre_llm(&mut zh).await.unwrap();
+        let mut en = pre_llm_ctx(vec![ChatMessage::system(BASE), user("please fix this bug")]);
+        mw.on_pre_llm(&mut en).await.unwrap();
+        let z = tail_text(&zh).expect("zh tail");
+        let e = tail_text(&en).expect("en tail");
+        assert!(z.contains("中文") && e.contains("English"), "{z} / {e}");
+        assert!(!e.contains("中文"), "{e}");
+        let system_unchanged = match (&zh.messages[0], &en.messages[0]) {
+            (ChatMessage::System { content: a, .. }, ChatMessage::System { content: b, .. }) => {
+                a == b
+            }
+            _ => false,
+        };
+        assert!(
+            system_unchanged,
+            "system prompt does not move on a language switch"
+        );
+    }
+
+    #[tokio::test]
+    async fn middleware_leaves_messages_alone_without_a_detection() {
         let mw = LanguageAnchorMiddleware;
         let mut ctx = pre_llm_ctx(vec![ChatMessage::system(BASE), user("cargo test")]);
         mw.on_pre_llm(&mut ctx).await.unwrap();
+        assert_eq!(ctx.messages.len(), 2, "no anchor appended");
         match &ctx.messages[0] {
             ChatMessage::System { content, .. } => {
                 assert_eq!(content, BASE, "no detection → byte-identical prompt");
@@ -724,9 +711,28 @@ mod tests {
         let mw = LanguageAnchorMiddleware;
         let mut ctx = pre_llm_ctx(vec![user("帮我修个 bug")]);
         mw.on_pre_llm(&mut ctx).await.unwrap();
+        assert!(
+            tail_text(&ctx).is_some(),
+            "anchor appended even without a system message"
+        );
         match &ctx.messages[0] {
             ChatMessage::User { content, .. } => assert_eq!(content, "帮我修个 bug"),
             other => panic!("expected User, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn ephemeral_tail_never_steers_detection() {
+        // A skill body (English, ephemeral) after the Chinese user message
+        // must not pull the anchor to English.
+        let mw = LanguageAnchorMiddleware;
+        let mut ctx = pre_llm_ctx(vec![
+            ChatMessage::system(BASE),
+            user("帮我修个 bug"),
+            ephemeral("Use the spec skill to plan this work."),
+        ]);
+        mw.on_pre_llm(&mut ctx).await.unwrap();
+        let tail = tail_text(&ctx).expect("tail");
+        assert!(tail.contains("Chinese (中文)"), "{tail}");
     }
 }

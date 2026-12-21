@@ -325,7 +325,8 @@ pub(super) fn install_identity_and_code_check(
     };
     // Hidden code-check delivery: a text-only turn end injects the
     // late-findings line as a follow_up, and a publish that lands after the
-    // turn is folded into the next request's system context. LAST among the
+    // turn is appended to the next request's tail (request-local, never edits
+    // the cached system prefix). LAST among the
     // follow_up claimers on purpose — an auto-continue / wrap-up nudge
     // already holding the slot keeps it (the notice is advice, never a
     // hijack), and the ledger's echo suppression keeps it from looping.

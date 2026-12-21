@@ -10,9 +10,11 @@
 //!   `TriggerPolicy::after_call_hint`): in-band, persisted, model-visible.
 //! - **turn end** — a text-only turn end with no tool call left to carry the
 //!   hint gets the line as a `follow_up_message` ([`PushRescueMiddleware`]).
-//! - **late delivery** — a publish that arrives after a turn ended is folded
-//!   into the next request's system context by the middleware's `on_pre_llm`
-//!   fallback, one-shot.
+//! - **late delivery** — a publish that arrives after a turn ended is appended
+//!   to the next request's tail as an ephemeral request-local message by the
+//!   middleware's `on_pre_llm` fallback, one-shot. It never edits the system
+//!   prompt: the system block heads the provider's cached prefix, so rewriting
+//!   it would re-bill the whole conversation for one notice.
 //!
 //! Clean files, unsupported languages, and unavailable servers stay silent:
 //! the model never learns a language server exists, and no fake green light
@@ -252,27 +254,13 @@ impl agent_base::Middleware for PushRescueMiddleware {
         let Some(line) = take_line() else {
             return Ok(());
         };
-        let section = format!(
-            "\n\n## Code check notice\n\n\
-             A check of recently edited code found problems. {NOTICE_HEADER}\n{line}\n"
-        );
-        let target = ctx.messages.iter_mut().find(|m| {
-            matches!(
-                m,
-                agent_base::ChatMessage::System {
-                    ephemeral: false,
-                    ..
-                }
-            )
-        });
-        match target {
-            Some(agent_base::ChatMessage::System { content, .. }) => content.push_str(&section),
-            _ => ctx
-                .messages
-                .push(agent_base::ChatMessage::user_ephemeral(format!(
-                    "## Code check notice\n\n{NOTICE_HEADER}\n{line}"
-                ))),
-        }
+        // Prompt-cache discipline: the notice is volatile, so it appends at
+        // the tail as an ephemeral (request-local) message. Writing it into
+        // the system prompt would move the head of the cached prefix and
+        // re-bill the whole conversation for one notice.
+        let notice = format!("## Code check notice\n\n{NOTICE_HEADER}\n{line}");
+        ctx.messages
+            .push(agent_base::ChatMessage::user_ephemeral(notice));
         Ok(())
     }
 
@@ -586,10 +574,12 @@ mod tests {
     }
 
     /// protects: late delivery — a publish arriving after the turn ended is
-    /// folded into the next request's system context, one-shot, with no
-    /// invented user turn. fails_when: the notice sits pending forever.
+    /// appended to the request tail as an ephemeral message, one-shot, with
+    /// no invented user turn and no edit to the system prompt (prompt-cache
+    /// discipline). fails_when: the notice rewrites the system block, sits
+    /// pending forever, or repeats.
     #[tokio::test]
-    async fn a_late_publish_reaches_the_next_request_system_context() {
+    async fn a_late_publish_reaches_the_next_request_tail_context() {
         let _g = test_guard();
         publish(Path::new("/w/a.rs"), &[err(5, "late")], Path::new("/w"));
         let mw = PushRescueMiddleware::new();
@@ -598,18 +588,23 @@ mod tests {
         let agent_base::ChatMessage::System { content, .. } = &c.messages[0] else {
             panic!("system stays first: {:?}", c.messages);
         };
+        assert_eq!(
+            content, "You are phimint.",
+            "the system prompt must stay byte-identical"
+        );
+        assert_eq!(c.messages.len(), 3, "notice appended at the tail");
+        let agent_base::ChatMessage::User {
+            content, ephemeral, ..
+        } = c.messages.last().unwrap()
+        else {
+            panic!("tail is a user message: {:?}", c.messages);
+        };
+        assert!(*ephemeral, "the notice is request-local");
         assert!(content.contains("## Code check notice"), "{content}");
         assert!(content.contains("a.rs:5:1"), "{content}");
-        assert_eq!(c.messages.len(), 2, "no extra message invented");
 
         let mut next = pre_ctx();
         mw.on_pre_llm(&mut next).await.unwrap();
-        let agent_base::ChatMessage::System { content, .. } = &next.messages[0] else {
-            panic!("system stays first");
-        };
-        assert!(
-            !content.contains("Code check notice"),
-            "one-shot: {content}"
-        );
+        assert_eq!(next.messages.len(), 2, "one-shot: no notice next time");
     }
 }

@@ -9,8 +9,9 @@
 //! tool-face profile (`crate::agent::faces`, trigger rows: 方案 A mounts
 //! after a successful call, closed-set lifecycle events mount on
 //! `window_rotation`), the kernel never learns which event means what. The
-//! mount *lifecycle* below (rotation reset, idle decay,
-//! open-handle exemptions — §3.2) is code, not config.
+//! mount *lifecycle* below (additive rotation mount; mounts never drop — the
+//! idle sweep stays an explicit opt-in, not wired into `FaceMaintenance`,
+//! because the tools array heads the provider's cached prefix).
 
 use std::sync::Mutex;
 
@@ -59,16 +60,25 @@ pub fn mount_on_rotation(profile: &FaceProfile, activation: &ToolActivation) {
 // result's hint band (see `after_call_hint` below), a text-only turn end, or
 // the next request's system context. No mount state participates.
 
-// ── The exit side (tool-adjustment-design §3.2): rotation reset + idle sweep ─
+// ── Mount lifecycle: rotation mounts, nothing drops ────────────────────────
 //
-// The mount ledger is sticky on purpose, so the exit side must be deliberate:
-// a window rotation resets the face to the initial set (hard boundary), and an
-// idle sweep drops tools unused for N turns in between (soft decay). One
-// exemption table serves both: an open handle is a promise the face keeps.
+// The tools array is the head of the provider's cached prefix: adding or
+// removing a tool invalidates the system prompt and the whole conversation
+// after it. A mounted tool is therefore sticky for the session.
+//
+// - window rotation appends the look-back bucket (History/Notes) but keeps
+//   everything already mounted — dropping at the boundary would move the wire
+//   right after the history rewrite, losing the static prefix too.
+// - the idle sweep is deliberately NOT wired into `FaceMaintenance` any more
+//   (prompt-cache discipline): one dropped tool re-bills the entire
+//   conversation when the model reopens it, while the schema it saved is a few
+//   hundred tokens per request at the read rate. `FaceState::idle_sweep`
+//   remains as an explicit knob for a host that chooses to pay that cost.
 
 /// The idle sweep's patience (tool-adjustment-design §4.3): a mounted tool
-/// unused for this many turns drops back to the roster. One constant — see
-/// the design for why not to tune it down (a drop costs a prefix rewrite).
+/// unused for this many turns drops back to the roster. Only an explicit
+/// `FaceState::idle_sweep` call acts on it; the default `FaceMaintenance`
+/// middleware never sweeps (prompt-cache discipline).
 pub const IDLE_TURNS: usize = 15;
 
 /// The face-maintenance state: turn clock, per-tool last use (a mount counts
@@ -217,17 +227,12 @@ impl FaceState {
         keep
     }
 
-    /// The rotation reset (§3.2, hard boundary): the face returns to its
-    /// initial set — open-handle exemptions survive, the look-back bucket
-    /// mounts with the rotation itself (whatever the profile's
-    /// `window_rotation` row wires), and everything a hand opened drops
-    /// back to the roster (reopening is cheap; the call gate says so).
+    /// The rotation hook: mount the profile's `window_rotation` bucket and
+    /// keep every already-mounted tool. Rotation rewrites the conversation
+    /// history anyway; dropping hand-opened tools here would additionally
+    /// change the tools array and lose the static tools+system prefix, so the
+    /// mount ledger stays sticky (prompt-cache discipline).
     pub fn on_rotation(&self) {
-        let mut keep = self.exempt_names();
-        for name in self.profile.mounts_for_event(EventKind::WindowRotation) {
-            keep.insert(name.to_string());
-        }
-        self.activation.retain(&keep);
         mount_on_rotation(&self.profile, &self.activation);
     }
 
@@ -252,9 +257,10 @@ impl FaceState {
     }
 }
 
-/// The turn clock + sweep driver (tool-adjustment-design §3.2): once per LLM
-/// call it advances the clock, stamps first-seen mounts, and every
-/// [`IDLE_TURNS`] turns runs the sweep.
+/// The turn clock: once per LLM call it advances the clock and stamps
+/// first-seen mounts. It does NOT drop idle tools — mounting is sticky for the
+/// session (see the module section on the mount lifecycle); `idle_sweep`
+/// stays available only as an explicit opt-in call.
 pub struct FaceMaintenance {
     face: std::sync::Arc<FaceState>,
 }
@@ -270,9 +276,6 @@ impl agent_base::Middleware for FaceMaintenance {
     async fn on_pre_llm(&self, _ctx: &mut agent_base::PreLlmCtx) -> AgentResult<()> {
         self.face.bump_turn();
         self.face.note_mounts();
-        if self.face.turn().is_multiple_of(IDLE_TURNS) {
-            self.face.idle_sweep();
-        }
         Ok(())
     }
 }
@@ -392,7 +395,9 @@ impl ToolPolicy for TriggerPolicy {
 mod tests {
     use super::*;
     use crate::agent::faces::FaceProfile;
+    use agent_base::Middleware;
     use serde_json::json;
+    use std::sync::Arc;
 
     fn ctx() -> ToolContext {
         ToolContext::for_test()
@@ -565,13 +570,14 @@ mod tests {
         );
     }
 
-    /// protects: the rotation reset (§3.2 hard boundary) — hand-opened tools
-    /// drop back to the roster, open-handle promises survive, and the
-    /// look-back bucket mounts with the rotation itself. fails_when=the reset
-    /// strands a running handle or keeps a stale opening. why_new=the exit
-    /// side is new. seam=compactor Reset -> face.
+    /// protects: the rotation hook is additive — the look-back bucket mounts
+    /// with the rotation itself, and every already-mounted tool survives. A
+    /// rotation rewrites the conversation history anyway; dropping a hand
+    /// opening here would additionally move the tools array and lose the
+    /// static tools+system prefix (prompt-cache discipline). fails_when=
+    /// rotation drops an open tool or leaves the bucket unmounted.
     #[test]
-    fn the_rotation_reset_keeps_promises_and_drops_the_rest() {
+    fn rotation_mounts_the_lookback_bucket_without_dropping_openings() {
         let activation = ToolActivation::new();
         let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
         face.set_children_probe(std::sync::Arc::new(|| false));
@@ -579,12 +585,12 @@ mod tests {
         activation.activate("Agent"); // a closed child handle
         face.on_rotation();
         assert!(
-            !activation.is_active("ViewImage"),
-            "hand openings drop at the boundary"
+            activation.is_active("ViewImage"),
+            "hand openings stay mounted across rotation"
         );
         assert!(
-            !activation.is_active("Agent"),
-            "a closed child handle drops"
+            activation.is_active("Agent"),
+            "already-mounted tools stay mounted across rotation"
         );
         assert!(
             activation.is_active("History"),
@@ -593,10 +599,42 @@ mod tests {
         assert!(activation.is_active("Notes"));
     }
 
-    /// protects: the idle sweep (§3.2 soft decay) — a tool nothing needed for
-    /// [`IDLE_TURNS`] drops; a used one survives (the mount grace covers the
-    /// fresh); an empty scan moves nothing. fails_when=the sweep eats live
-    /// work or churns the wire pointlessly. why_new=the soft decay is new.
+    /// Value: protects=prompt-cache stability of the wire tools list — the
+    /// default face-maintenance middleware advances the clock and stamps
+    /// mounts but never drops an idle tool. fails_when=the old idle sweep is
+    /// re-wired into `on_pre_llm`, changing the tools array mid-session.
+    #[tokio::test]
+    async fn face_maintenance_never_drops_a_mounted_tool() {
+        let activation = ToolActivation::new();
+        let face = Arc::new(FaceState::new(
+            activation.clone(),
+            None,
+            FaceProfile::face_default(),
+        ));
+        face.set_children_probe(Arc::new(|| false));
+        activation.activate("ViewImage");
+        let mw = FaceMaintenance::new(Arc::clone(&face));
+        let mut ctx = agent_base::PreLlmCtx {
+            session_id: agent_base::SessionId::new(1),
+            messages: vec![],
+            tools: vec![],
+            emit_fn: None,
+            turn_count: 1,
+            max_turns: 10,
+        };
+        for _ in 0..(IDLE_TURNS * 3) {
+            mw.on_pre_llm(&mut ctx).await.unwrap();
+        }
+        assert!(
+            activation.is_active("ViewImage"),
+            "default maintenance must leave the tools array untouched"
+        );
+        assert_eq!(face.turn(), IDLE_TURNS * 3, "the turn clock still advances");
+    }
+
+    /// protects: the explicit idle sweep remains a working knob for a host
+    /// that opts into paying a prefix rewrite — a tool nothing needed for
+    /// [`IDLE_TURNS`] drops; a used one survives; an empty scan moves nothing.
     #[test]
     fn the_idle_sweep_drops_the_stale_and_keeps_the_live() {
         let activation = ToolActivation::new();
