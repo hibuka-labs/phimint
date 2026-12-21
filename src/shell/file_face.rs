@@ -1,7 +1,7 @@
 //! File-op faces: which file-work vehicles the wire carries.
 //!
 //! Two roads do file work and both ride the menu by default: the file triad
-//! (`read_file` / `list_files` / `write_file` — single-file work, line
+//! (`read_file` / `ListFiles` / `write_file` — single-file work, line
 //! numbers, pagination, small arguments) and the code road (`code_cell`
 //! calls on the tool road, code steps on the act road — chains of file
 //! operations, intermediates kept in the interpreter). The system prompt
@@ -59,7 +59,7 @@ use serde_json::Value;
 use crate::model::config::CodeExecMode;
 
 /// The file-operation triad: the single-file vehicle.
-pub(crate) const FILE_TRIAD: [&str; 3] = ["Read", "list_files", "Edit"];
+pub(crate) const FILE_TRIAD: [&str; 3] = ["Read", "ListFiles", "Edit"];
 
 /// The code road's tool name on the tool road (wire name, agent-works).
 const CODE_CELL_TOOL: &str = "Cell";
@@ -588,7 +588,7 @@ mod tests {
         drop_tools(&mut tools, &[CODE_CELL_TOOL]);
         assert_eq!(
             names_of(&tools),
-            vec!["Read", "list_files", "Edit", "Shell"],
+            vec!["Read", "ListFiles", "Edit", "Shell"],
             "the file floor never rides the code cell's cut"
         );
     }
@@ -703,7 +703,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             names_of(&ctx.tools),
-            vec!["Read", "list_files", "Edit", "Shell"],
+            vec!["Read", "ListFiles", "Edit", "Shell"],
             "code cell dead: it leaves, the file tools stay"
         );
     }
@@ -733,7 +733,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             names_of(&ctx.tools),
-            vec!["Read", "list_files", "Edit", "Shell"],
+            vec!["Read", "ListFiles", "Edit", "Shell"],
             "code dead: the file tools load back and the dead cell leaves"
         );
     }

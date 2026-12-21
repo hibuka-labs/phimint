@@ -427,7 +427,7 @@ async fn ask_mode_queues_prompt_and_roundtrips() {
     assert_eq!(decision, ApprovalDecision::Deny);
 }
 
-/// An answer-policy consent (`task_input`) asks in every mode but deny.
+/// An answer-policy consent (`TaskInput`) asks in every mode but deny.
 ///
 /// The mode switch governs *tool* approvals; answering an interactive prompt
 /// speaks for the user, so "auto" (do not stop me) does not cover it.

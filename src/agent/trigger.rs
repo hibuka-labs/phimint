@@ -1,15 +1,15 @@
 //! Event-triggered mounting (tool-adjustment-design §3.1): the harness mounts
 //! the tools a work event makes necessary — the model never has to remember
 //! them. Triggered tools live `Deferred` (off the wire) and open on the event,
-//! not by hand; `tool_search` remains the early-opener escape hatch.
+//! not by hand; `ToolSearch` remains the early-opener escape hatch.
 //!
 //! Mechanism: `ToolActivation` is the mount state (the same one
-//! `tool_search` drives), and the pipeline's `after_call` /
+//! `ToolSearch` drives), and the pipeline's `after_call` /
 //! `after_call_hint` hooks are the event seam — the product table is the
 //! tool-face profile (`crate::agent::faces`, trigger rows: 方案 A mounts
 //! after a successful call, closed-set lifecycle events mount on
-//! `window_rotation` / `lsp_publish`), the kernel never learns which event
-//! means what. The mount *lifecycle* below (rotation reset, idle decay,
+//! `window_rotation`), the kernel never learns which event means what. The
+//! mount *lifecycle* below (rotation reset, idle decay,
 //! open-handle exemptions — §3.2) is code, not config.
 
 use std::sync::Mutex;
@@ -36,8 +36,8 @@ pub fn mounts_for<'a>(profile: &'a FaceProfile, tool_name: &str, args: &Value) -
 /// §3.1). Only the write path and the pty path announce — rotation mounting
 /// is already explained in the roster.
 fn hint_line(_source: &str, newly: &[&str]) -> String {
-    if newly.contains(&"task_output") {
-        "task_output and task_input are now available for this pty session.".to_string()
+    if newly.contains(&"Task") {
+        "Task is now available for this background/pty task.".to_string()
     } else {
         format!("mounted: {}", newly.join(", "))
     }
@@ -51,36 +51,13 @@ pub fn mount_on_rotation(profile: &FaceProfile, activation: &ToolActivation) {
     }
 }
 
-// ── The async push leg (tool-adjustment-design §3.7 推送层) ────────────
+// ── The async push leg ─────────────────────────────────────────────────
 //
-// publishDiagnostics is the false-clean rescue: findings that land after the
-// edit returned still reach the model. The LSP hook mounts `diagnostics` and
-// queues one entry into the coalescing ledger
-// (`crate::agent::diagnostics_push`), whose rescue line rides the next tool
-// result's hint band (see `after_call_hint` below) or a text-only turn end
-// (`PushRescueMiddleware`) — both legs are model-visible and persisted, so
-// the notice never ends at the screen.
-
-/// The LSP publish hook: mount what the profile's `lsp_publish` row wires
-/// and queue the rescue entry. The line is the push's own explanation (it
-/// always rides — the trigger sentence never teaches `lsp_publish`); a face
-/// that wires no row gets the notice with no mount, and the notice then
-/// stops short of telling the model to run a tool it does not have.
-/// `actionable` is honest only while the name is actually on the wire
-/// (mounted by this push's row, or still up from an earlier one).
-/// Returns the closure code-intel's `LspManager::set_publish_hook` wants;
-/// `activation` is the session's one mount ledger.
-pub fn diagnostics_publish_hook(
-    profile: std::sync::Arc<FaceProfile>,
-    activation: ToolActivation,
-) -> code_intel::lsp::PublishHook {
-    std::sync::Arc::new(move |path: &std::path::Path, count: usize| {
-        for name in profile.mounts_for_event(EventKind::LspPublish) {
-            activation.activate(name);
-        }
-        crate::agent::diagnostics_push::push(path, count, activation.is_active("diagnostics"));
-    })
-}
+// Language-server findings that land after the edit returned reach the model
+// without any tool on the face: the LSP publish hook feeds the hidden ledger
+// (`crate::agent::diagnostics_push`), whose notice rides the next tool
+// result's hint band (see `after_call_hint` below), a text-only turn end, or
+// the next request's system context. No mount state participates.
 
 // ── The exit side (tool-adjustment-design §3.2): rotation reset + idle sweep ─
 //
@@ -104,8 +81,6 @@ pub struct FaceState {
     turns: std::sync::atomic::AtomicUsize,
     /// name -> the turn it was last called on, or first seen mounted.
     seen: Mutex<std::collections::HashMap<String, usize>>,
-    /// Writes since the last `verify` — the un-closed-work exemption.
-    dirty: std::sync::atomic::AtomicUsize,
     bg: Option<std::sync::Arc<phi_kernel_tools::background_shell::BackgroundTaskRegistry>>,
     children: Mutex<Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>>,
 }
@@ -121,13 +96,12 @@ impl FaceState {
             profile,
             turns: std::sync::atomic::AtomicUsize::new(0),
             seen: Mutex::new(std::collections::HashMap::new()),
-            dirty: std::sync::atomic::AtomicUsize::new(0),
             bg,
             children: Mutex::new(None),
         }
     }
 
-    /// Wire the sub-agent liveness probe (the same busy rule `list_agents`
+    /// Wire the sub-agent liveness probe (the same busy rule `ListAgents`
     /// applies: a `running`/`queued` child is an open handle).
     pub fn set_children_probe(&self, probe: std::sync::Arc<dyn Fn() -> bool + Send + Sync>) {
         *self.children.lock().expect("children probe poisoned") = Some(probe);
@@ -197,11 +171,6 @@ impl FaceState {
         }
     }
 
-    pub fn mark_write(&self) {
-        self.dirty
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }
-
     fn last_seen(&self, name: &str) -> usize {
         self.seen
             .lock()
@@ -216,16 +185,14 @@ impl FaceState {
     pub fn exempt_names(&self) -> std::collections::BTreeSet<String> {
         let mut keep = std::collections::BTreeSet::new();
         if let Some(bg) = &self.bg {
-            let pty_live = bg.snapshot_all().iter().any(|s| {
-                s.pty
-                    && matches!(
-                        s.status,
-                        phi_kernel_tools::background_shell::BackgroundTaskStatus::Running
-                    )
+            let any_live = bg.snapshot_all().iter().any(|s| {
+                matches!(
+                    s.status,
+                    phi_kernel_tools::background_shell::BackgroundTaskStatus::Running
+                )
             });
-            if pty_live {
-                keep.insert("task_output".to_string());
-                keep.insert("task_input".to_string());
+            if any_live {
+                keep.insert("Task".to_string());
             }
         }
         let children_probe = self
@@ -239,20 +206,13 @@ impl FaceState {
             // missed drop costs one stale schema, a wrong drop strands a
             // running child.
             None => {
-                keep.insert("send_message".to_string());
-                keep.insert("close_agent".to_string());
-                keep.insert("list_agents".to_string());
+                keep.insert("Agent".to_string());
             }
             Some(probe) => {
                 if probe() {
-                    keep.insert("send_message".to_string());
-                    keep.insert("close_agent".to_string());
-                    keep.insert("list_agents".to_string());
+                    keep.insert("Agent".to_string());
                 }
             }
-        }
-        if self.dirty.load(std::sync::atomic::Ordering::Relaxed) > 0 {
-            keep.insert("diagnostics".to_string());
         }
         keep
     }
@@ -263,15 +223,7 @@ impl FaceState {
     /// `window_rotation` row wires), and everything a hand opened drops
     /// back to the roster (reopening is cheap; the call gate says so).
     pub fn on_rotation(&self) {
-        // The write-dirty promise spans one boundary: a write in this window
-        // keeps diagnostics alive through the next one (the model can still
-        // come back for the full picture), then the flag clears and a clean
-        // boundary drops it. (verify's old clearing job is gone with the tool.)
-        let mut keep = self.exempt_names(); // reads dirty before it clears
-        let was_dirty = self.dirty.swap(0, std::sync::atomic::Ordering::Relaxed) > 0;
-        if was_dirty {
-            keep.insert("diagnostics".to_string());
-        }
+        let mut keep = self.exempt_names();
         for name in self.profile.mounts_for_event(EventKind::WindowRotation) {
             keep.insert(name.to_string());
         }
@@ -405,15 +357,11 @@ impl ToolPolicy for TriggerPolicy {
                 Some(hint_line(tool_name, &newly));
         }
         // Exit-side bookkeeping (§3.2): a call is a use (the mounted ones
-        // too), and writes/verify move the dirty flag the exemption reads.
+        // too).
         if let Some(face) = self.face.get() {
             face.note_use(tool_name);
             for name in &mounts {
                 face.note_use(name);
-            }
-            match tool_name {
-                "Edit" | "Cell" => face.mark_write(),
-                _ => {}
             }
         }
         Ok(())
@@ -463,13 +411,11 @@ mod tests {
         std::sync::Arc::new(FaceProfile::from_value("t", &v).unwrap())
     }
 
-    /// protects: the write-path leg of the trigger table — a successful edit
-    /// mounts the verify bucket and announces it in-band. fails_when: an edit
-    /// leaves verify unmounted or silent. why_new=the mechanism is new
-    /// (design §3.1). seam=pipeline after_call -> activation; no_claim=that
-    /// the model obeys the hint.
+    /// protects: an edit grows no tool on the face — code checks are a
+    /// hidden push layer now, never a mounted tool and never a hint line.
+    /// fails_when: Edit mounts something or announces a tool.
     #[tokio::test]
-    async fn a_successful_write_mounts_the_diagnostics_bucket_with_a_hint() {
+    async fn an_edit_mounts_nothing_on_the_default_face() {
         let (policy, activation) = policy();
         let out = vec![];
         policy
@@ -480,19 +426,13 @@ mod tests {
                 &ctx(),
             )
             .unwrap();
-        assert!(
-            activation.is_active("diagnostics"),
-            "diagnostics must mount"
-        );
-        let hint = policy
-            .after_call_hint("Edit", &json!({}), &out, &ctx())
-            .expect("first mount announces itself");
-        assert!(hint.contains("diagnostics"), "{hint}");
-        // The hint is a one-shot: a second read finds nothing.
+        assert!(!activation.is_active("History"));
+        assert!(!activation.is_active("Task"));
         assert!(
             policy
                 .after_call_hint("Edit", &json!({}), &out, &ctx())
-                .is_none()
+                .is_none(),
+            "no mount announcement and no pending code check"
         );
     }
 
@@ -507,7 +447,7 @@ mod tests {
             .after_call("Shell", &json!({"command": "ls"}), &[], &ctx())
             .unwrap();
         assert!(
-            !activation.is_active("task_output"),
+            !activation.is_active("Task"),
             "a plain command must not mount the task bucket"
         );
         policy
@@ -518,11 +458,18 @@ mod tests {
                 &ctx(),
             )
             .unwrap();
-        assert!(
-            activation.is_active("task_output"),
-            "pty mounts task_output"
-        );
-        assert!(activation.is_active("task_input"), "pty mounts task_input");
+        assert!(activation.is_active("Task"), "pty mounts Task");
+        let activation = ToolActivation::new();
+        let policy = TriggerPolicy::new(None, activation.clone(), FaceProfile::face_default());
+        policy
+            .after_call(
+                "Shell",
+                &json!({"command": "sleep 1", "background": true}),
+                &[],
+                &ctx(),
+            )
+            .unwrap();
+        assert!(activation.is_active("Task"), "background mounts Task");
     }
 
     /// protects: an untouched read never mounts anything — the "read-only
@@ -530,11 +477,11 @@ mod tests {
     #[tokio::test]
     async fn a_read_mounts_nothing() {
         let (policy, activation) = policy();
-        for name in ["Read", "Read", "list_files", "repo_map"] {
+        for name in ["Read", "Read", "ListFiles", "RepoMap"] {
             policy.after_call(name, &json!({}), &[], &ctx()).unwrap();
         }
-        assert!(!activation.is_active("diagnostics"));
-        assert!(!activation.is_active("diagnostics"));
+        assert!(!activation.is_active("Task"));
+        assert!(!activation.is_active("History"));
     }
 
     /// protects: the delegation — an inner policy's verdicts survive the
@@ -578,22 +525,30 @@ mod tests {
     fn rotation_mounts_the_lookback_bucket() {
         let activation = ToolActivation::new();
         mount_on_rotation(&FaceProfile::face_default(), &activation);
-        assert!(activation.is_active("history"));
-        assert!(activation.is_active("notes_read"));
+        assert!(activation.is_active("History"));
+        assert!(activation.is_active("Notes"));
         mount_on_rotation(&FaceProfile::face_default(), &activation);
-        assert!(activation.is_active("history"));
+        assert!(activation.is_active("History"));
     }
 
-    /// protects: the async push leg's delivery (tool-adjustment-design §3.7
-    /// 推送层) — late findings ride the next tool result's hint band, the
-    /// seam that reaches the model AND the transcript (the old notice-probe
-    /// line reached only the screen). fails_when: the model never hears
-    /// about findings that landed after the edit returned (the display-only
-    /// bug). why_new=the delivery leg is new. seam=push ledger -> hint.
+    /// protects: the hidden push leg's delivery — late findings ride the
+    /// next tool result's hint band with their actual rows, never naming a
+    /// tool or a language server. fails_when: the model never hears about
+    /// findings that landed after the edit returned.
     #[tokio::test]
     async fn late_findings_ride_the_next_tool_result_hint() {
         let _g = crate::agent::diagnostics_push::test_guard();
-        crate::agent::diagnostics_push::push(std::path::Path::new("/w/a.rs"), 2, true);
+        crate::agent::diagnostics_push::publish(
+            std::path::Path::new("/w/a.rs"),
+            &[code_intel::lsp::DiagnosticEntry {
+                severity: code_intel::lsp::Severity::Error,
+                line: 3,
+                column: 5,
+                message: "unresolved name".into(),
+                code: Some("E0425".into()),
+            }],
+            std::path::Path::new("/w"),
+        );
         let (policy, _activation) = policy();
         let out = vec![];
         policy
@@ -601,33 +556,12 @@ mod tests {
             .unwrap();
         let hint = policy
             .after_call_hint("Read", &json!({}), &out, &ctx())
-            .expect("the rescue must reach the hint band");
-        assert!(hint.contains("a.rs"), "{hint}");
-        assert!(hint.contains("run `diagnostics`"), "{hint}");
-    }
-
-    /// protects: the async push leg at the seam level (design §3.7 假干净
-    /// 救援) — a non-empty publish mounts the diagnostics bucket and queues
-    /// exactly one rescue line for the delivery legs to carry. fails_when=the
-    /// push is silent (the false-clean bug returns) or double-fires.
-    /// why_new=the leg is new.
-    #[test]
-    fn a_publish_push_mounts_and_queues_the_rescue() {
-        let _g = crate::agent::diagnostics_push::test_guard();
-        let activation = ToolActivation::new();
-        let hook = diagnostics_publish_hook(FaceProfile::face_default(), activation.clone());
-        hook(std::path::Path::new("/w/src/a.rs"), 2);
-        assert!(activation.is_active("diagnostics"), "the push must mount");
-        let line = crate::agent::diagnostics_push::take_line().expect("the push must be delivered");
-        assert!(line.contains("2 problem(s)"), "{line}");
-        assert!(line.contains("a.rs"), "{line}");
+            .expect("the notice must reach the hint band");
+        assert!(hint.contains("Code check: 1 error(s)"), "{hint}");
+        assert!(hint.contains("a.rs:3:5  E0425  unresolved name"), "{hint}");
         assert!(
-            line.contains("run `diagnostics`"),
-            "diagnostics is on the wire — the rescue may name it: {line}"
-        );
-        assert!(
-            crate::agent::diagnostics_push::take_line().is_none(),
-            "one push, one line"
+            !hint.contains("Diagnostics") && !hint.contains("LSP"),
+            "{hint}"
         );
     }
 
@@ -641,34 +575,22 @@ mod tests {
         let activation = ToolActivation::new();
         let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
         face.set_children_probe(std::sync::Arc::new(|| false));
-        activation.activate("view_image"); // a hand opening
-        activation.activate("diagnostics"); // dirty writes keep it
-        activation.activate("send_message"); // a closed child handle
-        face.mark_write();
+        activation.activate("ViewImage"); // a hand opening
+        activation.activate("Agent"); // a closed child handle
         face.on_rotation();
         assert!(
-            !activation.is_active("view_image"),
+            !activation.is_active("ViewImage"),
             "hand openings drop at the boundary"
         );
         assert!(
-            activation.is_active("diagnostics"),
-            "dirty work is a promise the face keeps"
-        );
-        assert!(
-            !activation.is_active("send_message"),
+            !activation.is_active("Agent"),
             "a closed child handle drops"
         );
         assert!(
-            activation.is_active("history"),
+            activation.is_active("History"),
             "the look-back bucket mounts with the rotation itself"
         );
-        assert!(activation.is_active("notes_read"));
-        // The write-dirty promise spans exactly one boundary.
-        face.on_rotation();
-        assert!(
-            !activation.is_active("diagnostics"),
-            "a clean boundary drops it"
-        );
+        assert!(activation.is_active("Notes"));
     }
 
     /// protects: the idle sweep (§3.2 soft decay) — a tool nothing needed for
@@ -680,17 +602,17 @@ mod tests {
         let activation = ToolActivation::new();
         let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
         face.set_children_probe(std::sync::Arc::new(|| false));
-        activation.activate("view_image");
-        activation.activate("current_model");
+        activation.activate("ViewImage");
+        activation.activate("WebFetch");
         face.note_mounts(); // both clock in at the mount turn
         assert_eq!(face.idle_sweep(), 0, "fresh mounts carry the grace");
         for _ in 0..IDLE_TURNS {
             face.bump_turn();
-            face.note_use("current_model");
+            face.note_use("WebFetch");
         }
         assert_eq!(face.idle_sweep(), 1, "exactly the stale one drops");
-        assert!(!activation.is_active("view_image"), "the stale one is gone");
-        assert!(activation.is_active("current_model"), "the used one stays");
+        assert!(!activation.is_active("ViewImage"), "the stale one is gone");
+        assert!(activation.is_active("WebFetch"), "the used one stays");
         assert_eq!(face.idle_sweep(), 0, "an empty scan moves nothing");
     }
 
@@ -704,9 +626,9 @@ mod tests {
         let face = custom_face(json!({
             "name": "t",
             "tools": {"resident": ["Shell"], "deferred": [],
-                      "triggered": ["task_output", "task_input"]},
+                      "triggered": ["Task"]},
             "triggers": [{"tool": "Shell", "when": {"pty": true},
-                          "mount": ["task_output", "task_input"]}]
+                          "mount": ["Task"]}]
         }));
         let activation = ToolActivation::new();
         let policy = TriggerPolicy::new(None, activation.clone(), face);
@@ -714,7 +636,7 @@ mod tests {
             .after_call("Shell", &json!({"command": "ls"}), &[], &ctx())
             .unwrap();
         assert!(
-            !activation.is_active("task_output"),
+            !activation.is_active("Task"),
             "a plain command must not mount the task bucket"
         );
         policy
@@ -725,52 +647,27 @@ mod tests {
                 &ctx(),
             )
             .unwrap();
-        assert!(
-            activation.is_active("task_output"),
-            "pty mounts task_output"
-        );
-        assert!(activation.is_active("task_input"), "pty mounts task_input");
+        assert!(activation.is_active("Task"), "pty mounts Task");
     }
 
     /// Value: protects=闭集事件接线 (config wires the events code emits) —
-    /// the rotation and publish legs mount exactly what the profile's rows
-    /// name, and a face without an `lsp_publish` row still gets the push
-    /// notice (push 自带说明行) but no mount. fails_when=the code hardcodes
-    /// a mount the profile does not declare. why_new=the profile drives the
-    /// table now. seam=event -> activation.
+    /// the rotation mounts exactly what the profile's row names, nothing
+    /// more. fails_when=the code hardcodes a mount the profile does not
+    /// declare. seam=event -> activation.
     #[test]
     fn lifecycle_events_mount_what_the_profile_wires() {
-        let _g = crate::agent::diagnostics_push::test_guard();
         let face = custom_face(json!({
             "name": "t",
             "tools": {"resident": [], "deferred": [],
-                      "triggered": ["history", "diagnostics"]},
-            "triggers": [
-                {"tool": "diagnostics", "mount": ["history", "diagnostics"]},
-                {"on": "window_rotation", "mount": ["history"]}
-            ]
+                      "triggered": ["History"]},
+            "triggers": [{"on": "window_rotation", "mount": ["History"]}]
         }));
         let activation = ToolActivation::new();
         mount_on_rotation(&face, &activation);
-        assert!(activation.is_active("history"), "the row mounts");
+        assert!(activation.is_active("History"), "the row mounts");
         assert!(
-            !activation.is_active("diagnostics"),
+            !activation.is_active("Notes"),
             "rotation mounts only what its row names"
-        );
-
-        // No `lsp_publish` row on this face: the push still carries its own
-        // explanation line but mounts nothing.
-        let hook = diagnostics_publish_hook(face, activation.clone());
-        hook(std::path::Path::new("/w/src/a.rs"), 1);
-        assert!(
-            !activation.is_active("diagnostics"),
-            "a face that never wires lsp_publish never mounts on it"
-        );
-        let line = crate::agent::diagnostics_push::take_line()
-            .expect("the push still carries its own line");
-        assert!(
-            !line.contains("run `diagnostics`"),
-            "the instruction names a tool this face cannot call here: {line}"
         );
     }
 }

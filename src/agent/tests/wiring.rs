@@ -222,8 +222,8 @@ fn system_prompt_base_has_no_available_skills_heading() {
 #[ignore = "multi-agent/background sections were dropped for the harness experiment (notes/tool-face-design.md §8); restore the section to re-align"]
 fn prompt_has_task_output_description() {
     assert!(
-        pnorm().contains("task_output"),
-        "system prompt must mention task_output tool"
+        pnorm().contains("`Task`"),
+        "system prompt must mention Task tool"
     );
     assert!(
         pnorm().contains("wait: true"),
@@ -235,8 +235,8 @@ fn prompt_has_task_output_description() {
 #[ignore = "multi-agent/background sections were dropped for the harness experiment (notes/tool-face-design.md §8); restore the section to re-align"]
 fn prompt_has_task_cancel_description() {
     assert!(
-        pnorm().contains("task_cancel"),
-        "system prompt must mention task_cancel tool"
+        pnorm().contains("Task(action=\"cancel\""),
+        "system prompt must mention Task cancel action"
     );
 }
 
@@ -276,17 +276,17 @@ fn prompt_explains_background_notification_semantics() {
 }
 
 #[test]
-fn child_excluded_tools_include_background_tools() {
+fn child_excluded_tools_include_notes_and_task_is_mutating() {
     // Read the source to verify the wiring (compile-time guard is harder;
     // this is a source-level guard that catches accidental removal).
     let src = include_str!("../subagents.rs");
     assert!(
-        src.contains("\"task_output\""),
-        "child_excluded_tools must include task_output"
+        src.contains("\"Notes\""),
+        "child_excluded_tools must include Notes (read+write aggregate)"
     );
     assert!(
-        src.contains("\"task_cancel\""),
-        "child_excluded_tools must include task_cancel"
+        src.contains("\"Task\""),
+        "Task must be classified in the child mutating set"
     );
 }
 
@@ -346,8 +346,8 @@ async fn built_agent_receives_memory_prompt_for_its_workspace() {
     assert!(
         prompts.iter().any(|p| {
             p.starts_with(base.as_str())
-                && p.contains("memory_*")
-                && p.contains("memory_write")
+                && p.contains("## Memory")
+                && p.contains("Memory(action=\"write\"")
                 && p.contains(&expected_root)
         }),
         "the live prompt must carry base prompt + memory section naming \
@@ -360,9 +360,9 @@ async fn built_agent_receives_memory_prompt_for_its_workspace() {
     // `prompt::MEMORY_PROMPT_TEMPLATE`: 123 lines of "places to look" riding
     // the always-on prompt), so its empty-state placeholder is gone too.
     assert!(
-        prompts.iter().any(|p| p.contains("memory_list")),
-        "with no memory directory the prompt must still point at `memory_list` \
-         (graceful first-use startup, never a failure)"
+        prompts.iter().any(|p| p.contains("MEMORY.md")),
+        "with no memory directory the prompt must still point at the MEMORY.md \
+         index path (graceful first-use startup, never a failure)"
     );
     assert!(
         prompts.iter().all(|p| !p.contains("no memories yet")),
@@ -441,7 +441,7 @@ fn system_prompt_states_default_read_only_with_opt_in_write() {
 fn tool_road_prompt_mirrors_the_child_kit() {
     let prompt = code_road_prompt(crate::model::config::CodeExecMode::Tool, "");
     for here in [
-        "(`repo_map`, `search`, `read_file`, `list_files`, `code_cell`)",
+        "(`RepoMap`, `search`, `read_file`, `ListFiles`, `code_cell`)",
         "every write is refused",
         "Pass the file-work dispatch rule down too: several files to read → one `read_file` with `paths: [...]`, a chain of file operations → one cell.",
     ] {
@@ -487,12 +487,10 @@ fn child_config_wiring_write_open_and_notes_excluded() {
     assert!(!ask.child_read_only);
     assert!(!auto.child_read_only);
     // eng-review finding 1: mutating notes tools must be excluded (a sub-agent must not pollute parent notes).
-    for t in ["notes_write", "notes_append_to_file"] {
-        assert!(
-            ask.child_excluded_tools.iter().any(|e| e == t),
-            "{t} must be in child_excluded_tools"
-        );
-    }
+    assert!(
+        ask.child_excluded_tools.iter().any(|e| e == "Notes"),
+        "Notes must be in child_excluded_tools"
+    );
     // Cells ride the child kit (2026-10-29): the read-only engine policy
     // is the gate (see `CellSessions`), not an exclusion entry.
     for cfg in [&ask, &auto] {
@@ -539,7 +537,7 @@ fn child_config_threads_the_withhold_threshold() {
 #[test]
 fn child_read_pair_rides_every_kit() {
     let cfg = child_multi_agent_config(true, &browser_tool_names(), 16_000, 8_000);
-    for t in ["Read", "list_files"] {
+    for t in ["Read", "ListFiles"] {
         assert!(
             !cfg.child_excluded_tools.iter().any(|e| e == t),
             "{t} is the single-file vehicle and stays on the child menu"
@@ -552,7 +550,7 @@ fn child_read_pair_rides_every_kit() {
         &cfg.child_excluded_tools,
         &cfg.control.write_tools,
     );
-    for t in ["Read", "list_files"] {
+    for t in ["Read", "ListFiles"] {
         assert!(
             !res.excluded_tools.contains(t),
             "{t} stays on the menu even for a write child"
@@ -565,8 +563,9 @@ fn child_read_pair_rides_every_kit() {
 /// (notes.* included) -- this pins the behaviour for read-only scenarios like /review.
 #[test]
 fn critical_default_spawn_children_get_no_write_tools() {
-    let write_tools = ["Edit", "Shell"];
-    let mutating = ["Edit", "Shell", "notes_write", "notes_append_to_file"];
+    let write_tools = ["Edit", "Shell", "Task"];
+    let mutating = ["Edit", "Shell", "Notes"];
+    // Legacy cap=None skips write_tools merging; ReadOnly merges them (Task too).
     for cfg in [
         child_multi_agent_config(true, &browser_tool_names(), 16_000, 8_000),
         child_multi_agent_config(false, &browser_tool_names(), 16_000, 8_000),
@@ -583,6 +582,12 @@ fn critical_default_spawn_children_get_no_write_tools() {
                 assert!(
                     res.excluded_tools.contains(t),
                     "{t} must stay excluded for default spawn (cap={cap:?})"
+                );
+            }
+            if cap.is_some() {
+                assert!(
+                    res.excluded_tools.contains("Task"),
+                    "read-only spawn must exclude the mutating Task aggregate: {res:?}"
                 );
             }
             // Defensive: write_tools really is the default trio (this assertion flags a framework default change for review).
@@ -610,9 +615,10 @@ fn ask_mode_write_request_exempts_write_tools() {
             "a write sub-agent needs {t}"
         );
     }
-    // Only write_tools members are exempt -- notes.* is not in write_tools, so it stays excluded.
-    assert!(res.excluded_tools.contains("notes_write"));
-    assert!(res.excluded_tools.contains("task_output"));
+    // Only write_tools members are exempt -- Notes is not in write_tools,
+    // so it stays excluded; Task is in the mutating set and rides the write face.
+    assert!(res.excluded_tools.contains("Notes"));
+    assert!(!res.excluded_tools.contains("Task"));
     // Browser tools are not in write_tools either, so the write exemption
     // must not hand a child the shared Chrome session.
     for t in browser_tool_names() {

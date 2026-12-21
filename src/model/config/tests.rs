@@ -686,7 +686,7 @@ fn a_typoed_top_level_key_is_named_not_swallowed() {
 /// no_claim: the exact wording beyond naming the key and the replacement.
 #[test]
 fn a_leftover_tool_face_key_fails_startup() {
-    let json = r#"{"main": "m", "agent": {"tool_face": {"deny": ["skill"]}}}"#;
+    let json = r#"{"main": "m", "agent": {"tool_face": {"deny": ["Skill"]}}}"#;
     let config: ModelConfig = json5::from_str(json).unwrap();
     let err = config.agent.reject_removed_keys().unwrap_err().to_string();
     assert!(err.contains("agent.tool_face"), "{err}");

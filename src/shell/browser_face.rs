@@ -468,7 +468,7 @@ mod tests {
     // ── End-to-end middleware (liveness → face + notice) ────────────────
 
     /// Drive one `on_pre_llm` the way the react loop does and hand back what
-    /// the LLM would see: the filtered tools and the system message. `history`
+    /// the LLM would see: the filtered tools and the system message. `History`
     /// rides after the system message (restored turns, as resume provides).
     async fn run_middleware_with(
         activity: &Arc<CanvasActivity>,

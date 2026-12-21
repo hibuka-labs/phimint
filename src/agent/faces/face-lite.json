@@ -3,14 +3,15 @@
   "tools": {
     "resident": ["Read", "Edit", "Shell", "Cell"],
     "deferred": [],
-    "triggered": ["history", "notes_read",
-                  "write_handoff", "task_output", "task_input"]
+    "triggered": ["History", "Notes", "Task"]
   },
   "triggers": [
     {"tool": "Shell", "when": {"pty": true},
-      "mount": ["task_output", "task_input"]},
+      "mount": ["Task"]},
+    {"tool": "Shell", "when": {"background": true},
+      "mount": ["Task"]},
     {"on": "window_rotation",
-      "mount": ["history", "notes_read", "write_handoff"]}
+      "mount": ["History", "Notes"]}
   ],
   "behavior": { "wrap_up_nudge": "off", "finishing": true }
 }

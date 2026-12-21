@@ -2,7 +2,7 @@
 //!
 //! phimint mounts a fixed set at init and only names the rest
 //! (`deferred.rs` renders the profile's buckets) — the model loads those on
-//! demand via `tool_search`. Growing the mounted set is an explicit
+//! demand via `ToolSearch`. Growing the mounted set is an explicit
 //! decision: this file's counts ARE the decision record. Reference point:
 //! Claude Code mounts 13; fewer is better. The faces themselves are the
 //! embedded profile JSONs (`src/agent/faces/`) — their buckets are pinned
@@ -25,25 +25,24 @@ use std::sync::{Arc, Mutex};
 /// notes/tool-adjustment-design.md.
 const INIT_MOUNTED_TOOLS: usize = 6;
 
-/// The named-only roster (face-default's `deferred` bucket), 2026-12-05:
-/// the six who stayed + five moved in from the old mounted face +
-/// `web_fetch`. The count is the decision record — same discipline as the
+/// The named-only roster (face-default's `deferred` bucket), 2026-12-21:
+/// 8 entries after `CurrentModel` was withdrawn (identity is stamped
+/// directly). The count is the decision record — same discipline as the
 /// mounted pin.
-const NAMED_ONLY_TOOLS: usize = 16;
+const NAMED_ONLY_TOOLS: usize = 8;
 
 /// The trigger bucket (face-default's `triggered` bucket): mounted by
 /// events, never by init. Same decision-record discipline. **Re-pinned
-/// 2026-12-07**: +`write_handoff` (the structured window-handoff writer,
-/// review F2/D3 — trigger bucket, mounts at rotation with the look-back
-/// tools).
-const TRIGGERED_TOOLS: usize = 6;
+/// 2026-12-21**: `Diagnostics` withdrawn (hidden code-check push layer),
+/// leaving History / Notes / Task.
+const TRIGGERED_TOOLS: usize = 3;
 
 /// The production-shaped default build (token budget + model store + interact
 /// slot + code-exec) driven through one turn, so the mock provider captures
 /// exactly what rides the wire at init: the system prompt and the mounted
 /// tool definitions. Shared by the face pin, the batch-face pin and the
 /// wire-budget pin — one build shape, three decision records. `profile`
-/// rides the build the way `--profile` does, and the `ask_user` birth site
+/// rides the build the way `--profile` does, and the `AskUser` birth site
 /// consults it exactly like `shell::wire`'s session boot does.
 async fn capture_init_wire(
     tmp: &tempfile::TempDir,
@@ -75,7 +74,7 @@ async fn capture_init_wire(
             provider.clone() as Arc<dyn LlmProvider>,
         ),
     ));
-    // The act road's interaction slot (`ask_user` mounts on it) — the live
+    // The act road's interaction slot (`AskUser` mounts on it) — the live
     // build always passes one, and the face count differs without it.
     let interact_slot = Arc::new(phi_agent_tui::InteractSlot::new(
         Arc::clone(&approval) as Arc<dyn phi_agent::ApprovalHandler>
@@ -110,11 +109,11 @@ async fn capture_init_wire(
         .await
         .unwrap();
 
-    // `ask_user` is armed per session at shell boot (`src/shell/wire.rs`),
+    // `AskUser` is armed per session at shell boot (`src/shell/wire.rs`),
     // not at build — the decided face counts it, so the pin registers it the
-    // same way the boot does and counts it too. A face without `ask_user`
+    // same way the boot does and counts it too. A face without `AskUser`
     // never registers (the boot's birth-site skip, mirrored here).
-    if profile.has("ask_user") {
+    if profile.has("AskUser") {
         let (ask_user_tool, _ask_rx) = crate::tools::ask_user::new_ask_user_tool();
         agent
             .runtime()
@@ -179,7 +178,7 @@ async fn the_init_tool_face_is_pinned() {
         );
     }
     assert!(
-        names.iter().any(|n| n == "tool_search"),
+        names.iter().any(|n| n == "ToolSearch"),
         "the opener must ride the init face"
     );
     // 设计域撤出 (B-4): the browser/canvas face is gone entirely — not
@@ -252,14 +251,27 @@ fn the_face_buckets_are_pinned() {
 /// machine-shaped, so the pin could only hold on the machine that wrote it
 /// (CI measured 12190 and went red for a reason that said nothing about
 /// the product). The normalized count is the same on every machine.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 16827;
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 15976;
 // 2026-12-18: re-pinned 28275 → 28187 (−88 bytes) — the purpose merge gave
 // code_cell one intent slot (per-cell `purpose`) and retired the injected
 // call-level `purpose`: two slots became one on purpose.
 // 2026-12-20: re-pinned 12937 → 12943 (+6 bytes) — the tool-surgery wording
 // pass added the Cell-belt line to `execute_command`'s description
 // (phi-kernel-tools `local_shell.rs`); schema bytes moved with it on purpose.
-const WIRE_TOOLS_SCHEMA_BYTES: usize = 11304;
+// 2026-12-21: re-pinned 16827 → 16368 (system prompt) and 11304 → 11301
+// (tools schema) — PascalCase tool names (ToolSearch/AskUser/…) and the
+// `Memory` merge shrink the resident wire (`memory_list`/`memory_delete`
+// retire; prompt memory block rewrites to point at `Read MEMORY.md`).
+// 2026-12-21: re-pinned 11301 → 11314 (+13 bytes) — Shell's description
+// now names the aggregate `Task(action="input")` instead of the retired
+// `TaskInput` string.
+// 2026-12-21: re-pinned 16152 → 15976 (system prompt) — `CurrentModel` left
+// the deferred roster, `Diagnostics` left the trigger sentence, and the
+// identity stamp answers directly instead of routing to a tool.
+// 2026-12-21: re-pinned 11314 → 11399 (tool schema) — Edit's description
+// dropped the retired Diagnostics wording (−81 bytes) and gained
+// replace-vs-write routing guidance (+166 bytes).
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 11399;
 
 /// Value: protects=the §3.7 budget table's wire totals (system prompt +
 /// tool schema bytes); fails_when=the captured totals drift without this
@@ -354,7 +366,7 @@ fn names_off(face: &crate::agent::faces::FaceProfile) -> Vec<&'static str> {
 }
 
 /// Value: protects=the batch-run face — an unattended SWE run must never be
-/// handed a human/delegation/memory tool (one `ask_user` call can stall a
+/// handed a human/delegation/memory tool (one `AskUser` call can stall a
 /// batch; the wrap-up-nudge incident of 2026-12-09 is this same class), and
 /// the prompt must not teach what the face lacks. face-lite pins 6/0/6 +
 /// `wrap_up_nudge: off`. fails_when=an absent name rides the wire or
@@ -391,7 +403,7 @@ async fn the_face_lite_face_is_pinned() {
     names.sort();
 
     // Exactly the 6 resident tools (`read_file`/`write_file`/`edit_file`/
-    // `search`/`execute_command`/`code_cell`); `list_files`/`repo_map` left
+    // `search`/`execute_command`/`code_cell`); `ListFiles`/`RepoMap` left
     // the batch face (menu-tax sweep, 2026-12-18). A change is a decision
     // (update this pin and the face JSON together).
     let mut expected: Vec<String> = face.resident().map(|s| s.to_string()).collect();
@@ -412,11 +424,10 @@ async fn the_face_lite_face_is_pinned() {
     // The mounted schemas are teaching too — sweep them (names and
     // descriptions alike). Known limitation, documented on `faces`: a
     // *trigger-bucket* tool's description may still name an absent tool
-    // (e.g. `notes_read` teaches `notes_write`) — those mount on events and
+    // (e.g. `NotesRead` teaches `NotesWrite`) — those mount on events and
     // their prose lives with the tool impl, outside this seam.
     // Name claim: the wire must not REGISTER an off-face tool. Description
-    // claim: prose must not name one in backticks (the teach form). A bare
-    // word like "diagnostics" in prose is not the tool name.
+    // claim: prose must not name one in backticks (the teach form).
     let wire_names: Vec<&str> = tools
         .iter()
         .filter_map(|d| d["function"]["name"].as_str())

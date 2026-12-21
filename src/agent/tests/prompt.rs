@@ -302,9 +302,8 @@ async fn every_wire_tool_name_matches_llm_pattern() {
     });
     let (approval, policy, _approval_rx, _mode) =
         crate::approval::build_live_approval("auto", None);
-    // The build mounts a model store — without it the identity stamp and the
-    // `current_model` tool are skipped entirely and the sweep below cannot
-    // vouch for the one name that only exists on a store-carrying build.
+    // The build mounts a model store — the identity stamp rides a
+    // store-carrying build, matching production.
     let model_store = Arc::new(tokio::sync::Mutex::new(
         crate::model::store::ModelStore::new(
             crate::model::config::ModelConfig {
@@ -395,7 +394,7 @@ async fn every_wire_tool_name_matches_llm_pattern() {
             notes_store,
         ));
     // A declared tool reaches the model one of three ways: mounted on the
-    // wire, named in the roster so `tool_search` can open it, or in the
+    // wire, named in the roster so `ToolSearch` can open it, or in the
     // trigger bucket where an event mounts it (tool-adjustment-design §1.3).
     // None is a gap; a name in none of them is.
     let face = crate::agent::faces::FaceProfile::face_default();
@@ -413,19 +412,6 @@ async fn every_wire_tool_name_matches_llm_pattern() {
             wire_names
         );
     }
-
-    // The identity tool reaches the wire under its declared name: the build
-    // registers it only on a store-carrying build, and the identity stamp
-    // routes "which model are you" to it. Pinned from the factory so a rename
-    // cannot pass vacuously.
-    let identity_tool = crate::tools::current_model::CurrentModel::new(Arc::clone(&model_store));
-    let identity_name = phi_agent::Tool::name(&identity_tool);
-    assert!(
-        wire_names.contains(identity_name) || roster.contains(identity_name),
-        "declared tool {} is neither on the wire nor in the roster ({:?})",
-        identity_name,
-        wire_names
-    );
 }
 
 #[test]
@@ -501,8 +487,8 @@ fn tool_road_prompt_is_the_base_prompt_under_the_child_kit_rewrite() {
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
     let expected = system_prompt(PromptStyle::Balanced)
         .replace(
-            "the default kit carries the read set `read_file` on the files the task needs — have it orient with `repo_map`/`search` and read only the files the task needs.",
-            "the default kit carries the read set (`repo_map`, `search`, `read_file`, `list_files`, `code_cell`) — have it orient with `repo_map`/`search` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `write_file`/`edit_file` and the approval gate. ",
+            "the default kit carries the read set `read_file` on the files the task needs — have it orient with `RepoMap`/`search` and read only the files the task needs.",
+            "the default kit carries the read set (`RepoMap`, `search`, `read_file`, `ListFiles`, `code_cell`) — have it orient with `RepoMap`/`search` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `write_file`/`edit_file` and the approval gate. ",
         );
     assert_eq!(
         compose_system_prompt_for(
@@ -719,9 +705,9 @@ fn without_the_engine_no_road_teaches_code_cell() {
 ///
 /// The index is one line per memory — a list of every topic on file. Sent to
 /// the model every turn, it reads as a list of places to go look, which is
-/// exactly what an open-ended request turns into. It is one `memory_list`
-/// away; the prompt carries the tool guidance and where the index lives, not
-/// the index itself. Rationale and the measurement behind it live in
+/// exactly what an open-ended request turns into. It is one `Read` away; the
+/// prompt carries the tool guidance and where the index lives, not the index
+/// itself. Rationale and the measurement behind it live in
 /// `notes/prompt-redesign-design.md`.
 #[test]
 fn the_memory_index_does_not_ride_the_system_prompt() {
@@ -732,8 +718,12 @@ fn the_memory_index_does_not_ride_the_system_prompt() {
          prompt — it reads as a list of places to go look"
     );
     assert!(
-        template.contains("memory_list"),
+        template.contains("MEMORY.md"),
         "the template must still tell the model where the index is"
+    );
+    assert!(
+        !template.contains("memory_list"),
+        "the retired memory_list tool must not be taught"
     );
 }
 
@@ -845,24 +835,26 @@ fn the_safety_floor_rides_the_system_prompt() {
     }
 }
 
-/// Value: protects=the notes-write teaching on a partial face — the token-
-/// budget suffix must not send the model at a `notes_write` the face lacks,
-/// while the read side and the handoff teaching stay. fails_when=a missing
-/// name keeps its teaching or the shipped face stops being byte-identical.
-/// why_new=the face seam is new.
+/// Value: protects=the token-budget suffix is one text for both faces —
+/// `Notes` is a triggered tool on both (action selects read/write), so there
+/// is no per-face rewrite seam and the shipped faces render the same bytes.
+/// fails_when=a face-dependent branch returns or a dead legacy name returns.
+/// why_new=round 2 merged NotesRead+NotesWrite into `Notes`.
 #[test]
-fn a_face_without_notes_write_loses_its_teaching() {
-    let suffix = token_budget_suffix(&crate::agent::faces::FaceProfile::face_lite());
-    assert!(!suffix.contains("notes_write"), "{suffix}");
-    assert!(
-        suffix.contains("`notes_read`"),
-        "the read side stays: {suffix}"
-    );
-    assert_eq!(
-        token_budget_suffix(&crate::agent::faces::FaceProfile::face_default()),
-        TOKEN_BUDGET_PROMPT_SUFFIX,
-        "the shipped face renders the shipped suffix byte-identical"
-    );
+fn the_token_budget_suffix_is_face_independent() {
+    for face in [
+        crate::agent::faces::FaceProfile::face_lite(),
+        crate::agent::faces::FaceProfile::face_default(),
+    ] {
+        let suffix = token_budget_suffix(&face);
+        assert_eq!(suffix, TOKEN_BUDGET_PROMPT_SUFFIX, "{}", face.name());
+        assert!(suffix.contains("`Notes(action=\"read\""), "{suffix}");
+        assert!(suffix.contains("`Notes(action=\"write\""), "{suffix}");
+        assert!(suffix.contains("thread_hint.md"), "{suffix}");
+        for dead in ["NotesWrite", "NotesRead", "WriteHandoff", "TaskOutput"] {
+            assert!(!suffix.contains(dead), "{dead} must not survive: {suffix}");
+        }
+    }
 }
 
 /// Value: protects=the partial face's prompt honesty at the composition
@@ -875,25 +867,20 @@ fn a_partial_face_composes_an_honest_prompt() {
     let tmp = tempfile::tempdir().unwrap();
     let resolver =
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
-    // execute_command stays (its purpose is taught alone), the sub-agent
-    // family goes (brief + reports half), background tasks stay.
+    // Shell stays (its purpose is taught alone), the sub-agent family goes
+    // (brief + reports half), background tasks stay (as the `Task` aggregate).
     let face = crate::agent::faces::FaceProfile::from_value(
         "t",
         &serde_json::json!({
             "name": "t",
             "tools": {"resident": ["Shell", "Read"], "deferred": [],
-                      "triggered": [ "task_output"]},
-            "triggers": [{"tool": "Read", "mount": [ "task_output"]}]
+                      "triggered": ["Task"]},
+            "triggers": [{"tool": "Read", "mount": ["Task"]}]
         }),
     )
     .unwrap();
     let prompt = compose_system_prompt(&resolver, &face);
-    for gone in [
-        "spawn_agent",
-        "tool_register",
-        "task_cancel",
-        "In a sub-agent task brief",
-    ] {
+    for gone in ["Agent", "ToolRegister", "In a sub-agent task brief"] {
         assert!(!prompt.contains(gone), "absent teaching leaked: {gone}");
     }
     // Purpose/reports teaching moved to schema + event layers — the prompt
@@ -907,7 +894,7 @@ fn a_partial_face_composes_an_honest_prompt() {
 // ── The mode-binding guarantee (2026-12-11): every prompt section has its
 // own face gate (memory block → memory_off, notes teaching → notes_write,
 // purpose line → per-face list, sub-agent lines → subagents_off, roster →
-// opener_on, skill catalog → face.has("skill")). Those gates are named —
+// opener_on, skill catalog → face.has("Skill")). Those gates are named —
 // the section no one gated yet leaks silently. This test is the catch-all:
 // scan every backticked word in a face's full rendered surface, and fail
 // when it names a tool the face does not carry. Wording:

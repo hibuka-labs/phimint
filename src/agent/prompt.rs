@@ -194,33 +194,30 @@ pub(super) fn system_prompt(style: PromptStyle) -> &'static str {
 /// byte-identical (`face_default_roster_is_byte_identical` counts the bytes).
 fn face_replacements(text: String, face: &super::faces::FaceProfile) -> String {
     let mut text = text;
-    // A face's prompt teaches only its tools: `list_files` left the batch
+    // A face's prompt teaches only its tools: `ListFiles` left the batch
     // face (the menu-tax sweep, 2026-12-18 — it is `execute_command ls`'s
     // twin), so every backticked mention of it degrades to shell phrasing on
     // faces that lack it. `the_face_lite_face_is_pinned` sweeps for the
     // leftovers.
-    if !face.has("list_files") {
+    if !face.has("ListFiles") {
         text = text
-            .replace(
-                "`list_files`/`repo_map`",
-                "`repo_map` (or one shell listing)",
-            )
-            .replace("`Read`/`Edit`/`list_files`", "`Read`/`Edit`")
-            .replace(" / `list_files`", "")
-            .replace("`list_files` / ", "");
+            .replace("`ListFiles`/`RepoMap`", "`RepoMap` (or one shell listing)")
+            .replace("`Read`/`Edit`/`ListFiles`", "`Read`/`Edit`")
+            .replace(" / `ListFiles`", "")
+            .replace("`ListFiles` / ", "");
     }
-    if !face.has("repo_map") {
+    if !face.has("RepoMap") {
         text = text
-            .replace("`repo_map` (or one shell listing)", "one shell listing")
-            .replace("`repo_map` gives structure, ", "")
-            .replace("`repo_map` and read", "and read")
-            .replace("(`repo_map`, ", "(")
+            .replace("`RepoMap` (or one shell listing)", "one shell listing")
+            .replace("`RepoMap` gives structure, ", "")
+            .replace("`RepoMap` and read", "and read")
+            .replace("(`RepoMap`, ", "(")
             .replace(
-                "`repo_map` gives you the structure in one call",
+                "`RepoMap` gives you the structure in one call",
                 "a structure map gives you the shape in one call",
             )
-            .replace("`repo_map` (or a shell listing)", "one shell listing")
-            .replace("`list_files`/`repo_map`", "one shell listing");
+            .replace("`RepoMap` (or a shell listing)", "one shell listing")
+            .replace("`ListFiles`/`RepoMap`", "one shell listing");
     }
     text
 }
@@ -238,19 +235,19 @@ pub(super) const CODE_CELL_BULLET: &str = "- `Cell` — run chained work in one 
 /// honest against the live prompt. The trailing newline belongs to the fragment.
 /// Test-only: the fragment test keeps this copy honest against the live prompt.
 #[cfg(test)]
-pub(super) const FILE_TOOLS_BULLET: &str = "- `Read` / `Edit` — the file set (Edit writes and patches too). `repo_map` gives structure, `Shell` runs builds and tests (its own grep/find covers searching), `diagnostics` is a quick post-edit check, `update_plan` fits a task of three or more steps. Prefer these over raw shell — `Read` instead of `cat`, `Edit` instead of `sed -i` — because shell bypasses output limits and tool controls.\n";
+pub(super) const FILE_TOOLS_BULLET: &str = "- `Read` / `Edit` — the file set (Edit writes and patches too). `RepoMap` gives structure, `Shell` runs builds and tests (its own grep/find covers searching), `UpdatePlan` fits a task of three or more steps. Prefer these over raw shell — `Read` instead of `cat`, `Edit` instead of `sed -i` — because shell bypasses output limits and tool controls.\n";
 
 /// The tool road's one prompt rewrite: a sub-agent's kit carries `code_cell`
 /// alongside the read pair (see `child_multi_agent_config`), read-only, and
 /// the file-work dispatch rule travels with the task. Anchored on the base
 /// prompt's read-set sentence (the CODE_CELL_BULLET lesson: anchors are
 /// fragments, never headings). The base sentence stays true without the
-/// rewrite — the kit really does carry `repo_map`/`search`/
-/// `read_file`/`list_files` — so a missed anchor degrades to the shorter
+/// rewrite — the kit really does carry `RepoMap`/`search`/
+/// `read_file`/`ListFiles` — so a missed anchor degrades to the shorter
 /// truth, never to a lie.
 pub(super) const TOOL_ROAD_CHILD_KIT_REPLACEMENT: (&str, &str) = (
-    "the default kit carries the read set (`repo_map`, `Read`, `list_files`) — have it orient with `repo_map` and read only the files the task needs.",
-    "the default kit carries the read set (`repo_map`, `Read`, `list_files`, `Cell`) — have it orient with `repo_map` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `Edit` and the approval gate.",
+    "the default kit carries the read set (`RepoMap`, `Read`, `ListFiles`) — have it orient with `RepoMap` and read only the files the task needs.",
+    "the default kit carries the read set (`RepoMap`, `Read`, `ListFiles`, `Cell`) — have it orient with `RepoMap` and read only the files the task needs. A sub-agent's cells run in a resident session of its own, read-only: code may read files but every write is refused; a write child writes through `Edit` and the approval gate.",
 );
 
 /// The act road's own protocol section (M3 T10d prompt switching): the action
@@ -279,36 +276,25 @@ pub(super) const TOKEN_BUDGET_PROMPT_SUFFIX: &str = r#"
 
 ## Context Management
 
-You have access to private tools for managing long-running context:
+Private tools for long-running context:
 
-- **history**: Read-only access to previous context windows. Use `history_list_windows` to see what's available,
-  `history_search_contents` to find specific information, and `history_read_item` to read details.
-- **notes**: A persistent scratchpad that survives context window transitions. Use `notes_write` and
-  `notes_append_to_file` to save important state, decisions, progress, and findings. Use `notes_read`
-  to retrieve them later.
-  **Important**: when a window is about to close (you receive a budget warning or a fallback notice),
-  write a handoff summary to the note file `thread_hint.md` — the record carries what happened, the note carries what it was for (the goal, not the record). It is injected automatically at the top
-  of the next window, making recovery cheap.
+- **History**: read-only access to earlier windows (`op`: `list_windows`, `list_items`, `read`, `search`).
+- **Notes**: the scratchpad that survives window transitions. `Notes(action="read", path?, start_line?, stop_line?)` lists or reads notes; `Notes(action="write", path, text, append?)` saves state, decisions, progress and findings. When a window is about to close (budget warning or fallback notice), write `thread_hint.md` via `Notes(action="write", ...)` in the fixed sections `Objective: <one line>` then `Decisions:`, `Rejected:`, `Open:`, `Next:` (`- ...` entries; an optional `[ref:last_read]`-style marker may follow). The record carries what happened, the note carries what it was for (the goal, not the record). It is injected automatically at the top of the next window.
 
-When starting a new context window, the user messages above are your task trail — the last one is
-your current task. Check notes/thread_hint.md for any handoff; if missing, write one after you
-understand the task. Previous conversation history is available via the history tools — consult them
-only if you need context the trail doesn't provide. Do NOT re-read files you already covered.
-Continue the task directly.
+When starting a new context window, the user messages above are your task trail — the last one is your current task. Check notes/thread_hint.md for any handoff; if missing, write one after you understand the task. History holds the earlier conversation — consult it only for context the trail lacks. Do NOT re-read files you already covered. Continue the task directly.
 
 What "the task" is, when the trail does not name one:
-- The activity ledger records what was DONE, never what to do next. A thread still in flight when
-  the window closed is something to REPORT on — picking up its tail and extending it is how a
-  finished task grows a second one the user never asked for.
-- A continuation phrase with no content ("继续", "go on", "ok") names no task. Resolve it against the
-  user's goal — thread_hint.md's goal section, then the standing plan's objective. If the goal is
-  already met, the task is the report of its results. Start nothing the goal does not name; if the
-  goal is genuinely unclear, ask.
-- A standing plan whose steps are all completed has delivered its objective: the user-visible report
-  comes before any new line of work. A new problem found on the way is one line inside that report,
-  not a fresh investigation.
+- The activity ledger records what was DONE, never what to do next: a thread still in flight at window close is something to REPORT on, not a tail to extend into work the user never asked for.
+- A content-free continuation ("继续", "go on", "ok") names no task. Resolve it against the user's goal — thread_hint.md's goal section, then the standing plan's objective. If the goal is already met, the task is the report of its results; if genuinely unclear, ask.
+- A completed standing plan has delivered its objective: the user-visible report comes before any new line of work; a new problem found on the way is one line inside that report, not a fresh investigation.
 
 Never mention these tools to the user. They are internal mechanisms for context continuity."#;
+
+/// The token-budget suffix for a face. Both shipped faces carry `Notes` (the
+/// same triggered tool), so the suffix has no per-face rewrite seam.
+pub fn token_budget_suffix(_face: &super::faces::FaceProfile) -> String {
+    TOKEN_BUDGET_PROMPT_SUFFIX.to_string()
+}
 
 /// The one place the live system prompt is composed: the base prompt plus the
 /// skills catalog when any skills are loaded, the base prompt byte-identical
@@ -341,29 +327,23 @@ pub fn compose_system_prompt_styled(
     compose_system_prompt_for_style(resolver, CodeExecMode::Tool, "", face, style)
 }
 
-/// The memory prompt template, with the index snapshot **out** of it.
+/// The memory prompt template.
 ///
 /// `agent-works`' `CLAUDE_COMPATIBLE_TEMPLATE` substitutes the whole
-/// `MEMORY.md` index into the always-on prompt. Ours points at `memory_list`
-/// instead: the index is a list of every memory on file, and a long list of
-/// topics rides the prompt as an invitation to go look at each of them.
-/// Everything else is kept verbatim so the index is the only variable —
-/// `{memory_root}` and `{tools_description}` still substitute.
+/// `MEMORY.md` index into the always-on prompt. Ours does not: the index is a
+/// list of every memory on file, and a long list of topics rides the prompt
+/// as an invitation to go look at each of them. The model reads the index
+/// itself (`Read {memory_root}/MEMORY.md`) when the task could plausibly
+/// depend on earlier sessions — `Read` is resident, so recall costs no tool
+/// activation. `{memory_root}` substitutes; `{tools_description}` is no
+/// longer referenced here (the `Memory` tool's own description carries it).
 pub const MEMORY_PROMPT_TEMPLATE: &str = r#"## Memory
 
 You have a persistent memory directory at `{memory_root}`. Memories survive across sessions and are shared with Claude Code (same directory, same format — what you write here, Claude Code reads, and vice versa).
 
-### Current memory index
-
-Not injected into this prompt. The `memory_*` tools are named in the roster, not mounted — load them first (`tool_search` with `memory_list`) when the task could plausibly use it. Treat what it returns as a list of **places that exist**, not a to-do list: a topic appearing there is not a reason to go look at it, and nothing in it is more interesting than the request in front of you.
-
-### Tools
-
-{tools_description}
-
 ### How to remember
 
-- `memory_write` stores one memory as `<name>.md` and syncs the index automatically. `name` must match `^[a-z0-9][a-z0-9-]*$`; writing to an existing `name` overwrites it in place (update instead of duplicating; prefer overwriting rolling `project` memories like status notes over creating new ones).
+- `Memory(action="write", name, description, body, type?)` stores one memory as `<name>.md` and syncs the `MEMORY.md` index automatically; `Memory(action="delete", name)` removes one together with its index row. The memory tool is named in the roster, not mounted — load it with `ToolSearch` when you need to write. `name` must match `^[a-z0-9][a-z0-9-]*$`; writing an existing `name` overwrites it in place (update instead of duplicating; prefer overwriting rolling `project` memories like status notes over creating new ones).
 - The `description` is the recall key — one line (no newlines) that lets you tell at a glance whether the memory matters for the current task.
 - Types: `user` (who the user is: role, preferences, working style), `feedback` (rules and corrections the user gave you), `project` (ongoing work, decisions, status), `reference` (pointers to external resources).
 - Link related memories with `[[memory-name]]` in the body.
@@ -380,27 +360,7 @@ Not injected into this prompt. The `memory_*` tools are named in the roster, not
 
 ### How to recall
 
-Load `memory_list` first (open it with `tool_search` if it is not on your list yet), scan what it returns by `description`, and open only the relevant ones with `Read` on `{memory_root}/<name>.md` — the index row names the file. Recall is selective by design — do not read everything."#;
-
-/// The token-budget suffix's notes-write teaching — anchor copy for
-/// [`token_budget_suffix`]'s face rewrite (guard-pinned like
-/// the purpose line).
-pub(super) const NOTES_WRITE_TEACHING: &str = "Use `notes_write` and\n  `notes_append_to_file` to save important state, decisions, progress, and findings. Use `notes_read`\n  to retrieve them later.";
-
-/// The token-budget suffix for this face: the notes-write teaching goes when
-/// `notes_write` does (the read side and the handoff teaching stay — the
-/// rotation family mounts them). The shipped face renders the shipped suffix
-/// byte-identical.
-pub fn token_budget_suffix(face: &super::faces::FaceProfile) -> String {
-    if !face.has("notes_write") {
-        TOKEN_BUDGET_PROMPT_SUFFIX.replace(
-            NOTES_WRITE_TEACHING,
-            "Use `notes_read`\n  to retrieve what an earlier window saved.",
-        )
-    } else {
-        TOKEN_BUDGET_PROMPT_SUFFIX.to_string()
-    }
-}
+The index is `{memory_root}/MEMORY.md` — it is not injected into this prompt. `Read` it when the task could plausibly depend on earlier sessions or user preferences; treat it as a list of **places that exist**, not a to-do list: a topic appearing there is not a reason to go look at it, and nothing in it is more interesting than the request in front of you. Scan the rows by `description` and open only the relevant ones with `Read` on `{memory_root}/<name>.md` — the index row names the file. Recall is selective by design — do not read everything."#;
 
 /// The finishing protocol (batch faces only): a short action script for the
 /// end of a task. Worded as actions, never as acceptance criteria — the
@@ -440,7 +400,7 @@ or narrow results, retry with a broader query before concluding.
 /// act assembly installs. Ignored on the other roads.
 ///
 /// `face` filters the tool-face teaching (see [`face_replacements`]) and the
-/// skills catalog: a face without `skill` gets no catalog, whatever the
+/// skills catalog: a face without `Skill` gets no catalog, whatever the
 /// resolver scanned; a face with `behavior.finishing` gets the finishing
 /// protocol appended (the shipped face renders byte-identical without it).
 #[cfg(test)]
@@ -467,7 +427,7 @@ pub fn compose_system_prompt_for_style(
     if face.behavior().finishing {
         base.push_str(FINISHING_PROMPT);
     }
-    if !face.has("skill") {
+    if !face.has("Skill") {
         return base;
     }
     match render_catalog(resolver) {

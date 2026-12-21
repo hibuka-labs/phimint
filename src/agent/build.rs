@@ -5,10 +5,9 @@ use super::prompt::{compose_system_prompt_for_style, token_budget_suffix};
 use super::spill::HubSpillSink;
 use super::subagents::child_multi_agent_config;
 use super::*;
-use phi_kernel_tools::task_input::TaskInputTool;
 
 pub use super::build_support::apply_product_memory_limits;
-use super::build_support::{guard_config, reasoning_effort_from, register_diagnostics};
+use super::build_support::{code_diagnostics_probe, guard_config, reasoning_effort_from};
 
 /// Build a phimint agent bound to `workspace_root`.
 ///
@@ -95,7 +94,7 @@ pub async fn build(
 /// [`build()`] with the code road chosen at the assembly point (M3 T10d layer ③):
 /// `code_exec.mode` decides what code wiring this runtime gets, and `interact`
 /// is the act road's interaction slot — armed per session by `shell_wire`'s
-/// boot closure with that session's `ask_user` picker queue.
+/// boot closure with that session's `AskUser` picker queue.
 #[allow(clippy::too_many_arguments)]
 pub async fn build_with_code_exec(
     code_road: impl Into<super::code_road::RoadPlan>,
@@ -169,7 +168,7 @@ pub async fn build_with_code_exec(
 
     // Skills catalog (skill-injection design D1): the resolver must exist
     // BEFORE the builder — the catalog joins the system prompt at build time,
-    // not after the agent is constructed. Wrapped in Arc so the `skill` tool
+    // not after the agent is constructed. Wrapped in Arc so the `Skill` tool
     // and the TUI's `/` path share one instance.
     // The shared active-skill set rides along on the resolver: phimint marks
     // names at activation/resume, the tool and catalog consult the same set
@@ -185,12 +184,12 @@ pub async fn build_with_code_exec(
     let canvas_activity = Arc::new(crate::tools::canvas::CanvasActivity::new());
 
     // The session's tool-mount state (tool-adjustment-design §3.1): shared by
-    // the trigger policy, the rotation hook below and `tool_search` — one
+    // the trigger policy, the rotation hook below and `ToolSearch` — one
     // activation ledger for all three openers.
     let activation = phi_agent::ToolActivation::new();
 
-    // Background task registry: shared between LocalShellTool, TaskOutputTool,
-    // TaskCancelTool, and the TUI tick loop.
+    // Background task registry: shared between LocalShellTool, TaskTool,
+    // and the TUI tick loop.
     let bg_registry = BackgroundTaskRegistry::new(4); // max 4 concurrent bg tasks
 
     // The face-maintenance ledger (tool-adjustment-design §3.2): turn clock,
@@ -369,7 +368,7 @@ pub async fn build_with_code_exec(
         prompt_style,
     );
     // The roster: which capabilities are named but not mounted. Same split as
-    // Claude Code — the prompt says what exists, `tool_search` says how to
+    // Claude Code — the prompt says what exists, `ToolSearch` says how to
     // open it. Rendered from the same profile the candidate table below
     // walks (one declaration, every reader — `deferred::roster`).
     system_prompt.push_str(&super::deferred::roster(&profile));
@@ -378,18 +377,26 @@ pub async fn build_with_code_exec(
     // builder here.
     let guard_client = Arc::clone(&llm_client);
 
+    // Hidden code checks: Edit syncs each written source file to its language
+    // server; findings reach the model through the push ledger, never through
+    // a tool on the face.
+    let diagnostics_probe = code_diagnostics_probe(&workspace_root);
+    let file_options = || FileToolOptions {
+        excludes: vec!["target".to_string(), "node_modules".to_string()],
+        diagnostics: Some(Arc::clone(&diagnostics_probe)),
+        ..Default::default()
+    };
+
     // Token-budget context management: when enabled, use window rotation +
     // history/notes tools instead of LLM-based summarization.
     let mut tool_output_cap = 131_072usize;
     let builder = if let Some(ref tb_opts) = token_budget_opts {
         // Append context management instructions to system prompt — the
-        // face-aware render (a face without `notes_write` loses its teaching).
+        // face-aware render (a face without `Notes` loses its teaching).
         system_prompt.push_str(&token_budget_suffix(&profile));
 
-        let builder = base_agent_builder_no_compression(
-            llm_client,
-            vec!["target".to_string(), "node_modules".to_string()],
-        );
+        let builder =
+            base_agent_builder_no_compression_with_file_options(llm_client, file_options());
 
         // Register TokenBudgetCompactor. `budget` is WORK ROOM — space above
         // the window's fixed base (system prompt + boilerplate), which the
@@ -460,7 +467,7 @@ pub async fn build_with_code_exec(
 
         // Register history + notes tools — "profile 含则注册": a name the
         // face lacks never registers (the rotation family's own names —
-        // `history`, `notes_read`, `notes_write` — decide each).
+        // `History`, `Notes` — decide each).
         let history_store = Arc::new(HistoryStore::new_scoped(Arc::clone(&scope)));
         let notes_store = Arc::new(NotesStore::new_scoped(Arc::clone(&scope), "main"));
 
@@ -475,21 +482,9 @@ pub async fn build_with_code_exec(
                 builder = builder.register_tool_arc(Arc::from(tool));
             }
         }
-        // `write_handoff` — the structured window-handoff writer (the ONE
-        // structured write path, review F1). Trigger bucket: off the wire at
-        // init, mounted at rotation with the look-back tools (the profile's
-        // `window_rotation` row — re-pinned 2026-12-07).
-        if profile.has("write_handoff") {
-            builder = builder.register_tool_arc(Arc::new(
-                phi_kernel_tools::context_rotation::WriteHandoffTool::new(notes_store),
-            ));
-        }
         builder
     } else {
-        base_agent_builder_with_excludes(
-            llm_client,
-            vec!["target".to_string(), "node_modules".to_string()],
-        )
+        base_agent_builder_with_file_options(llm_client, file_options())
     };
 
     // Inject the agent instruction files (CLAUDE.md / AGENTS.md, user-level
@@ -514,10 +509,8 @@ pub async fn build_with_code_exec(
         // phimint already injects the skill catalog in compose_system_prompt --
         // agent-works' LazySkillPrompter must not append a second "## Available Skills".
         .disable_skill_prompt_injection();
-    // The memory block (tools + guidance) is one face: the template teaches
-    // the family as a unit, so a face without the whole `memory_*` family
-    // gets no block (`FaceProfile::memory_off`) instead of a prompt that
-    // names tools the face took away.
+    // The memory block (tool + guidance) is one face: a face without
+    // `Memory` gets no block (`FaceProfile::memory_off`).
     let builder = if profile.memory_off() {
         builder
     } else {
@@ -525,14 +518,14 @@ pub async fn build_with_code_exec(
             // Persistent auto-memory (Phase 9c): Claude Code compatible storage at
             // `~/.claude/projects/<slug>/memory/` (slug = this workspace path), so
             // phimint and Claude Code share one memory directory. At build time the
-            // framework registers the four `memory_*` tools and appends the memory
+            // framework registers the `Memory` tool and appends the memory
             // guidance after the agent-instructions section.
             //
             // The template is ours, not `CLAUDE_COMPATIBLE_TEMPLATE`: upstream
             // substitutes the whole MEMORY.md index into the always-on prompt, and
             // a one-line-per-memory list reads as an itinerary. Ours points at
-            // `memory_list` instead. Storage, tools and the rest of the guidance
-            // are unchanged.
+            // `Read {memory_root}/MEMORY.md` instead. Storage, tools and the rest of
+            // the guidance are unchanged.
             .memory_config({
                 let mut memory = MemoryConfig::claude_compatible(&workspace_root);
                 memory.prompt_template = crate::agent::prompt::MEMORY_PROMPT_TEMPLATE.to_string();
@@ -562,7 +555,7 @@ pub async fn build_with_code_exec(
     // Tool-face registrations ("profile 含则注册"): a name the profile does
     // not carry never registers — `trim_to_face` below is the belt for the
     // names phi-agent's base builder registers unconditionally
-    // (`update_plan`, `view_image`).
+    // (`UpdatePlan`, `ViewImage`).
     let mut face_tools: Vec<Arc<dyn phi_agent::Tool>> = Vec::new();
     if profile.has("Shell") {
         face_tools.push(Arc::new(
@@ -571,22 +564,14 @@ pub async fn build_with_code_exec(
                 .with_spill(spill_sink.clone()),
         ));
     }
-    if profile.has("task_output") {
-        face_tools.push(Arc::new(
-            TaskOutputTool::new(bg_registry.clone()).with_spill(spill_sink.clone()),
-        ));
-    }
-    if profile.has("task_cancel") {
-        face_tools.push(Arc::new(TaskCancelTool::new(bg_registry.clone())));
-    }
-    // task_input (interaction P1): feed a running PTY task's terminal.
-    // The answer policy is the spec table (PromptPolicy's product fields);
-    // cache-tier sends ask through the session's interaction slot — the
-    // live approval popup. Without a slot (tests) the cache tier fails
+    // `Task` aggregates TaskOutput / TaskInput / TaskCancel (action selects
+    // the verb). The answer policy is the spec table (PromptPolicy's product
+    // fields); cache-tier sends ask through the session's interaction slot —
+    // the live approval popup. Without a slot (tests) the cache tier fails
     // closed and only deterministic auto-tier answers flow.
-    if profile.has("task_input") {
+    if profile.has("Task") {
         face_tools.push(Arc::new({
-            let base = TaskInputTool::new(bg_registry.clone());
+            let base = TaskTool::new(bg_registry.clone()).with_spill(spill_sink.clone());
             match &interact {
                 Some(slot) => {
                     base.with_interact(Arc::clone(slot) as Arc<dyn phi_agent::InteractionChannel>)
@@ -595,25 +580,25 @@ pub async fn build_with_code_exec(
             }
         }));
     }
-    if profile.has("repo_map") {
+    if profile.has("RepoMap") {
         face_tools.push(Arc::new(RepoMapTool::new(workspace_root.clone())));
     }
     // web_fetch (D2, tool-adjustment-design §2.6): the reading half of the
     // web trio — deferred like the rest of the web family.
-    if profile.has("web_fetch") {
+    if profile.has("WebFetch") {
         face_tools.push(Arc::new(crate::tools::web_fetch::WebFetchTool::new()));
     }
     let mut builder = builder;
     for tool in face_tools {
         builder = builder.register_tool_arc(tool);
     }
-    // The skill machinery mounts together: the `skill` tool (skill-injection
+    // The skill machinery mounts together: the `Skill` tool (skill-injection
     // D2, model-initiated body loader) plus the per-turn catalog refresh
     // (M3a — in-place swap of the catalog section before each LLM call). A
-    // face without `skill` gets neither: the tool would be trimmed below
+    // face without `Skill` gets neither: the tool would be trimmed below
     // anyway, but the middleware is not a tool and would keep recomposing a
     // catalog the face dropped.
-    let builder = if profile.has("skill") {
+    let builder = if profile.has("Skill") {
         builder
             .register_tool(SkillTool::new(
                 Arc::clone(&skill_resolver),
@@ -674,17 +659,6 @@ pub async fn build_with_code_exec(
         // runaway loop. A caller that sets its own budget (headless
         // `--max-turns`) replaces the ceiling, not the nudge.
         .execution_max_turns(max_turns.unwrap_or(256));
-
-    // The LSP-backed `diagnostics` tool + its publish hook: the whole leg
-    // (server processes included) belongs to the face that names it.
-    if profile.has("diagnostics") {
-        builder = register_diagnostics(
-            builder,
-            &workspace_root,
-            activation.clone(),
-            profile.clone(),
-        );
-    }
 
     // 设计域撤出 (tool-adjustment-design §2.6, B-4, 2026-12-05): browser_* and
     // canvas_* leave the core tool face — not mounted, not named, not gone
@@ -812,41 +786,13 @@ pub async fn build_with_code_exec(
     // Spawn model-route seam (multi-model routing decision 1): with the live
     // model store and the scene table in hand, replace the default
     // multi-agent factory so the spawn tool's `model` argument is resolved at
-    // the seam — a tier token dies here and never reaches the wire. Without
-    // either handle (tests) the framework's default factory stands.
-    if let (Some(store), Some(router)) = (model_store.clone(), router.clone()) {
-        let source: Arc<dyn crate::agent::spawn_resolve::RouteSource> =
-            Arc::new(crate::agent::spawn_resolve::StoreRouteSource { store, router });
-        // Product convention: the audit lands next to the sessions
-        // (`~/.phimint/model-route/`), so HOME isolation carries it.
-        // Cross-platform: paths::home_dir() resolves USERPROFILE on Windows and
-        // warns loudly when no home exists (never a silent relative path).
-        let audit_dir = crate::paths::home_dir()
-            .join(".phimint")
-            .join("model-route");
-        let audit = crate::agent::spawn_resolve::AuditWriter::new(audit_dir);
-        // Children share this process's cwd — the same base fact the
-        // default factory injects into each child's prompt.
-        let child_cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let face_for_probe = Arc::clone(&face_state);
-        builder = builder.with_multi_agent_tool_factory(Arc::new(move |runtime| {
-            // The children-liveness probe for the face exemptions (§3.2):
-            // the same busy rule `list_agents` applies. Wired here because
-            // the runtime handle exists exactly at this seam.
-            let probe_src = runtime.clone();
-            face_for_probe.set_children_probe(Arc::new(move || {
-                probe_src
-                    .list_agents()
-                    .iter()
-                    .any(|a| a.status == "running" || a.status == "queued")
-            }));
-            crate::agent::spawn_resolve::wrap_multi_agent_tools(
-                phi_kernel_tools::multi_agent::create_all_tools(runtime, child_cwd.clone()),
-                Arc::clone(&source),
-                audit.clone(),
-            )
-        }));
-    }
+    // the seam — a tier token dies here and never reaches the wire.
+    builder = super::build_support::install_spawn_routing(
+        builder,
+        model_store.clone(),
+        router.clone(),
+        &face_state,
+    );
 
     // A policy is what makes approval meaningful (see approval.rs). Only `ask`
     // and `deny` modes carry a consent policy; `auto` carries the trigger half
@@ -857,27 +803,14 @@ pub async fn build_with_code_exec(
     }
 
     let guard_config = guard_config();
-    // Wire the judge's LLM client — `new()` leaves it None, making the judge
-    // permanently unable to reach a verdict (the root cause above).
-    // Multi-model routing decision 3: the judge is pinned to the scene
-    // table's `guard` tier (LitePinnedClient resolves it per call, so a
-    // `/model` pick can never retarget it), and LitePinnedGuard drops the
-    // engine's `set_provider_source` so that pin cannot be hot-swapped away.
-    let judge_client: Arc<dyn phi_agent::llm_trait::LlmProvider> =
-        Arc::new(crate::model::lite_pin::LitePinnedClient::new(
-            guard_client,
-            model_store.clone(),
-            router.clone(),
-        ));
-    // The spiral throttle wraps the chain (2026-12-19): enabled=false is a
-    // pure passthrough (tested), so the wrap is unconditional and the
-    // on/off lives in the product config (`agent.throttle`).
-    builder = builder.guard(phi_agent::ThrottleGuard::new(
-        Arc::new(crate::model::lite_pin::LitePinnedGuard::new(Arc::new(
-            DefaultGuard::with_llm_client(guard_config, judge_client),
-        ))),
-        super::build_support::throttle_config(throttle.as_ref()),
-    ));
+    builder = super::build_support::install_guard(
+        builder,
+        guard_config,
+        guard_client,
+        model_store.clone(),
+        router,
+        throttle,
+    );
 
     // Face maintenance (tool-adjustment-design §3.2): the turn clock and the
     // idle sweep. BEFORE the nudges on purpose — it only touches mount state.
@@ -900,30 +833,8 @@ pub async fn build_with_code_exec(
         RepeatToolLimitConfig::default(),
     ));
 
-    // Live-model identity stamp: names the store's current main model on the
-    // outgoing system message before every LLM call, so "what model am I" is
-    // answerable after a mid-session `/model` swap (the swap lands on the
-    // wire but the context never said so — feedback 2026-11-07).
-    if let Some(store) = model_store {
-        // The identity tool the stamp routes "which model are you" to (the
-        // tool result is fresh context — history cannot pre-fill it).
-        if profile.has("current_model") {
-            builder = builder.register_tool(crate::tools::current_model::CurrentModel::new(
-                Arc::clone(&store),
-            ));
-        }
-        builder = builder.middleware(crate::model::identity::ModelIdentityStamp::new(
-            store,
-            profile.clone(),
-        ));
-    }
-
-    // Diagnostics-push rescue (tool-adjustment-design §3.7): a text-only
-    // turn end injects the late-findings line as a follow_up. LAST among
-    // the follow_up claimers on purpose — an auto-continue / wrap-up nudge
-    // already holding the slot keeps it (the rescue is advice, never a
-    // hijack), and the ledger's echo suppression keeps it from looping.
-    builder = builder.middleware(crate::agent::diagnostics_push::PushRescueMiddleware::new());
+    // Live-model identity stamp + hidden code-check delivery middleware.
+    builder = super::build_support::install_identity_and_code_check(builder, model_store);
 
     // Tool face (tool-adjustment-design §1.3): the init face is fixed — mount
     // what this shape of work reaches for, name the rest, and let events mount
@@ -959,12 +870,48 @@ pub async fn build_with_code_exec(
         // a call to a retired name fails naming its replacement.
         .with_renames(
             [
-                ("activate_tool", "tool_search"),
-                ("add_tool", "tool_register"),
-                ("read_image", "view_image"),
+                ("activate_tool", "ToolSearch"),
+                ("add_tool", "ToolRegister"),
+                ("read_image", "ViewImage"),
                 ("search_content", "search"),
-                ("notes_read_file", "notes_read"),
-                ("notes_write_file", "notes_write"),
+                ("notes_read_file", "Notes"),
+                ("notes_write_file", "Notes"),
+                // 2026-12-21 PascalCase wave (old snake_case -> current name)
+                ("tool_search", "ToolSearch"),
+                ("ask_user", "AskUser"),
+                ("view_image", "ViewImage"),
+                ("send_message", "Agent"),
+                ("close_agent", "Agent"),
+                ("list_agents", "Agent"),
+                ("spawn_agent", "Agent"),
+                ("tool_register", "ToolRegister"),
+                ("skill", "Skill"),
+                ("repo_map", "RepoMap"),
+                ("update_plan", "UpdatePlan"),
+                ("notes_write", "Notes"),
+                ("notes_read", "Notes"),
+                ("task_cancel", "Task"),
+                ("task_output", "Task"),
+                ("task_input", "Task"),
+                ("web_fetch", "WebFetch"),
+                ("history", "History"),
+                ("write_handoff", "Notes"),
+                ("list_files", "ListFiles"),
+                ("memory_write", "Memory"),
+                ("memory_list", "Memory"),
+                ("memory_delete", "Memory"),
+                // 2026-12-21 round 2: the four-agent / three-task / two-notes
+                // names fold into one aggregate verb each.
+                ("SpawnAgent", "Agent"),
+                ("SendMessage", "Agent"),
+                ("ListAgents", "Agent"),
+                ("CloseAgent", "Agent"),
+                ("TaskOutput", "Task"),
+                ("TaskInput", "Task"),
+                ("TaskCancel", "Task"),
+                ("NotesRead", "Notes"),
+                ("NotesWrite", "Notes"),
+                ("WriteHandoff", "Notes"),
             ]
             .into_iter()
             .map(|(old, new)| (old.to_string(), new.to_string()))
@@ -972,7 +919,7 @@ pub async fn build_with_code_exec(
         );
     // The opener itself rides only faces that name it ("profile 含则
     // 注册"); the Deferred marks above hold regardless.
-    if profile.has("tool_search") {
+    if profile.has("ToolSearch") {
         builder = builder.register_tool_arc(tool_search.clone());
     }
 
@@ -981,7 +928,7 @@ pub async fn build_with_code_exec(
     // fully open since T11 — see the function docs). The child roster is the
     // explicit `CHILD_ROSTER` table (tool-adjustment-design §3.6) — no longer
     // derived from live registration, so a bucket move can never silently
-    // strip a child face. A face without `spawn_agent` disables the whole
+    // strip a child face. A face without `SpawnAgent` disables the whole
     // feature (`enabled: false` = no multi-agent tools AND no multi-agent
     // prompt section — the trim below is then belt-and-braces).
     let mut ma_config = child_multi_agent_config(
@@ -992,8 +939,8 @@ pub async fn build_with_code_exec(
     );
     // A child's menu mirrors the host's face: drop every name the profile
     // does not declare. The roster stays explicit (a bucket move must not
-    // strip a child), but a custom `--profile` face that keeps `spawn_agent`
-    // while dropping (say) `web_fetch` may not promise it — the spawn
+    // strip a child), but a custom `--profile` face that keeps `SpawnAgent`
+    // while dropping (say) `WebFetch` may not promise it — the spawn
     // whitelist resolves a promised name nowhere and every spawn dies
     // (incident 20261210_3244686c, one face narrower).
     for set in ma_config.child_tool_whitelist.values_mut() {
@@ -1018,21 +965,21 @@ pub async fn build_with_code_exec(
     )?;
 
     // Tool-face enforcement ("profile 含则注册"): trim the registry to the
-    // profile after the build's late registrations — `update_plan`,
-    // `view_image`, the `memory_*` and multi-agent families all land inside
+    // profile after the build's late registrations — `UpdatePlan`,
+    // `ViewImage`, `Memory` and the multi-agent families all land inside
     // `PhiAgent::build`, and phi-agent's base builder registers the first
     // two unconditionally (no opt-out). The two later birth sites consult
-    // the profile where their tools are born (`ask_user` at the session
-    // boot in `shell::wire`, `tool_register` in `main`).
+    // the profile where their tools are born (`AskUser` at the session
+    // boot in `shell::wire`, `ToolRegister` in `main`).
     profile.trim_to_face(&agent.runtime().tools_mut()).await;
 
     // Late-registered tools (the multi-agent tools register inside
-    // `PhiAgent::build`; `tool_register` and the canvas trio mount even later) were
+    // `PhiAgent::build`; `ToolRegister` and the canvas trio mount even later) were
     // not among the candidates the opener was built with. Hand it the
     // registry's shared deferred-definition catalog so every roster name stays
-    // openable — session 20261121_f984398e had `close_agent` come back
+    // openable — session 20261121_f984398e had `CloseAgent` come back
     // "not mountable". The catalog keeps filling as later registrations land.
-    if profile.has("tool_search") {
+    if profile.has("ToolSearch") {
         tool_search.set_deferred_defs(agent.runtime().tools_mut().read().await.deferred_defs());
     }
 

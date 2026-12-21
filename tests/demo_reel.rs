@@ -202,10 +202,10 @@ fn frame_reel() {
         app.handle_event(TuiEvent::Runtime(reel_thought(chunk)));
         snap(&mut app);
     }
-    app.handle_event(TuiEvent::Runtime(reel_tool_started("repo_map", "{}")));
+    app.handle_event(TuiEvent::Runtime(reel_tool_started("RepoMap", "{}")));
     snap(&mut app);
     app.handle_event(TuiEvent::Runtime(reel_tool_finished(
-        "repo_map",
+        "RepoMap",
         "Repository layout (6 modules, 48 files)",
     )));
     snap(&mut app);

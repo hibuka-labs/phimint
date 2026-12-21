@@ -226,7 +226,7 @@ async fn one_turn_writes_the_three_bookkeeping_files() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_tool_round_is_counted_and_still_ends_idle() {
     let provider = Arc::new(ScriptedProvider::new(vec![
-        tool_call("call_1", "list_files", json!({"path": "."})),
+        tool_call("call_1", "ListFiles", json!({"path": "."})),
         final_text("listed"),
     ]));
     let (agent, ctx, session, _ws, _base) = boot(provider, "headless-e2e-tool", None).await;
@@ -279,8 +279,8 @@ async fn a_wall_clock_timeout_reports_timeout_and_keeps_partial_trace() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn max_turns_reaches_the_engine() {
     let provider = Arc::new(ScriptedProvider::new(vec![
-        tool_call("call_1", "list_files", json!({"path": "."})),
-        tool_call("call_2", "list_files", json!({"path": "."})),
+        tool_call("call_1", "ListFiles", json!({"path": "."})),
+        tool_call("call_2", "ListFiles", json!({"path": "."})),
         final_text("done"),
     ]));
     let (agent, ctx, session, _ws, _base) = boot(provider, "headless-e2e-maxturns", Some(1)).await;

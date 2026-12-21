@@ -573,7 +573,7 @@ impl ExternalState {
     /// Secret principle: `env` values accept only whole-value `${ENV:VAR}`
     /// references (`check_env_refs_only`); literals are refused.
     /// `registry` is the registry port (a Weak back-reference from the
-    /// product tool `tool_register`; it does not go through [`ToolHost`] — this
+    /// product tool `ToolRegister`; it does not go through [`ToolHost`] — this
     /// path never touches MCP).
     pub async fn add_tool_from_agent(
         &mut self,

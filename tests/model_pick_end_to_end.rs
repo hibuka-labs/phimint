@@ -749,14 +749,11 @@ async fn a_pick_persists_the_swap_to_the_config_file() {
 /// protects: the outgoing request names the live main model — after a
 /// `/model` swap, the next request's system message carries a `## Current
 /// model` section naming the new model, the old name is gone from it, the
-/// stamp never accumulates copies, and the `current_model` tool the stamp
-/// routes identity questions to is on the request's tool list (feedback
-/// 2026-11-07: the swap landed on the wire but the model answered "what
-/// model are you" with the previous name, from stale history). fails_when:
-/// the section is missing from a request, still names the previous model
-/// after a swap, stacks copies, or the tool is absent from the wire.
-/// no_claim: the section's wording beyond naming the model, or what the
-/// endpoint does with the request.
+/// stamp never accumulates copies, and no identity tool needs to ride the
+/// wire (the section itself answers). fails_when: the section is missing
+/// from a request, still names the previous model after a swap, stacks
+/// copies, or the retired `CurrentModel` tool resurfaces.
+/// no_claim: the section's wording beyond naming the model.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn after_a_model_swap_the_next_request_names_the_new_model() {
     let (base_url, captures) = stub_endpoint().await;
@@ -789,10 +786,14 @@ async fn after_a_model_swap_the_next_request_names_the_new_model() {
             assert!(system.contains("`beta-model`"), "{system}");
             assert_eq!(system.matches("## Current model").count(), 1, "{system}");
         }
-        // The identity tool the stamp points at is reachable on the request:
-        // mounted on the tool list, or named in the deferred roster for
-        // `tool_search` (the 2026-11-20 tool-face verdict names it
-        // named-only — `src/agent/tests/tool_face.rs` pins the face).
+        // Identity is answered from the stamp itself; the retired tool never
+        // resurfaces on the wire or in the roster.
+        for system in stamped_systems(&seen[before..]) {
+            assert!(
+                !system.contains("CurrentModel"),
+                "the retired identity tool must not be taught: {system}"
+            );
+        }
         for capture in &seen[before..] {
             let names: Vec<String> = capture
                 .body
@@ -810,11 +811,8 @@ async fn after_a_model_swap_the_next_request_names_the_new_model() {
                 })
                 .unwrap_or_default();
             assert!(
-                names.iter().any(|n| n == "current_model")
-                    || stamped_systems(&seen[before..]).iter().any(|s| {
-                        s.contains("their schemas are not loaded") && s.contains("`current_model`")
-                    }),
-                "`current_model` is mounted or named in the roster: {names:?}"
+                !names.iter().any(|n| n == "CurrentModel"),
+                "`CurrentModel` must stay off the wire: {names:?}"
             );
         }
     }

@@ -1,37 +1,26 @@
 {
   "name": "face-default",
   "tools": {
-    "resident": ["tool_search", "ask_user", "Read",
-                 "Edit", "Shell", "Cell"],
+    "resident": ["ToolSearch", "AskUser", "Read", "Edit", "Shell", "Cell"],
     "deferred": [
-      {"name": "view_image", "capability": "read a picture's contents"},
-      {"name": "send_message", "capability": "delegate independent work to a sub-agent"},
-      {"name": "close_agent", "capability": "delegate independent work to a sub-agent"},
-      {"name": "list_agents", "capability": "delegate independent work to a sub-agent"},
-      {"name": "spawn_agent", "capability": "delegate independent work to a sub-agent"},
-      {"name": "current_model", "capability": "ask which model is serving this session"},
-      {"name": "tool_register", "capability": "mount a script as a callable tool"},
-      {"name": "skill", "capability": "load and run a skill from the catalog"},
-      {"name": "repo_map", "capability": "map the repository's structure and symbols"},
-      {"name": "update_plan", "capability": "track plan steps and progress"},
-      {"name": "memory_write", "capability": "remember across sessions"},
-      {"name": "memory_list", "capability": "remember across sessions"},
-      {"name": "memory_delete", "capability": "remember across sessions"},
-      {"name": "notes_write", "capability": "keep working notes"},
-      {"name": "task_cancel", "capability": "stop a background task"},
-      {"name": "web_fetch", "capability": "fetch a web page as text"}
+      {"name": "ViewImage", "capability": "read a picture's contents"},
+      {"name": "Agent", "capability": "delegate independent work to a sub-agent"},
+      {"name": "ToolRegister", "capability": "mount a script as a callable tool"},
+      {"name": "Skill", "capability": "load and run a skill from the catalog"},
+      {"name": "RepoMap", "capability": "map the repository's structure and symbols"},
+      {"name": "UpdatePlan", "capability": "track plan steps and progress"},
+      {"name": "Memory", "capability": "remember across sessions"},
+      {"name": "WebFetch", "capability": "fetch a web page as text"}
     ],
-    "triggered": ["diagnostics", "history", "notes_read",
-                  "write_handoff", "task_output", "task_input"]
+    "triggered": ["History", "Notes", "Task"]
   },
   "triggers": [
-    {"tool": "Edit", "mount": ["diagnostics"]},
-    {"tool": "Cell", "mount": ["diagnostics"]},
     {"tool": "Shell", "when": {"pty": true},
-      "mount": ["task_output", "task_input"]},
+      "mount": ["Task"]},
+    {"tool": "Shell", "when": {"background": true},
+      "mount": ["Task"]},
     {"on": "window_rotation",
-      "mount": ["history", "notes_read", "write_handoff"]},
-    {"on": "lsp_publish", "mount": ["diagnostics"]}
+      "mount": ["History", "Notes"]}
   ],
   "behavior": {}
 }

@@ -1,4 +1,4 @@
-//! `web_fetch`: read a web page as text (tool-adjustment-design §2.6).
+//! `WebFetch`: read a web page as text (tool-adjustment-design §2.6).
 //!
 //! The reading half of the web trio — not a browser (no rendering, no
 //! clicking): fetch, strip the markup, hand back text. Deliberately small
@@ -132,7 +132,7 @@ impl WebFetchTool {
 #[async_trait]
 impl Tool for WebFetchTool {
     fn name(&self) -> &'static str {
-        "web_fetch"
+        "WebFetch"
     }
 
     fn description(&self) -> &'static str {

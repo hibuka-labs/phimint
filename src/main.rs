@@ -394,7 +394,7 @@ async fn run() -> Result<()> {
     let external_ledger = Arc::clone(&approval);
     // The act road's interaction slot (M3 T10d): mounted at build time, armed
     // per session inside the shell's boot closure with that session's
-    // `ask_user` picker queue (shell_wire).
+    // `AskUser` picker queue (shell_wire).
     let interact_slot = Arc::new(phi_agent_tui::InteractSlot::new(
         Arc::clone(&approval) as Arc<dyn phi_agent::ApprovalHandler>
     ));
@@ -509,8 +509,8 @@ async fn run() -> Result<()> {
     // The store's serving-name resolver: the engine's provider slot names the
     // model that actually serves a turn — the tier table moves the moment a
     // pick is applied, while a staged engine swap lands at the turn boundary,
-    // so only the live slot tells the identity stamp and `current_model` the
-    // truth mid-swap. Carried as a closure: the engine's provider-handle type
+    // so only the live slot tells the identity stamp the truth mid-swap.
+    // Carried as a closure: the engine's provider-handle type
     // is a phi-agent type this product never names.
     {
         let handle = agent.runtime().llm_engine().provider_handle();
@@ -605,14 +605,14 @@ async fn run() -> Result<()> {
             ));
         }
     }
-    // `tool_register`: the human-review entry point for tools the agent writes on
+    // `ToolRegister`: the human-review entry point for tools the agent writes on
     // the user's behalf. **post-build registration = root-only** — a
     // multi-agent's business_tools is a build-time snapshot, so a child
     // agent's tool face never sees it (a child must not grow tools for
     // itself). The registration hook holds a Weak to avoid a cycle.
     // On the tool face? it is born here, so this birth site consults the
     // profile (the build-time trim already ran).
-    if profile.has("tool_register") {
+    if profile.has("ToolRegister") {
         let registry = agent.runtime().tools_mut();
         let tool_register = tools::tool_register::ToolRegister::new(
             Arc::clone(&external),

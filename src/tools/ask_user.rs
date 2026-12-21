@@ -1,4 +1,4 @@
-//! `ask_user` — the text half of the design routing.
+//! `AskUser` — the text half of the design routing.
 //!
 //! A visual question goes to the design canvas (`canvas_push`); a conceptual
 //! one — "do we do this at all", "which first", "which tech" — is a pick
@@ -31,7 +31,7 @@ pub use phi_agent::{AskAnswer, AskOption};
 /// the shell's picker-queue vocabulary ([`phi_agent_tui::AskItem`]).
 pub use phi_agent_tui::AskItem;
 
-/// The `ask_user` tool: enqueue a question and wait on the oneshot.
+/// The `AskUser` tool: enqueue a question and wait on the oneshot.
 pub struct AskUserTool {
     request_tx: mpsc::UnboundedSender<AskItem>,
 }
@@ -54,7 +54,7 @@ impl AskUserTool {
 #[async_trait]
 impl Tool for AskUserTool {
     fn name(&self) -> &'static str {
-        "ask_user"
+        "AskUser"
     }
 
     fn description(&self) -> &'static str {
@@ -106,7 +106,7 @@ impl Tool for AskUserTool {
 
     fn metadata(&self) -> ToolMetadata {
         ToolMetadata {
-            name: "ask_user".to_string(),
+            name: "AskUser".to_string(),
             description: "Concept-choice picker (text half of the design routing).".to_string(),
             origin: "phimint".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
@@ -168,7 +168,7 @@ impl Tool for AskUserTool {
 
 fn invalid(raw: &str) -> AgentError {
     AgentError::ToolArgsInvalid {
-        name: "ask_user".to_string(),
+        name: "AskUser".to_string(),
         raw: raw.to_string(),
     }
 }
@@ -443,7 +443,7 @@ mod tests {
         assert!(description.contains("canvas_push"), "{description}");
         assert!(description.contains("skipped"), "{description}");
         assert!(description.contains("never re-ask"), "{description}");
-        assert_eq!(tool.name(), "ask_user");
+        assert_eq!(tool.name(), "AskUser");
     }
 
     /// Session 20261130_0c5a7101: the "which direction" picker offered four

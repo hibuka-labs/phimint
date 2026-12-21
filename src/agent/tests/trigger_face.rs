@@ -1,8 +1,8 @@
-//! Trigger-bucket e2e wire pin (tool-adjustment-design §4.2): a real write
-//! through the engine must grow the NEXT request's tools array by exactly the
-//! verify bucket — the mechanism's whole point is that this happens without
-//! the model asking. The script drives one `write_file` call and then stops,
-//! and the captured requests show the face before and after the event.
+//! Tool-face e2e wire pin: a real edit through the engine must NOT grow the
+//! next request's tools array — code checks are a hidden push layer, and
+//! older withdrawn tools (Diagnostics/CurrentModel) never appear. The script
+//! drives one `Edit` call and then stops; the captured requests show the face
+//! before and after the event.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -98,14 +98,11 @@ fn names_of(tools: &[Value]) -> Vec<String> {
         .collect()
 }
 
-/// protects: the trigger table's write-path leg end to end — the request the
-/// provider sees AFTER a successful write carries the verify bucket, and the
-/// request before it does not. fails_when=the mount happens only in the
-/// policy's head (no wire consequence) or leaks into the pre-event face.
-/// why_new=the mechanism is new (design §3.1). seam=engine loop -> wire;
-/// no_claim=about pty/rotation legs (unit tests own those).
+/// protects: an edit grows no tool on the wire and the withdrawn
+/// Diagnostics/CurrentModel names stay absent. fails_when: a write mounts a
+/// hidden code-check tool or a retired name resurrects on the face.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_write_grows_the_next_requests_tool_face() {
+async fn an_edit_does_not_grow_the_tool_face() {
     let tmp = tempfile::tempdir().unwrap();
     let target = tmp.path().join("out.txt");
     let write_args = json!({"path": target.to_string_lossy(), "mode": "write",
@@ -167,22 +164,22 @@ async fn a_write_grows_the_next_requests_tool_face() {
     let before = names_of(&requests[0]);
     let after = names_of(&requests[1]);
 
-    assert!(
-        !before.iter().any(|n| n == "diagnostics"),
-        "the pre-event face must not carry the diagnostics bucket: {before:?}"
+    for gone in ["Diagnostics", "CurrentModel"] {
+        assert!(
+            !before.iter().any(|n| n == gone) && !after.iter().any(|n| n == gone),
+            "`{gone}` is withdrawn and must never ride the wire: before={before:?} after={after:?}"
+        );
+    }
+    assert_eq!(
+        before, after,
+        "an edit mounts nothing; hidden checks stay off the face"
     );
-    assert!(
-        after.iter().any(|n| n == "diagnostics"),
-        "the write must mount `diagnostics` on the next request: {after:?}"
-    );
-    // The bucket rides as a pair (one event, one cache break — design §4.4's
-    // 打包一次生效), and the event really happened.
     assert!(
         target.exists(),
-        "the scripted Edit write must have executed for the trigger to fire"
+        "the scripted Edit write must have executed"
     );
-    // And the trigger bucket never leaks the named-only set onto the face.
-    for never in ["task_output", "history", "memory_write"] {
+    // And the trigger bucket never leaks names before their own event.
+    for never in ["Task", "History", "Memory"] {
         assert!(
             !after.iter().any(|n| n == never),
             "`{never}` must stay off the wire until its own event: {after:?}"

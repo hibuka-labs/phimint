@@ -7,60 +7,48 @@ use serde_json::json;
 
 use crate::agent::faces::{EventKind, FaceProfile, TriggerRow};
 
-/// Value: protects=the shipped face's identity — face-default IS today's
-/// 13/12/7 tables moved verbatim (2026-12-10 拍板：搬家不是重设计；规格的
-/// 「14/12/7」是笔误，RESIDENT_TOOLS 实为 13). fails_when=any name,
-/// capability or trigger mapping drifts. why_new=the profile is new.
-/// seam=embedded JSON; no_claim=that this face is optimal.
+/// Value: protects=the shipped face's identity — face-default is 6 resident
+/// / 8 named-only / 3 event-mounted; CurrentModel and Diagnostics withdrawn
+/// 2026-12-21 (identity is stamped directly, code checks are a hidden push
+/// layer). fails_when=any name, capability or trigger mapping drifts.
+/// why_new=the profile is new. seam=embedded JSON; no_claim=optimality.
 #[test]
-fn face_default_is_the_shipped_6_16_6_verbatim() {
+fn face_default_is_the_shipped_6_8_3_verbatim() {
     let face = FaceProfile::face_default();
     assert_eq!(face.name(), "face-default");
     let resident: Vec<&str> = face.resident().collect();
     assert_eq!(
         resident,
-        vec!["tool_search", "ask_user", "Read", "Edit", "Shell", "Cell",],
+        vec!["ToolSearch", "AskUser", "Read", "Edit", "Shell", "Cell",],
         "6 resident tools: the four organs + the two face mechanics (menu-tax cut, 2026-12-18; four-organ merge, 2026-12-20)"
     );
     assert_eq!(
         face.deferred().len(),
-        16,
-        "the former DEFERRED_TOOLS verbatim"
+        8,
+        "round 2: agent 4->1, notes 2->1 (triggered), task 3->1 (triggered); CurrentModel withdrawn"
     );
-    assert_eq!(face.deferred()[0].name, "view_image");
+    assert_eq!(face.deferred()[0].name, "ViewImage");
     assert_eq!(face.deferred()[0].capability, "read a picture's contents");
-    assert_eq!(face.deferred()[1].name, "send_message");
+    assert_eq!(face.deferred()[1].name, "Agent");
     assert_eq!(
         face.deferred()[1].capability,
         "delegate independent work to a sub-agent"
     );
-    assert_eq!(face.deferred()[15].name, "web_fetch");
-    assert_eq!(face.deferred()[15].capability, "fetch a web page as text");
+    assert_eq!(face.deferred()[7].name, "WebFetch");
+    assert_eq!(face.deferred()[7].capability, "fetch a web page as text");
     let triggered: Vec<&str> = face.triggered().collect();
     assert_eq!(
         triggered,
-        vec![
-            "diagnostics",
-            "history",
-            "notes_read",
-            "write_handoff",
-            "task_output",
-            "task_input",
-        ],
-        "6 triggered tools (verify withdrew 2026-12-20 — 0 real calls, LSP inline on Edit)"
+        vec!["History", "Notes", "Task"],
+        "3 triggered tools (round 2: notes/task aggregates; Diagnostics withdrawn)"
     );
-    // Trigger mappings verbatim — including the lsp_publish row (2026-12-10
-    // 拍板：lsp_publish 行只进 face-default，保住 push 挂载 diagnostics 的
-    // 现状行为).
-    assert_eq!(face.triggers().len(), 5);
+    assert_eq!(face.triggers().len(), 3);
     assert_eq!(
         face.mounts_for_call("Edit", &json!({"mode": "replace"})),
-        vec!["diagnostics"]
+        Vec::<&str>::new(),
+        "edits grow no tool: code checks are hidden"
     );
-    assert_eq!(
-        face.mounts_for_call("Cell", &json!({})),
-        vec!["diagnostics"]
-    );
+    assert_eq!(face.mounts_for_call("Cell", &json!({})), Vec::<&str>::new());
     assert_eq!(
         face.mounts_for_call("Shell", &json!({"command": "ls"})),
         Vec::<&str>::new(),
@@ -68,15 +56,16 @@ fn face_default_is_the_shipped_6_16_6_verbatim() {
     );
     assert_eq!(
         face.mounts_for_call("Shell", &json!({"command": "bash", "pty": true})),
-        vec!["task_output", "task_input"]
+        vec!["Task"]
+    );
+    assert_eq!(
+        face.mounts_for_call("Shell", &json!({"command": "sleep 1", "background": true})),
+        vec!["Task"],
+        "background commands mount Task too (round 2 automation gap)"
     );
     assert_eq!(
         face.mounts_for_event(EventKind::WindowRotation),
-        vec!["history", "notes_read", "write_handoff"]
-    );
-    assert_eq!(
-        face.mounts_for_event(EventKind::LspPublish),
-        vec!["diagnostics"]
+        vec!["History", "Notes"]
     );
     assert!(
         face.behavior().wrap_up_nudge.is_none(),
@@ -89,17 +78,16 @@ fn face_default_is_the_shipped_6_16_6_verbatim() {
 /// list). fails_when=buckets, triggers or behavior drift. why_new=the
 /// profile is new. seam=embedded JSON.
 #[test]
-// 8 resident / 0 deferred / 6 triggered (was 7 — `diagnostics` went
-// 2026-12-11: it is the only LSP-backed tool, and official SWE-bench
-// containers ship no language servers, so a batch face that carries it
-// teaches a tool the official environment cannot answer).
-fn face_lite_is_the_4_0_5_batch_face() {
+// 4 resident / 0 deferred / 3 triggered — the batch face never carried
+// `Diagnostics` (official SWE-bench containers ship no language servers) and
+// `CurrentModel` is gone for every face.
+fn face_lite_is_the_4_0_3_batch_face() {
     let face = FaceProfile::face_lite();
     assert_eq!(face.name(), "face-lite");
     let resident: Vec<&str> = face.resident().collect();
     assert_eq!(resident, vec!["Read", "Edit", "Shell", "Cell"]);
     assert!(face.deferred().is_empty(), "0 named-only");
-    assert_eq!(face.triggered().count(), 5);
+    assert_eq!(face.triggered().count(), 3);
     assert_eq!(
         face.behavior().wrap_up_nudge,
         Some(crate::agent::wrap_up::WrapUpWindow::Off),
@@ -107,10 +95,9 @@ fn face_lite_is_the_4_0_5_batch_face() {
     );
     assert_eq!(
         face.triggers().len(),
-        2,
-        "lite 只有 pty + window_rotation 两行"
+        3,
+        "lite 是 pty + background + window_rotation 三行"
     );
-    assert!(face.mounts_for_event(EventKind::LspPublish).is_empty());
     assert!(
         !face.opener_on(),
         "no tool_search — the trigger bucket waits for events"
@@ -165,10 +152,10 @@ fn minimal() -> serde_json::Value {
         "name": "t",
         "tools": {
             "resident": ["Read"],
-            "deferred": [{"name": "web_fetch", "capability": "fetch a web page as text"}],
-            "triggered": ["history"]
+            "deferred": [{"name": "WebFetch", "capability": "fetch a web page as text"}],
+            "triggered": ["History"]
         },
-        "triggers": [{"tool": "Read", "mount": ["history"]}],
+        "triggers": [{"tool": "Read", "mount": ["History"]}],
         "behavior": {}
     })
 }
@@ -197,6 +184,12 @@ fn every_validation_rule_fails_startup_with_a_named_error() {
     let mut v = minimal();
     v["tools"]["resident"][0] = json!("readfile");
     reject(v, "readfile");
+    // Withdrawn tools cannot be resurrected by a profile either.
+    for gone in ["CurrentModel", "Diagnostics"] {
+        let mut v = minimal();
+        v["tools"]["resident"][0] = json!(gone);
+        reject(v, gone);
+    }
     let mut v = minimal();
     v["triggers"][0]["tool"] = json!("edit_fil");
     reject(v, "edit_fil");
@@ -209,8 +202,8 @@ fn every_validation_rule_fails_startup_with_a_named_error() {
     v["tools"]["deferred"][0]["name"] = json!("Read");
     reject(v, "Read");
     let mut v = minimal();
-    v["tools"]["triggered"] = json!(["history", "history"]);
-    reject(v, "history");
+    v["tools"]["triggered"] = json!(["History", "History"]);
+    reject(v, "History");
 
     // Rule 3 — every triggered tool is mounted by some trigger row.
     let mut v = minimal();
@@ -220,21 +213,21 @@ fn every_validation_rule_fails_startup_with_a_named_error() {
     // Rule 4 — a trigger's `tool` is known and its `mount` targets sit in
     // the triggered bucket.
     let mut v = minimal();
-    v["triggers"][0]["mount"] = json!(["history", "web_fetch"]);
-    reject(v, "web_fetch");
+    v["triggers"][0]["mount"] = json!(["History", "WebFetch"]);
+    reject(v, "WebFetch");
 
     // Rule 5 — shapes.
     let mut v = minimal();
     v["triggers"][0]["when"] = json!({"pty": "yes"});
     reject(v, "when");
     let mut v = minimal();
-    v["triggers"][0] = json!({"on": "file_watch", "mount": ["history"]});
+    v["triggers"][0] = json!({"on": "file_watch", "mount": ["History"]});
     reject(v, "file_watch");
     let mut v = minimal();
     v["triggers"][0]["on"] = json!("window_rotation");
     reject(v, "tool");
     let mut v = minimal();
-    v["triggers"][0] = json!({"mount": ["history"]});
+    v["triggers"][0] = json!({"mount": ["History"]});
     reject(v, "needs one of");
     let mut v = minimal();
     v["triggers"][0]["mount"] = json!([]);
@@ -252,14 +245,14 @@ fn when_rows_match_boolean_equality_only() {
     let mut v = minimal();
     v["triggers"] = json!([
         {"tool": "Shell", "when": {"pty": true, "quiet": false},
-         "mount": ["history"]}
+         "mount": ["History"]}
     ]);
     v["tools"]["resident"] = json!(["Shell"]);
-    v["tools"]["triggered"] = json!(["history"]);
+    v["tools"]["triggered"] = json!(["History"]);
     let face = FaceProfile::from_value("t", &v).unwrap();
     assert_eq!(
         face.mounts_for_call("Shell", &json!({"pty": true})),
-        vec!["history"],
+        vec!["History"],
         "quiet missing reads false — the declared `quiet: false` matches"
     );
     assert!(
@@ -286,15 +279,15 @@ fn when_rows_match_boolean_equality_only() {
 fn overlapping_trigger_rows_union_deduped() {
     let mut v = minimal();
     v["tools"]["resident"] = json!(["Read", "Edit"]);
-    v["tools"]["triggered"] = json!(["diagnostics", "history"]);
+    v["tools"]["triggered"] = json!(["History", "Task"]);
     v["triggers"] = json!([
-        {"tool": "Read", "mount": ["diagnostics", "history"]},
-        {"tool": "Edit", "mount": ["diagnostics"]}
+        {"tool": "Read", "mount": ["History", "Task"]},
+        {"tool": "Edit", "mount": ["History"]}
     ]);
     let face = FaceProfile::from_value("t", &v).unwrap();
     assert_eq!(
         face.mounts_for_call("Read", &json!({})),
-        vec!["diagnostics", "history"]
+        vec!["History", "Task"]
     );
     let mut row_tool = None;
     for row in face.triggers() {

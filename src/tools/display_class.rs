@@ -25,20 +25,13 @@ use phi_agent_tui::ToolDisplay;
 pub const HIDE_CALLS: &[&str] = &[
     // 只reads/search/structure/diagnostics: the call is process
     "Read",
-    "repo_map",
-    "diagnostics",
-    "memory_read",
-    "notes_read",
-    "view_image",
-    "task_output",
-    "history",
+    "RepoMap",
+    "ViewImage",
+    "History",
     "history_read_item",
     "history_search_contents",
     // trivial queries
-    "list_files",
-    "list_agents",
-    "current_model",
-    "memory_list",
+    "ListFiles",
     "history_list_items",
     "history_list_windows",
     // browser reads
@@ -49,10 +42,8 @@ pub const HIDE_CALLS: &[&str] = &[
     "browser_read_links",
     "browser_tab_list",
     // plumbing bookkeeping
-    "tool_search",
+    "ToolSearch",
     // fan-out dispatch (task panel and ledger rows are separate)
-    "spawn_agent",
-    "send_message",
     "followup_task",
 ];
 
@@ -94,20 +85,17 @@ pub const VERBOSE: ToolDisplay = ToolDisplay {
 // `followup_task` ride that fail-safe too (delegation class, non-wire).
 
 /// Heavy calls whose intent is invisible before they run — the call must
-/// say why. Exactly the four wire heavy ops (B-3 案一): shell (largest blast
-/// radius), delegation (costs money), plugin mount (installs executable
-/// code), kill (someone else's work).
+/// say why. Shell (largest blast radius), file mutation, and plugin mount
+/// (installs executable code). Delegation (`Agent` spawn) and kill (`Task`
+/// cancel) enforce the same demand inside the aggregate tool per action; the
+/// aggregate itself stays optional so a status check is not taxed.
 pub const PURPOSE_REQUIRED: &[&str] = &[
     // file mutation — one line naming why this change happens (kernel-enforced)
     "Edit",
     // execution — a command could do anything
     "Shell",
-    // delegation — dispatched work spends money and time
-    "spawn_agent",
     // plugin mount — installs executable code
-    "tool_register",
-    // kill — ends someone else's work
-    "task_cancel",
+    "ToolRegister",
 ];
 
 /// Writes whose intent is already visible (the diff, the cell code, the
@@ -115,18 +103,14 @@ pub const PURPOSE_REQUIRED: &[&str] = &[
 /// property, never demanded). A call that skips it audits as "unstated".
 pub const PURPOSE_OPTIONAL: &[&str] = &[
     // self-notes are still writes
-    "memory_write",
-    "memory_delete",
-    "notes_write",
-    "notes_append_to_file",
+    "Memory",
+    "Notes",
     // planning / task panel
-    "update_plan",
-    "task_input",
-    // execution whose payload IS the intent (the check)
-    // sub-agent lifecycle — the message content is the intent; closing
-    // tidies up (`task_cancel` is the killer, and it stays required)
-    "send_message",
-    "close_agent",
+    "UpdatePlan",
+    "Task",
+    // sub-agent lifecycle — the message content is the intent; spawning
+    // demands purpose inside the tool, list/close ride the same channel
+    "Agent",
     // browser driving (light ops; the face is being withdrawn to the
     // plugin layer — tool-adjustment-design §2.6)
     "browser_navigate",
@@ -157,23 +141,16 @@ pub const PURPOSE_OPTIONAL: &[&str] = &[
 pub const PURPOSE_EXEMPT: &[&str] = &[
     // reads / searches / structure
     "Read",
-    "repo_map",
-    "diagnostics",
-    "view_image",
-    "memory_read",
-    "notes_read",
+    "RepoMap",
+    "ViewImage",
     // history reads
-    "history",
+    "History",
     "history_read_item",
     "history_search_contents",
     "history_list_items",
     "history_list_windows",
     // trivial queries
-    "list_files",
-    "list_agents",
-    "current_model",
-    "memory_list",
-    "task_output",
+    "ListFiles",
     // browser reads
     "browser_screenshot",
     "browser_snapshot",
@@ -182,9 +159,9 @@ pub const PURPOSE_EXEMPT: &[&str] = &[
     "browser_read_links",
     "browser_tab_list",
     // plumbing / interaction
-    "tool_search",
-    "skill",
-    "ask_user",
+    "ToolSearch",
+    "Skill",
+    "AskUser",
     // code_cell — the label lives inside the cell (per-cell `purpose`, the
     // 2026-12-18 merge): one intent slot on the wire, not two. An injected
     // call-level purpose here is exactly the mis-slot this merge retired.
@@ -214,11 +191,10 @@ mod tests {
             "Shell",
             "Cell",
             "Edit",
-            "Edit",
-            "memory_write",
-            "notes_write",
-            "memory_delete",
-            "close_agent",
+            "Memory",
+            "Notes",
+            "Agent",
+            "Task",
             "browser_navigate",
         ] {
             assert!(!TOOL_DISPLAY.hides_call(tool), "{tool} call shows");
@@ -226,25 +202,12 @@ mod tests {
         }
         // findings: both rows hide too (the evidence layer lives behind
         // /audit; the screen keeps the conclusion layer)
-        for tool in [
-            "history_search_contents",
-            "repo_map",
-            "diagnostics",
-            "spawn_agent",
-        ] {
+        for tool in ["history_search_contents", "RepoMap"] {
             assert!(TOOL_DISPLAY.hides_call(tool), "{tool} call hides");
             assert!(TOOL_DISPLAY.hides_result(tool), "{tool} result hides too");
         }
         // process summaries: both rows hide (the status bar still rolls)
-        for tool in [
-            "Read",
-            "list_files",
-            "memory_read",
-            "task_output",
-            "browser_snapshot",
-            "current_model",
-            "tool_search",
-        ] {
+        for tool in ["Read", "ListFiles", "browser_snapshot", "ToolSearch"] {
             assert!(TOOL_DISPLAY.hides_call(tool), "{tool} call hides");
             assert!(TOOL_DISPLAY.hides_result(tool), "{tool} result hides");
         }
@@ -266,13 +229,7 @@ mod tests {
     /// no_claim: the runtime wiring (main.rs picks the table).
     #[test]
     fn verbose_mode_hides_nothing() {
-        for tool in [
-            "Read",
-            "repo_map",
-            "spawn_agent",
-            "tool_search",
-            "task_output",
-        ] {
+        for tool in ["Read", "RepoMap", "Agent", "ToolSearch", "Task"] {
             assert!(!VERBOSE.hides_call(tool), "{tool} call shows in verbose");
             assert!(
                 !VERBOSE.hides_result(tool),
@@ -310,16 +267,15 @@ mod tests {
         }
     }
 
-    /// protects: the required tier is exactly the four heavy ops (B-3 case
-    /// one, 2026-12-04): shell / delegation / plugin mount / kill declare
-    /// AND demand purpose. fails_when: a light op sneaks back into the
-    /// demanded column (the over-required state this regrade exists to end).
-    /// no_claim: that these are all the heavy ops there are (unlisted tools
-    /// fail safe).
+    /// protects: the required tier is the heavy ops whose intent is visible
+    /// nowhere else — shell / file edit / plugin mount declare AND demand
+    /// purpose. Delegation and kill enforce the demand inside the aggregate
+    /// tool per action. fails_when: a light op sneaks back into the demanded
+    /// column or an aggregate is demanded wholesale.
     #[test]
-    fn the_required_tier_is_the_four_heavy_ops() {
+    fn the_required_tier_is_the_heavy_ops() {
         let policy = purpose_policy();
-        for tool in ["Shell", "spawn_agent", "tool_register", "task_cancel"] {
+        for tool in ["Edit", "Shell", "ToolRegister"] {
             assert!(
                 PURPOSE_REQUIRED.contains(&tool),
                 "{tool} must be listed as required"
@@ -328,8 +284,8 @@ mod tests {
         }
         assert_eq!(
             PURPOSE_REQUIRED.len(),
-            5,
-            "B-3 case one pins the demanded column at five"
+            3,
+            "the demanded column is pinned at three"
         );
     }
 
@@ -342,12 +298,11 @@ mod tests {
     fn the_optional_tier_declares_without_demanding() {
         let policy = purpose_policy();
         for tool in [
-            "memory_write",
-            "notes_write",
-            "update_plan",
-            "task_input",
-            "send_message",
-            "close_agent",
+            "Memory",
+            "Notes",
+            "UpdatePlan",
+            "Task",
+            "Agent",
             "browser_navigate",
             "canvas_push",
         ] {
@@ -392,13 +347,11 @@ mod tests {
         let policy = purpose_policy();
         for tool in [
             "Read",
-            "repo_map",
-            "diagnostics",
-            "memory_read",
-            "list_files",
+            "RepoMap",
+            "ListFiles",
             "browser_snapshot",
-            "tool_search",
-            "ask_user",
+            "ToolSearch",
+            "AskUser",
         ] {
             assert!(
                 PURPOSE_EXEMPT.contains(&tool),

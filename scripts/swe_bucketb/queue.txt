@@ -1,0 +1,12 @@
+astral-sh__ruff-15309
+fmtlib__fmt-2310
+fmtlib__fmt-3750
+google__gson-2158
+django__django-12273
+sphinx-doc__sphinx-8638
+fastlane__fastlane-19207
+fluent__fluentd-4311
+jekyll__jekyll-9141
+facebook__docusaurus-10309
+preactjs__preact-3567
+projectlombok__lombok-3486

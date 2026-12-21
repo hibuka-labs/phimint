@@ -221,7 +221,7 @@ async fn judge_degradation_renders_red_line_end_to_end() {
     // Mid-turn precondition — only then is "does not settle the turn" visible.
     app.handle_event(TuiEvent::Runtime(RuntimeEvent::ActionStarted {
         session_id: SessionId::new(1),
-        tool_name: "skill".to_string(),
+        tool_name: "Skill".to_string(),
         args_json: "{}".to_string(),
         agent_id: None,
         trace_id: None,

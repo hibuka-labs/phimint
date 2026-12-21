@@ -10,10 +10,11 @@ use anyhow::Result;
 use anyhow::Context;
 use phi_agent::{
     ApprovalHandler, ChildPermissionMode, ControlConfig, DefaultGuard, DefaultGuardConfig,
-    LocalShellTool, MaxTurnsNudgeConfig, MaxTurnsNudgeMiddleware, MemoryConfig, MultiAgentConfig,
-    PhiAgent, PhiAgentConfig, ReasoningEffort, ReasoningOnlyAction, RepeatToolLimitConfig,
-    RepeatToolLimitMiddleware, SessionId, SessionIdGenerator, TokenBudgetConfig, TokenBudgetCore,
-    ToolPolicy, base_agent_builder_no_compression, base_agent_builder_with_excludes,
+    FileToolOptions, LocalShellTool, MaxTurnsNudgeConfig, MaxTurnsNudgeMiddleware, MemoryConfig,
+    MultiAgentConfig, PhiAgent, PhiAgentConfig, ReasoningEffort, ReasoningOnlyAction,
+    RepeatToolLimitConfig, RepeatToolLimitMiddleware, SessionId, SessionIdGenerator,
+    TokenBudgetConfig, TokenBudgetCore, ToolPolicy,
+    base_agent_builder_no_compression_with_file_options, base_agent_builder_with_file_options,
     shared_session_ids,
 };
 // Only the code-cell factory maps engine errors into tool errors (M2).
@@ -25,10 +26,9 @@ use crate::shell::context_rotation::TokenBudgetCompactor;
 use crate::shell::skills::{
     ActiveSkillSet, SkillResolver, SkillTelemetry, SkillTool, render_catalog,
 };
-use crate::tools::diagnostics::DiagnosticsTool;
 use crate::tools::repomap::RepoMapTool;
 use code_intel::lsp::{ClientInfo, LspManager, LspServerSpec};
-use phi_kernel_tools::background_shell::{BackgroundTaskRegistry, TaskCancelTool, TaskOutputTool};
+use phi_kernel_tools::background_shell::{BackgroundTaskRegistry, TaskTool};
 use phi_kernel_tools::context_rotation::{
     HistoryStore, NotesStore, SessionScope, create_history_tools, create_notes_tools,
 };

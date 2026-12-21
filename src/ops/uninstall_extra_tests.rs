@@ -2,9 +2,8 @@
 //!
 //! `ops/uninstall.rs` is the product's own removal path — the plan it shows
 //! the user, the gates it puts in front of a destructive step, and the
-//! package-manager hand-off. `tools/current_model.rs`, `tools/tool_register.rs`,
-//! `tools/diagnostics.rs` and `shell/file_face.rs` are the small tool faces
-//! the agent sees.
+//! package-manager hand-off. `tools/tool_register.rs` and
+//! `shell/file_face.rs` are the small tool faces the agent sees.
 //!
 //! What is pinned here:
 //!
@@ -430,7 +429,7 @@ fn external_state(dir: &Path) -> crate::external::state::ExternalState {
     crate::external::state::ExternalState::load(dir, dir, ledger)
 }
 
-/// protects: the `tool_register` face is the human-review entry point — it must
+/// protects: the `ToolRegister` face is the human-review entry point — it must
 /// declare the full entry in its schema (name, description, run, timeout,
 /// env, parameters) and mark the first three as REQUIRED. A schema that
 /// accepted a tool without a `run` would let the model mount something that
@@ -448,7 +447,7 @@ fn the_add_tool_face_declares_the_whole_entry() {
         std::sync::Weak::new(),
     );
 
-    assert_eq!(tool.name(), "tool_register");
+    assert_eq!(tool.name(), "ToolRegister");
     let schema = tool.schema();
     let required = schema["required"]
         .as_array()
@@ -483,7 +482,7 @@ fn the_add_tool_face_declares_the_whole_entry() {
     }
 }
 
-/// protects: the `tool_register` description must name the human-confirmation
+/// protects: the `ToolRegister` description must name the human-confirmation
 /// boundary — the whole point of the tool is that a human sees the full
 /// argv, the absolute path, the timeout and the env references before
 /// anything is mounted. A description that dropped that would let the model
@@ -509,114 +508,6 @@ fn the_add_tool_face_names_the_confirmation_boundary() {
     assert!(
         description.contains("absolute path"),
         "the description must say the program path is absolute: {description}"
-    );
-}
-
-/// protects: the `current_model` face is the tool the model is routed to for
-/// identity questions — it must declare itself by the exact name the stamp
-/// points at, take no input, and say that it must be called BEFORE
-/// answering. A weaker model that answers from history would otherwise give
-/// a confidently wrong answer after a `/model` swap.
-/// fails_when: the name drifts, or the description stops asking to be called
-/// first.
-/// no_claim: the answer's content.
-#[test]
-fn the_current_model_face_asks_to_be_called_first() {
-    use crate::model::store::ModelStore;
-    use crate::tools::current_model::CurrentModel;
-    use phi_agent::Tool;
-
-    // A provider that never answers — the tool only reads the store's tier
-    // table, so the provider is irrelevant here.
-    struct NeverAnswers;
-    #[async_trait::async_trait]
-    impl phi_agent::llm_trait::LlmProvider for NeverAnswers {
-        async fn stream(
-            &self,
-            _r: phi_agent::llm_trait::ChatRequest,
-        ) -> Result<phi_agent::llm_trait::ChatStream, phi_agent::llm_trait::LlmError> {
-            Err(phi_agent::llm_trait::LlmError::llm("never"))
-        }
-        async fn chat(
-            &self,
-            _r: phi_agent::llm_trait::ChatRequest,
-        ) -> Result<phi_agent::llm_trait::ChatResponse, phi_agent::llm_trait::LlmError> {
-            Err(phi_agent::llm_trait::LlmError::llm("never"))
-        }
-        fn capabilities(&self) -> phi_agent::llm_trait::Capabilities {
-            Default::default()
-        }
-        fn info(&self) -> phi_agent::llm_trait::ProviderInfo {
-            phi_agent::llm_trait::ProviderInfo {
-                name: "never".to_string(),
-                model: "never-model".to_string(),
-                version: None,
-            }
-        }
-    }
-
-    let store = Arc::new(tokio::sync::Mutex::new(ModelStore::new(
-        crate::model::config::ModelConfig {
-            base_url: Some("https://api.example.com/v1".to_string()),
-            api_key: Some("sk-test".to_string()),
-            protocol: Some("openai".to_string()),
-            main: crate::model::config::TierConfig::Simple("m".to_string()),
-            lite: None,
-            advanced: None,
-            model: None,
-            scene_tiers: None,
-            fallback: None,
-            update: Default::default(),
-            ui: Default::default(),
-            code_exec: Default::default(),
-            agent: Default::default(),
-        },
-        std::sync::Arc::new(NeverAnswers),
-    )));
-
-    let tool = CurrentModel::new(store);
-
-    assert_eq!(tool.name(), "current_model");
-    let description = tool.description();
-    assert!(
-        description.contains("Call") && description.contains("before answering"),
-        "the description must ask to be called before an identity answer: {description}"
-    );
-    assert_eq!(
-        tool.schema(),
-        serde_json::json!({ "type": "object", "properties": {} }),
-        "the tool takes no input"
-    );
-}
-
-/// protects: the `diagnostics` face must declare the `path` property it
-/// reads — the model passes a path to narrow the scope, and a schema without
-/// it would make that call invalid.
-/// fails_when: the `path` property disappears from the schema.
-/// no_claim: that the LSP servers answer.
-#[test]
-fn the_diagnostics_face_declares_its_path_property() {
-    use crate::tools::diagnostics::DiagnosticsTool;
-    use phi_agent::Tool;
-
-    let dir = tempfile::tempdir().expect("tmpdir");
-    let tool = DiagnosticsTool::new(
-        std::sync::Arc::new(code_intel::lsp::LspManager::new(
-            dir.path().to_path_buf(),
-            code_intel::lsp::ClientInfo {
-                name: "phimint-test".into(),
-                version: None,
-            },
-            |_path| None,
-        )),
-        dir.path().to_path_buf(),
-    );
-
-    assert_eq!(tool.name(), "diagnostics");
-    assert!(
-        tool.schema()["properties"].get("path").is_some(),
-        "the schema must declare the `path` property: {}",
-        tool.schema()
     );
 }
 
@@ -693,5 +584,3 @@ fn an_off_road_is_the_users_own_decision_and_stays_quiet() {
 }
 
 // ── small helpers the tests above need ───────────────────────────────────
-
-use std::sync::Arc;

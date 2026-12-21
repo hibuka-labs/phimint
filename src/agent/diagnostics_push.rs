@@ -1,111 +1,237 @@
-//! The diagnostics-push ledger (tool-adjustment-design §3.7 推送层): the
-//! false-clean rescue, delivered where the model can act on it.
+//! The hidden code-check push ledger.
 //!
-//! `publishDiagnostics` routinely lands *after* the edit tool returned (LSP
-//! analysis lags edits), so the findings never appear in any tool result.
-//! The publish hook pushes one entry per file here; entries coalesce into
-//! one rescue line per batch, delivered twice over:
+//! Language-server findings routinely land *after* the edit tool returned
+//! (analysis lags writes), so they can never be part of that tool result.
+//! The LSP publish hook feeds every server answer here; only actionable
+//! Error/Warning entries survive, and a coalesced findings line is delivered
+//! automatically to the model through three legs:
 //!
 //! - **hint band** — the next tool call's result tail ([`take_line`] from
 //!   `TriggerPolicy::after_call_hint`): in-band, persisted, model-visible.
-//! - **turn end** — a text-only turn end with no tool call to carry the
+//! - **turn end** — a text-only turn end with no tool call left to carry the
 //!   hint gets the line as a `follow_up_message` ([`PushRescueMiddleware`]).
+//! - **late delivery** — a publish that arrives after a turn ended is folded
+//!   into the next request's system context by the middleware's `on_pre_llm`
+//!   fallback, one-shot.
 //!
-//! Delivery is one-shot and content-addressed: an identical re-publish wave
-//! (the `diagnostics` tool's own `didSave` echo) is suppressed, so the
-//! rescue can never loop on itself. Genuinely changed findings always
-//! deliver. The line orders `diagnostics` only while the name is on the
-//! wire (`actionable`), so a face that cannot act is never told to.
+//! Clean files, unsupported languages, and unavailable servers stay silent:
+//! the model never learns a language server exists, and no fake green light
+//! is ever reported. Delivery is content-addressed: an identical re-publish
+//! wave is suppressed, an empty answer clears stale pending findings, and a
+//! genuinely changed set always delivers.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// The coalescing batch: one entry per file carrying the max problem count
-/// seen since the last delivery, plus the `actionable` verdict (any push of
-/// the batch may set it).
-#[derive(Default)]
-struct Batch {
-    counts: BTreeMap<PathBuf, usize>,
-    actionable: bool,
+use code_intel::lsp::{DiagnosticEntry, Severity};
+
+/// At most this many diagnostic rows ride one notice (the header keeps the
+/// true totals).
+const MAX_LINES: usize = 8;
+/// Hard character budget for one notice.
+const MAX_CHARS: usize = 1200;
+/// Per-message cap so one pathological server message cannot crowd out the
+/// rest of the notice.
+const MAX_MESSAGE_CHARS: usize = 160;
+
+/// One pending file: the workspace root it was reported under (for relative
+/// display) and the actionable entries from its latest server answer.
+#[derive(Clone)]
+struct PendingFile {
+    workspace_root: PathBuf,
+    entries: Vec<DiagnosticEntry>,
 }
 
-/// The ledger: the pending batch and the map the last delivery carried
-/// (the echo-suppression key).
-#[derive(Default)]
+/// The ledger: pending findings per file and the last entry set each file
+/// delivered (the echo-suppression key).
 struct Ledger {
-    pending: Batch,
-    last_delivered: Option<BTreeMap<PathBuf, usize>>,
+    pending: BTreeMap<PathBuf, PendingFile>,
+    last_delivered: BTreeMap<PathBuf, Vec<DiagnosticEntry>>,
 }
 
 static LEDGER: Mutex<Ledger> = Mutex::new(Ledger {
-    pending: Batch {
-        counts: BTreeMap::new(),
-        actionable: false,
-    },
-    last_delivered: None,
+    pending: BTreeMap::new(),
+    last_delivered: BTreeMap::new(),
 });
 
-/// Queue one publish: the batch takes the max count per file, and one
-/// actionable push makes the whole batch actionable. Called from the LSP
-/// driver thread — cheap, no allocation beyond the map entry.
-pub fn push(path: &Path, count: usize, actionable: bool) {
-    let mut ledger = LEDGER.lock().expect("push ledger poisoned");
-    let entry = ledger.pending.counts.entry(path.to_path_buf()).or_default();
-    *entry = (*entry).max(count);
-    ledger.pending.actionable |= actionable;
+/// Keep only Error/Warning entries, sorted deterministically (errors first,
+/// then position).
+fn actionable(entries: &[DiagnosticEntry]) -> Vec<DiagnosticEntry> {
+    let mut out: Vec<DiagnosticEntry> = entries
+        .iter()
+        .filter(|e| matches!(e.severity, Severity::Error | Severity::Warning))
+        .cloned()
+        .collect();
+    out.sort_by(|a, b| {
+        let rank = |s: Severity| if s == Severity::Error { 0u8 } else { 1u8 };
+        rank(a.severity)
+            .cmp(&rank(b.severity))
+            .then(a.line.cmp(&b.line))
+            .then(a.column.cmp(&b.column))
+            .then(a.message.cmp(&b.message))
+    });
+    out
 }
 
-/// Drain the pending batch into its rescue line, one-shot. Returns `None`
-/// when nothing is pending — or when the batch is byte-identical to what
-/// the last delivery carried (the re-publish echo; suppressed so the
-/// rescue cannot loop).
+/// Queue one server answer for `path`. Called from the LSP driver thread —
+/// cheap, no allocation beyond the map entries.
+///
+/// An answer with no Error/Warning clears both the pending entry and the
+/// delivered fingerprint for that file (the file is clean again). An answer
+/// identical to what the model last received is an echo and is dropped.
+pub fn publish(path: &Path, entries: &[DiagnosticEntry], workspace_root: &Path) {
+    let active = actionable(entries);
+    let mut ledger = LEDGER.lock().expect("push ledger poisoned");
+    if active.is_empty() {
+        ledger.pending.remove(path);
+        ledger.last_delivered.remove(path);
+        return;
+    }
+    if ledger.last_delivered.get(path) == Some(&active) {
+        ledger.pending.remove(path);
+        return;
+    }
+    ledger.pending.insert(
+        path.to_path_buf(),
+        PendingFile {
+            workspace_root: workspace_root.to_path_buf(),
+            entries: active,
+        },
+    );
+}
+
+/// The file was edited again: drop pending findings from the previous
+/// version so a stale notice cannot outlive the fix attempt. The delivered
+/// fingerprint stays, so an unchanged re-publish does not re-notify.
+pub fn clear_pending(path: &Path) {
+    LEDGER
+        .lock()
+        .expect("push ledger poisoned")
+        .pending
+        .remove(path);
+}
+
+/// The LSP manager's publish hook: relay every server answer (empty ones
+/// included) into the ledger under `workspace_root`.
+pub fn publish_hook(workspace_root: PathBuf) -> code_intel::lsp::PublishHook {
+    std::sync::Arc::new(move |path: &Path, entries: &[DiagnosticEntry]| {
+        publish(path, entries, &workspace_root);
+    })
+}
+
+/// Drain pending findings into one model-facing notice, one-shot. Returns
+/// `None` when nothing new is pending.
 pub fn take_line() -> Option<String> {
     let mut ledger = LEDGER.lock().expect("push ledger poisoned");
     let pending = std::mem::take(&mut ledger.pending);
-    if pending.counts.is_empty() {
+    let mut fresh: Vec<(PathBuf, PendingFile)> = Vec::new();
+    for (path, file) in pending {
+        if ledger.last_delivered.get(&path) == Some(&file.entries) {
+            continue;
+        }
+        fresh.push((path, file));
+    }
+    if fresh.is_empty() {
         return None;
     }
-    if ledger.last_delivered.as_ref() == Some(&pending.counts) {
-        return None; // the echo of what the model already has.
+    let line = format_line(&fresh);
+    for (path, file) in fresh {
+        ledger.last_delivered.insert(path, file.entries);
     }
-    let line = format_line(&pending.counts, pending.actionable);
-    ledger.last_delivered = Some(pending.counts);
     Some(line)
 }
 
-/// The rescue line: totals first, up to three file names, the rest counted.
-/// The `diagnostics` instruction only rides when the name is on the wire.
-fn format_line(counts: &BTreeMap<PathBuf, usize>, actionable: bool) -> String {
-    let total: usize = counts.values().sum();
-    let names: Vec<String> = counts
-        .keys()
-        .take(3)
-        .map(|p| {
-            p.file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| p.display().to_string())
-        })
-        .collect();
-    let mut files = names.join("`, `");
-    if counts.len() > 3 {
-        files.push_str(&format!("`, +{} more", counts.len() - 3));
+fn severity_label(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Information => "info",
+        Severity::Hint => "hint",
     }
-    let files = format!("`{files}`");
-    let instruct = if actionable {
-        " — run `diagnostics` for the full picture (LSP publish; it may lag the edit)."
-    } else {
-        " (LSP publish; it may lag the edit)."
-    };
-    format!("Diagnostics push: {total} problem(s) in {files} arrived after the edit{instruct}")
 }
 
-/// The turn-end rescue (the fallback leg): a text-only turn end — no tool
-/// call left to carry the hint — injects the rescue line as a
-/// `follow_up_message`, so late findings reach the model instead of only
-/// the screen. Advice, never a hijack: an `auto-continue` / wrap-up nudge
-/// already holding the slot keeps it, and the echo suppression above keeps
-/// the rescue itself from looping.
+fn clip(message: &str, max_chars: usize) -> String {
+    if message.chars().count() <= max_chars {
+        return message.to_string();
+    }
+    let mut out: String = message.chars().take(max_chars).collect();
+    out.push('…');
+    out
+}
+
+/// Render the coalesced notice: totals first, then up to [`MAX_LINES`]
+/// `file:line:col  code  message` rows under a hard character budget. Never
+/// names a tool or language server — the model only sees a code check.
+fn format_line(files: &[(PathBuf, PendingFile)]) -> String {
+    let mut errors = 0usize;
+    let mut warnings = 0usize;
+    let mut rows = Vec::new();
+    for (path, file) in files {
+        let rel = path
+            .strip_prefix(&file.workspace_root)
+            .unwrap_or(path)
+            .display();
+        for entry in &file.entries {
+            match entry.severity {
+                Severity::Error => errors += 1,
+                Severity::Warning => warnings += 1,
+                Severity::Information | Severity::Hint => continue,
+            }
+            let code = entry
+                .code
+                .clone()
+                .unwrap_or_else(|| severity_label(entry.severity).to_string());
+            rows.push(format!(
+                "  {rel}:{}:{}  {code}  {}",
+                entry.line,
+                entry.column,
+                clip(&entry.message, MAX_MESSAGE_CHARS)
+            ));
+        }
+    }
+
+    let mut counts = Vec::new();
+    if errors > 0 {
+        counts.push(format!("{errors} error(s)"));
+    }
+    if warnings > 0 {
+        counts.push(format!("{warnings} warning(s)"));
+    }
+    let counts = counts.join(", ");
+
+    let mut out = if files.len() == 1 {
+        let rel = files[0]
+            .0
+            .strip_prefix(&files[0].1.workspace_root)
+            .unwrap_or(&files[0].0)
+            .display();
+        format!("Code check: {counts} in `{rel}`:")
+    } else {
+        format!("Code check: {counts} in {} files:", files.len())
+    };
+
+    let total_rows = rows.len();
+    let mut shown = 0usize;
+    for row in rows {
+        if shown >= MAX_LINES || out.chars().count() + row.chars().count() + 1 > MAX_CHARS {
+            break;
+        }
+        out.push('\n');
+        out.push_str(&row);
+        shown += 1;
+    }
+    if shown < total_rows {
+        out.push_str(&format!("\n  ...(+{} more)", total_rows - shown));
+    }
+    out
+}
+
+const NOTICE_HEADER: &str = "This is not user input - it is a late code-check notice.";
+
+/// The delivery fallback: a text-only turn end gets a follow-up message, and
+/// a publish that lands after the turn ended is folded into the next
+/// request's system context (request-local, one-shot).
 pub struct PushRescueMiddleware;
 
 impl PushRescueMiddleware {
@@ -122,6 +248,34 @@ impl Default for PushRescueMiddleware {
 
 #[async_trait::async_trait]
 impl agent_base::Middleware for PushRescueMiddleware {
+    async fn on_pre_llm(&self, ctx: &mut agent_base::PreLlmCtx) -> agent_base::AgentResult<()> {
+        let Some(line) = take_line() else {
+            return Ok(());
+        };
+        let section = format!(
+            "\n\n## Code check notice\n\n\
+             A check of recently edited code found problems. {NOTICE_HEADER}\n{line}\n"
+        );
+        let target = ctx.messages.iter_mut().find(|m| {
+            matches!(
+                m,
+                agent_base::ChatMessage::System {
+                    ephemeral: false,
+                    ..
+                }
+            )
+        });
+        match target {
+            Some(agent_base::ChatMessage::System { content, .. }) => content.push_str(&section),
+            _ => ctx
+                .messages
+                .push(agent_base::ChatMessage::user_ephemeral(format!(
+                    "## Code check notice\n\n{NOTICE_HEADER}\n{line}"
+                ))),
+        }
+        Ok(())
+    }
+
     async fn on_post_llm(&self, ctx: &mut agent_base::PostLlmCtx) -> agent_base::AgentResult<()> {
         // A turn still carrying (or truncated mid-) tool intent is not an
         // end — the hint band gets its chance on the next tool result.
@@ -129,9 +283,7 @@ impl agent_base::Middleware for PushRescueMiddleware {
             return Ok(());
         }
         if let Some(line) = take_line() {
-            ctx.follow_up_message = Some(format!(
-                "[diagnostics-push] This is not user input - it is a late-findings notice.\n{line}"
-            ));
+            ctx.follow_up_message = Some(format!("[code-check] {NOTICE_HEADER}\n{line}"));
         }
         Ok(())
     }
@@ -141,10 +293,9 @@ impl agent_base::Middleware for PushRescueMiddleware {
 pub(crate) fn test_guard() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    // Every store test starts from a clean ledger — leftovers from a
-    // previous test would merge into its batch.
     let mut ledger = LEDGER.lock().expect("push ledger poisoned");
-    *ledger = Ledger::default();
+    ledger.pending.clear();
+    ledger.last_delivered.clear();
     drop(ledger);
     guard
 }
@@ -152,14 +303,31 @@ pub(crate) fn test_guard() -> std::sync::MutexGuard<'static, ()> {
 #[cfg(test)]
 mod tests {
     // The store tests serialize on `test_guard`'s lock so the shared ledger
-    // cannot interleave between tests; holding it across the middleware's
-    // await is the point (the lock is never re-entered across that await —
-    // the middleware only takes the ledger itself, briefly).
+    // cannot interleave between tests.
     #![allow(clippy::await_holding_lock)]
     use super::*;
     use agent_base::{
-        Action, ActionFormat, FinishReason, Middleware, ParseOutcome, PostLlmCtx, SessionId,
+        Action, ActionFormat, FinishReason, Middleware, ParseOutcome, PostLlmCtx, PreLlmCtx,
+        SessionId,
     };
+
+    fn entry(severity: Severity, line: u32, message: &str) -> DiagnosticEntry {
+        DiagnosticEntry {
+            severity,
+            line,
+            column: 1,
+            message: message.to_string(),
+            code: None,
+        }
+    }
+
+    fn err(line: u32, message: &str) -> DiagnosticEntry {
+        entry(Severity::Error, line, message)
+    }
+
+    fn warn(line: u32, message: &str) -> DiagnosticEntry {
+        entry(Severity::Warning, line, message)
+    }
 
     fn ctx(actions: Vec<Action>) -> PostLlmCtx {
         PostLlmCtx {
@@ -191,141 +359,257 @@ mod tests {
         }
     }
 
-    /// protects: coalescing — publishes for one file merge into one rescue
-    /// line carrying the max count, one-shot. fails_when: every publish
-    /// makes its own line (the screen-spam bug) or the count drifts to the
-    /// last instead of the max. why_new=the delivery leg is new.
+    fn pre_ctx() -> PreLlmCtx {
+        PreLlmCtx {
+            session_id: SessionId::new(1),
+            messages: vec![
+                agent_base::ChatMessage::system("You are phimint."),
+                agent_base::ChatMessage::user("continue"),
+            ],
+            tools: Vec::new(),
+            emit_fn: None,
+            turn_count: 1,
+            max_turns: 8,
+        }
+    }
+
+    /// protects: one file's findings coalesce into one notice with the
+    /// actual `file:line:col  code  message` rows and true totals. fails_when:
+    /// one notice per finding, or the model gets only a bare count.
     #[test]
-    fn publishes_for_one_file_coalesce_to_one_max_count_line() {
+    fn findings_render_as_one_notice_with_the_actual_rows() {
         let _g = test_guard();
-        push(Path::new("/w/loading.rs"), 2, true);
-        push(Path::new("/w/loading.rs"), 4, true);
+        let root = Path::new("/w");
+        publish(
+            Path::new("/w/loading.rs"),
+            &[
+                err(4, "cannot find value `x`"),
+                warn(9, "unused variable"),
+                entry(Severity::Hint, 1, "hint noise"),
+            ],
+            root,
+        );
         let line = take_line().expect("the batch must deliver");
-        assert!(line.contains("loading.rs"), "{line}");
-        assert!(line.contains("4 problem(s)"), "{line}");
-        assert!(line.contains("run `diagnostics`"), "{line}");
+        assert!(
+            line.contains("Code check: 1 error(s), 1 warning(s) in `loading.rs`:"),
+            "{line}"
+        );
+        assert!(
+            line.contains("loading.rs:4:1  error  cannot find value `x`"),
+            "{line}"
+        );
+        assert!(
+            line.contains("loading.rs:9:1  warning  unused variable"),
+            "{line}"
+        );
+        assert!(!line.contains("hint noise"), "hints stay out: {line}");
+        assert!(
+            !line.contains("Diagnostics") && !line.contains("LSP"),
+            "{line}"
+        );
         assert!(take_line().is_none(), "one batch, one line");
     }
 
-    /// protects: the batch summary — many files collapse to one line naming
-    /// the first three and counting the rest, totals summing the per-file
-    /// maxima. fails_when: one line per file (screen spam).
-    #[test]
-    fn a_batch_names_up_to_three_files_and_counts_the_rest() {
-        let _g = test_guard();
-        for (i, name) in ["a.rs", "b.rs", "c.rs", "d.rs", "e.rs"].iter().enumerate() {
-            push(&Path::new("/w").join(name), i + 1, true);
-        }
-        let line = take_line().expect("the batch must deliver");
-        assert!(
-            line.contains("a.rs") && line.contains("b.rs") && line.contains("c.rs"),
-            "{line}"
-        );
-        assert!(!line.contains("d.rs"), "the list caps at three: {line}");
-        assert!(line.contains("+2 more"), "{line}");
-        assert!(
-            line.contains("15 problem(s)"),
-            "totals sum the maxima: {line}"
-        );
-    }
-
     /// protects: the echo suppression (negative probe, both teeth) — a
-    /// re-publish wave with identical findings must not re-deliver, while
-    /// genuinely changed findings always deliver. fails_when: the rescue
-    /// loops on every re-publish wave (the diagnostics tool's own didSave
-    /// echo), or a real change is swallowed.
+    /// re-publish wave with identical entries must not re-deliver, while a
+    /// changed answer always delivers. fails_when: the notice loops on a
+    /// save/re-publish echo, or a real change is swallowed.
     #[test]
-    fn an_identical_republish_wave_is_suppressed_and_new_findings_are_not() {
+    fn an_identical_republish_is_suppressed_and_changed_findings_deliver() {
         let _g = test_guard();
-        push(Path::new("/w/a.rs"), 2, true);
-        assert!(take_line().is_some(), "the first wave delivers");
-        push(Path::new("/w/a.rs"), 2, true);
+        let root = Path::new("/w");
+        let path = Path::new("/w/a.rs");
+        publish(path, &[err(1, "broken")], root);
+        assert!(take_line().is_some(), "the first answer delivers");
+        publish(path, &[err(1, "broken")], root);
         assert!(take_line().is_none(), "the echo must not re-deliver");
-        push(Path::new("/w/a.rs"), 3, true);
+        publish(path, &[err(2, "still broken")], root);
         assert!(take_line().is_some(), "changed findings must deliver");
     }
 
-    /// protects: the instruction only rides when the face can act on it —
-    /// a batch pushed while `diagnostics` is off the wire must not order
-    /// the model to run it. fails_when: the line names a tool the face
-    /// cannot call. why_new=the actionable gate is part of the new leg.
+    /// protects: clean answers retract stale pending findings and clear the
+    /// delivered fingerprint, so fixing a file cancels its queued notice and
+    /// a later regression delivers again. fails_when: a fixed file's old
+    /// error still reaches the model, or a re-broken file stays silent.
     #[test]
-    fn a_line_without_the_tool_never_orders_the_tool() {
+    fn a_clean_answer_retracts_pending_and_allows_a_later_rereport() {
         let _g = test_guard();
-        push(Path::new("/w/a.rs"), 1, false);
-        let line = take_line().expect("the batch must deliver");
-        assert!(!line.contains("run `diagnostics`"), "{line}");
-        assert!(line.contains("a.rs"), "{line}");
-    }
-
-    /// protects: the batch verdict is an OR — one actionable push makes the
-    /// batch actionable. fails_when: a later non-actionable push dilutes it.
-    #[test]
-    fn one_actionable_push_makes_the_batch_actionable() {
-        let _g = test_guard();
-        push(Path::new("/w/a.rs"), 1, false);
-        push(Path::new("/w/b.rs"), 1, true);
-        let line = take_line().expect("the batch must deliver");
-        assert!(line.contains("run `diagnostics`"), "{line}");
-    }
-
-    /// protects: the turn-end fallback — a text-only turn end carries the
-    /// rescue to the model as a self-identifying follow-up when no tool call
-    /// came to carry the hint, once per batch. fails_when: the findings
-    /// reach only the screen again (the display-only bug), or the rescue
-    /// forces turns in a loop.
-    #[tokio::test]
-    async fn a_text_only_turn_end_rescues_once() {
-        let _g = test_guard();
-        push(Path::new("/w/a.rs"), 2, true);
-        let mut c = ctx(vec![]);
-        PushRescueMiddleware::new()
-            .on_post_llm(&mut c)
-            .await
-            .unwrap();
-        let msg = c.follow_up_message.expect("a turn end must rescue");
-        assert!(msg.contains("a.rs"), "{msg}");
-        assert!(msg.contains("not user input"), "{msg}");
-        push(Path::new("/w/a.rs"), 2, true);
-        let mut echo = ctx(vec![]);
-        PushRescueMiddleware::new()
-            .on_post_llm(&mut echo)
-            .await
-            .unwrap();
-        assert!(echo.follow_up_message.is_none(), "the echo must not rescue");
-    }
-
-    /// protects: a turn still carrying tool intent leaves the batch to the
-    /// hint band — the rescue must not force an extra turn while the model
-    /// is acting. fails_when: the fallback hijacks live turns.
-    #[tokio::test]
-    async fn a_turn_with_tool_intent_does_not_force_a_turn() {
-        let _g = test_guard();
-        push(Path::new("/w/a.rs"), 2, true);
-        let mut c = ctx(vec![action()]);
-        PushRescueMiddleware::new()
-            .on_post_llm(&mut c)
-            .await
-            .unwrap();
+        let root = Path::new("/w");
+        let path = Path::new("/w/a.rs");
+        publish(path, &[err(1, "broken")], root);
+        publish(path, &[], root);
         assert!(
-            c.follow_up_message.is_none(),
-            "the hint band gets its chance"
+            take_line().is_none(),
+            "clean answer retracts the pending notice"
+        );
+
+        publish(path, &[err(1, "broken")], root);
+        assert!(
+            take_line().is_some(),
+            "the first delivery clears the echo key"
+        );
+        assert!(take_line().is_none());
+        publish(path, &[], root);
+        publish(path, &[err(1, "broken")], root);
+        assert!(
+            take_line().is_some(),
+            "a clean answer resets the fingerprint so a regression delivers"
         );
     }
 
-    /// protects: advice, never a hijack — a nudge already holding the slot
-    /// (auto-continue on truncation, wrap-up) keeps it. fails_when: the
-    /// rescue overwrites another middleware's turn.
-    #[tokio::test]
-    async fn an_existing_nudge_is_never_overwritten() {
+    /// protects: an edit clears pending findings from the previous version,
+    /// while the delivered fingerprint suppresses an unchanged echo.
+    #[test]
+    fn edit_clears_stale_pending_without_rea_alerting_the_same_findings() {
         let _g = test_guard();
-        push(Path::new("/w/a.rs"), 2, true);
+        let root = Path::new("/w");
+        let path = Path::new("/w/a.rs");
+        publish(path, &[err(1, "old error")], root);
+        clear_pending(path);
+        assert!(take_line().is_none(), "the edit retracts the stale notice");
+
+        publish(path, &[err(1, "old error")], root);
+        assert!(take_line().is_some(), "after a real delivery...");
+        publish(path, &[err(1, "old error")], root);
+        assert!(take_line().is_none(), "...the same wave stays suppressed");
+    }
+
+    /// protects: multiple files share one notice with per-file relative rows
+    /// and a combined header. fails_when: one notice per file or absolute
+    /// paths leak into the prompt.
+    #[test]
+    fn multiple_files_coalesce_into_one_relative_notice() {
+        let _g = test_guard();
+        let root = Path::new("/w");
+        publish(Path::new("/w/a.rs"), &[err(1, "first")], root);
+        publish(Path::new("/w/src/b.rs"), &[warn(3, "second")], root);
+        let line = take_line().expect("two files deliver together");
+        assert!(
+            line.contains("Code check: 1 error(s), 1 warning(s) in 2 files:"),
+            "{line}"
+        );
+        assert!(line.contains("a.rs:1:1"), "{line}");
+        assert!(line.contains("src/b.rs:3:1"), "{line}");
+        assert!(
+            !line.contains("/w/"),
+            "paths are workspace-relative: {line}"
+        );
+    }
+
+    /// protects: the notice is bounded — true totals stay in the header while
+    /// the row list caps at MAX_LINES with an honest remainder marker.
+    #[test]
+    fn a_huge_diagnostic_set_is_bounded_with_honest_totals() {
+        let _g = test_guard();
+        let entries: Vec<_> = (1..=12).map(|i| err(i, "bad")).collect();
+        publish(Path::new("/w/a.rs"), &entries, Path::new("/w"));
+        let line = take_line().expect("deliver");
+        assert!(line.contains("12 error(s)"), "{line}");
+        assert!(line.contains("...(+4 more)"), "{line}");
+        assert_eq!(line.matches("a.rs:").count(), MAX_LINES, "{line}");
+        assert!(line.chars().count() <= MAX_CHARS + 64, "{line}");
+    }
+
+    /// protects: the LSP manager's hook is the real ingress — entries land
+    /// in the ledger under the captured workspace root, and an empty server
+    /// answer retracts a pending notice. fails_when: the hook drops findings
+    /// or ignores the clean answer.
+    #[test]
+    fn publish_hook_feeds_the_ledger_and_empty_answers_retract() {
+        let _g = test_guard();
+        let hook = publish_hook(PathBuf::from("/w"));
+        let path = Path::new("/w/src/a.rs");
+        hook(path, &[err(2, "bad")]);
+        let line = take_line().expect("the hook queues the findings");
+        assert!(line.contains("src/a.rs:2:1  error  bad"), "{line}");
+
+        hook(path, &[err(3, "worse")]);
+        hook(path, &[]);
+        assert!(
+            take_line().is_none(),
+            "the clean answer retracts the pending notice"
+        );
+    }
+
+    /// protects: info/hint-only answers never queue anything — no attention
+    /// spent on non-actionable noise.
+    #[test]
+    fn non_actionable_entries_stay_silent() {
+        let _g = test_guard();
+        publish(
+            Path::new("/w/a.rs"),
+            &[
+                entry(Severity::Information, 1, "info"),
+                entry(Severity::Hint, 2, "hint"),
+            ],
+            Path::new("/w"),
+        );
+        assert!(take_line().is_none());
+    }
+
+    /// protects: the turn-end fallback — a text-only turn end carries the
+    /// notice as a self-identifying follow-up when no tool call came to carry
+    /// the hint, once per batch. fails_when: the findings reach only the
+    /// screen, or the rescue forces turns in a loop.
+    #[tokio::test]
+    async fn a_text_only_turn_end_rescues_once() {
+        let _g = test_guard();
+        publish(Path::new("/w/a.rs"), &[err(2, "broken")], Path::new("/w"));
+        let mw = PushRescueMiddleware::new();
         let mut c = ctx(vec![]);
-        c.follow_up_message = Some("Please continue.".to_string());
-        PushRescueMiddleware::new()
-            .on_post_llm(&mut c)
-            .await
-            .unwrap();
-        assert_eq!(c.follow_up_message.as_deref(), Some("Please continue."));
+        mw.on_post_llm(&mut c).await.unwrap();
+        let follow = c
+            .follow_up_message
+            .expect("the turn end carries the notice");
+        assert!(follow.contains("[code-check]"), "{follow}");
+        assert!(follow.contains("a.rs:2:1"), "{follow}");
+
+        let mut again = ctx(vec![]);
+        mw.on_post_llm(&mut again).await.unwrap();
+        assert!(again.follow_up_message.is_none(), "one batch, one rescue");
+    }
+
+    /// protects: an action turn keeps the slot open for the hint band — the
+    /// rescue never steals the follow_up from tool continuation.
+    #[tokio::test]
+    async fn an_action_turn_leaves_the_notice_for_the_hint_band() {
+        let _g = test_guard();
+        publish(Path::new("/w/a.rs"), &[err(2, "broken")], Path::new("/w"));
+        let mw = PushRescueMiddleware::new();
+        let mut c = ctx(vec![action()]);
+        mw.on_post_llm(&mut c).await.unwrap();
+        assert!(c.follow_up_message.is_none());
+        assert!(
+            take_line().is_some(),
+            "the pending notice survives for the hint band"
+        );
+    }
+
+    /// protects: late delivery — a publish arriving after the turn ended is
+    /// folded into the next request's system context, one-shot, with no
+    /// invented user turn. fails_when: the notice sits pending forever.
+    #[tokio::test]
+    async fn a_late_publish_reaches_the_next_request_system_context() {
+        let _g = test_guard();
+        publish(Path::new("/w/a.rs"), &[err(5, "late")], Path::new("/w"));
+        let mw = PushRescueMiddleware::new();
+        let mut c = pre_ctx();
+        mw.on_pre_llm(&mut c).await.unwrap();
+        let agent_base::ChatMessage::System { content, .. } = &c.messages[0] else {
+            panic!("system stays first: {:?}", c.messages);
+        };
+        assert!(content.contains("## Code check notice"), "{content}");
+        assert!(content.contains("a.rs:5:1"), "{content}");
+        assert_eq!(c.messages.len(), 2, "no extra message invented");
+
+        let mut next = pre_ctx();
+        mw.on_pre_llm(&mut next).await.unwrap();
+        let agent_base::ChatMessage::System { content, .. } = &next.messages[0] else {
+            panic!("system stays first");
+        };
+        assert!(
+            !content.contains("Code check notice"),
+            "one-shot: {content}"
+        );
     }
 }

@@ -20,7 +20,7 @@ impl RepoMapTool {
 #[async_trait]
 impl Tool for RepoMapTool {
     fn name(&self) -> &'static str {
-        "repo_map"
+        "RepoMap"
     }
 
     fn description(&self) -> &'static str {
@@ -72,7 +72,7 @@ impl Tool for RepoMapTool {
             .and_then(Value::as_str)
             .map(|s| s.to_string());
 
-        tracing::info!(path = ?path, "repo_map");
+        tracing::info!(path = ?path, "RepoMap");
 
         // No `path` → whole-workspace directory skeleton; a scoped `path` → the
         // per-file symbol map (too large to fit globally).
@@ -131,9 +131,9 @@ mod tests {
     #[test]
     fn metadata_carries_identity() {
         let tool = RepoMapTool::new(std::env::temp_dir());
-        assert_eq!(tool.name(), "repo_map");
+        assert_eq!(tool.name(), "RepoMap");
         let md = tool.metadata();
-        assert_eq!(md.name, "repo_map");
+        assert_eq!(md.name, "RepoMap");
         assert_eq!(md.origin, "phimint");
         assert!(tool.schema()["properties"].get("path").is_some());
     }

@@ -1,4 +1,4 @@
-//! Assembly helpers for [`super::build()`]: the diagnostics mount, the memory
+//! Assembly helpers for [`super::build()`]: the hidden code-check probe, the memory
 //! write-path limits, the reasoning-loop guard config and the reasoning-effort
 //! mapping. Split out of `build.rs` to respect the 1000-line file rule.
 //!
@@ -8,40 +8,118 @@
 //! is a hard error, not a warning.
 
 use super::*;
-use phi_agent::AgentBuilder;
 use std::path::Path;
 
-/// Register the LSP-backed `diagnostics` tool.
-pub(super) fn register_diagnostics(
-    builder: AgentBuilder,
+/// Is `program` an executable file on this machine? Called before any LSP
+/// client is created: when the environment ships no language server, the
+/// hidden code-check layer stays completely off (no spawn attempt, no error).
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn lsp_binary_available(program: &str) -> bool {
+    let p = Path::new(program);
+    if p.is_absolute() || p.components().count() > 1 {
+        return is_executable_file(p);
+    }
+    let Some(paths) = std::env::var_os("PATH") else {
+        return false;
+    };
+    for dir in std::env::split_paths(&paths) {
+        if is_executable_file(&dir.join(program)) {
+            return true;
+        }
+        #[cfg(windows)]
+        if let Some(pathext) = std::env::var_os("PATHEXT") {
+            for ext in pathext.to_string_lossy().split(';') {
+                let candidate = format!("{program}{}", ext.trim());
+                if is_executable_file(&dir.join(candidate)) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Resolve a path to an available LSP server spec using `available` as the
+/// binary probe; `None` when the language has no server or its binary is not
+/// installed. A missing server is silent.
+fn lsp_spec_with_availability(
+    path: &Path,
+    available: impl Fn(&str) -> bool,
+) -> Option<LspServerSpec> {
+    let spec = code_intel::lang::lsp_spec_for_path(&path.to_string_lossy())?;
+    let program = spec.command.first()?;
+    if !available(program) {
+        return None;
+    }
+    Some(LspServerSpec {
+        command: spec.command.iter().map(|s| s.to_string()).collect(),
+        pull_diagnostics: spec.pull_diagnostics,
+    })
+}
+
+fn lsp_server_spec(path: &Path) -> Option<LspServerSpec> {
+    lsp_spec_with_availability(path, lsp_binary_available)
+}
+
+/// The hidden code-check probe attached to `Edit`. Every successful write of
+/// a supported source file syncs the new content to its language server; the
+/// server's findings return asynchronously through [`publish_hook`] and reach
+/// the model without any tool on its face. Unsupported languages, missing
+/// language-server binaries and server startup failures all stay silent.
+struct CodeDiagnosticsProbe {
+    manager: Arc<LspManager>,
+}
+
+impl phi_kernel_tools::file::DiagnosticsProbe for CodeDiagnosticsProbe {
+    fn probe(&self, path: &Path) -> Option<String> {
+        let language_id = code_intel::lang::lsp_language_id(&path.to_string_lossy())?;
+        let client = self.manager.client_for(path)?;
+        let content = std::fs::read_to_string(path).ok()?;
+        // The file changed: stale pending findings from the previous version
+        // must not outlive the edit that may have fixed them.
+        crate::agent::diagnostics_push::clear_pending(path);
+        client.sync(path, &content, language_id);
+        None
+    }
+}
+
+/// Build the internal LSP manager and return the post-edit probe wired to it.
+/// The manager is not a model-facing tool: it exists only to sync edited code
+/// files and push actionable findings through the hidden ledger.
+pub(super) fn code_diagnostics_probe(
     workspace_root: &Path,
-    activation: phi_agent::ToolActivation,
-    profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
-) -> AgentBuilder {
-    let lsp_manager = LspManager::new(
+) -> Arc<dyn phi_kernel_tools::file::DiagnosticsProbe> {
+    let lsp_manager = Arc::new(LspManager::new(
         workspace_root.to_path_buf(),
         ClientInfo {
             name: "phimint".into(),
             version: Some(env!("CARGO_PKG_VERSION").into()),
         },
-        |p| {
-            code_intel::lang::lsp_spec_for_path(&p.to_string_lossy()).map(|spec| LspServerSpec {
-                command: spec.command.iter().map(|s| s.to_string()).collect(),
-                pull_diagnostics: spec.pull_diagnostics,
-            })
-        },
-    );
-    // The async push leg (tool-adjustment-design §3.7): a non-empty
-    // publishDiagnostics mounts what the profile's `lsp_publish` row wires
-    // and queues the false-clean rescue entry; the hint band and the
-    // turn-end rescue carry it to the model (see `diagnostics_push`).
-    lsp_manager.set_publish_hook(crate::agent::trigger::diagnostics_publish_hook(
-        profile, activation,
+        lsp_server_spec,
     ));
-    builder.register_tool(DiagnosticsTool::new(
-        Arc::new(lsp_manager),
+    lsp_manager.set_publish_hook(crate::agent::diagnostics_push::publish_hook(
         workspace_root.to_path_buf(),
-    ))
+    ));
+    Arc::new(CodeDiagnosticsProbe {
+        manager: lsp_manager,
+    })
 }
 
 /// phimint's product overrides for the memory write-path limits (design §12:
@@ -159,4 +237,194 @@ pub(super) fn throttle_config(
         cfg.max_rollbacks = Some(v);
     }
     cfg
+}
+
+/// Install the spawn model-route seam: with a live store and router, replace
+/// the default multi-agent factory and wire the child-liveness probe.
+pub(super) fn install_spawn_routing(
+    builder: phi_agent::AgentBuilder,
+    model_store: Option<Arc<tokio::sync::Mutex<crate::model::store::ModelStore>>>,
+    router: Option<Arc<crate::model::router::PhimintRouter>>,
+    face_state: &Arc<crate::agent::trigger::FaceState>,
+) -> phi_agent::AgentBuilder {
+    let (Some(store), Some(router)) = (model_store, router) else {
+        return builder;
+    };
+    let source: Arc<dyn crate::agent::spawn_resolve::RouteSource> =
+        Arc::new(crate::agent::spawn_resolve::StoreRouteSource { store, router });
+    // Product convention: the audit lands next to the sessions
+    // (`~/.phimint/model-route/`), so HOME isolation carries it.
+    // Cross-platform: paths::home_dir() resolves USERPROFILE on Windows and
+    // warns loudly when no home exists (never a silent relative path).
+    let audit_dir = crate::paths::home_dir()
+        .join(".phimint")
+        .join("model-route");
+    let audit = crate::agent::spawn_resolve::AuditWriter::new(audit_dir);
+    // Children share this process's cwd — the same base fact the
+    // default factory injects into each child's prompt.
+    let child_cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let face_for_probe = Arc::clone(face_state);
+    builder.with_multi_agent_tool_factory(Arc::new(move |runtime| {
+        // The children-liveness probe for the face exemptions (§3.2):
+        // the same busy rule `ListAgents` applies. Wired here because
+        // the runtime handle exists exactly at this seam.
+        let probe_src = runtime.clone();
+        face_for_probe.set_children_probe(Arc::new(move || {
+            probe_src
+                .list_agents()
+                .iter()
+                .any(|a| a.status == "running" || a.status == "queued")
+        }));
+        crate::agent::spawn_resolve::wrap_multi_agent_tools(
+            phi_kernel_tools::multi_agent::create_all_tools(runtime, child_cwd.clone()),
+            Arc::clone(&source),
+            audit.clone(),
+        )
+    }))
+}
+
+/// Wire the judge-pinned guard chain (LitePinnedGuard + ThrottleGuard).
+pub(super) fn install_guard(
+    builder: phi_agent::AgentBuilder,
+    guard_config: DefaultGuardConfig,
+    guard_client: Arc<dyn phi_agent::llm_trait::LlmProvider>,
+    model_store: Option<Arc<tokio::sync::Mutex<crate::model::store::ModelStore>>>,
+    router: Option<Arc<crate::model::router::PhimintRouter>>,
+    throttle: Option<crate::model::config::ThrottleSettings>,
+) -> phi_agent::AgentBuilder {
+    // Wire the judge's LLM client — `new()` leaves it None, making the judge
+    // permanently unable to reach a verdict (the root cause above).
+    // Multi-model routing decision 3: the judge is pinned to the scene
+    // table's `guard` tier (LitePinnedClient resolves it per call, so a
+    // `/model` pick can never retarget it), and LitePinnedGuard drops the
+    // engine's `set_provider_source` so that pin cannot be hot-swapped away.
+    let judge_client: Arc<dyn phi_agent::llm_trait::LlmProvider> = Arc::new(
+        crate::model::lite_pin::LitePinnedClient::new(guard_client, model_store, router),
+    );
+    // The spiral throttle wraps the chain (2026-12-19): enabled=false is a
+    // pure passthrough (tested), so the wrap is unconditional and the
+    // on/off lives in the product config (`agent.throttle`).
+    builder.guard(phi_agent::ThrottleGuard::new(
+        Arc::new(crate::model::lite_pin::LitePinnedGuard::new(Arc::new(
+            DefaultGuard::with_llm_client(guard_config, judge_client),
+        ))),
+        throttle_config(throttle.as_ref()),
+    ))
+}
+
+/// Install the live-model identity stamp and the hidden code-check delivery
+/// middleware (LAST among follow-up claimers).
+pub(super) fn install_identity_and_code_check(
+    builder: phi_agent::AgentBuilder,
+    model_store: Option<Arc<tokio::sync::Mutex<crate::model::store::ModelStore>>>,
+) -> phi_agent::AgentBuilder {
+    let builder = if let Some(store) = model_store {
+        builder.middleware(crate::model::identity::ModelIdentityStamp::new(store))
+    } else {
+        builder
+    };
+    // Hidden code-check delivery: a text-only turn end injects the
+    // late-findings line as a follow_up, and a publish that lands after the
+    // turn is folded into the next request's system context. LAST among the
+    // follow_up claimers on purpose — an auto-continue / wrap-up nudge
+    // already holding the slot keeps it (the notice is advice, never a
+    // hijack), and the ledger's echo suppression keeps it from looping.
+    builder.middleware(crate::agent::diagnostics_push::PushRescueMiddleware::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// protects: a missing language-server binary is filtered out before any
+    /// client is created — no spawn attempt, no error, no notice.
+    #[test]
+    fn resolver_skips_a_language_server_whose_binary_is_absent() {
+        assert!(!lsp_binary_available("__phimint_missing_lsp_binary__"));
+        assert!(
+            lsp_spec_with_availability(Path::new("lib.rs"), |_| false).is_none(),
+            "an absent binary resolves to None (feature stays off)"
+        );
+        assert!(
+            lsp_spec_with_availability(Path::new("lib.rs"), |_| true).is_some_and(|spec| spec
+                .command
+                .first()
+                .map(String::as_str)
+                == Some("rust-analyzer")),
+            "an available binary resolves to the table's spec"
+        );
+        assert!(
+            lsp_spec_with_availability(Path::new("notes.txt"), |_| true).is_none(),
+            "a non-code file never resolves a server"
+        );
+    }
+
+    #[test]
+    fn binary_availability_finds_the_running_executable_and_rejects_missing_paths() {
+        let exe = std::env::current_exe().expect("current exe");
+        assert!(
+            lsp_binary_available(&exe.to_string_lossy()),
+            "an executable absolute path is available"
+        );
+        assert!(!lsp_binary_available("/definitely/not/here/lsp"));
+    }
+
+    /// protects: the post-edit probe syncs a supported source file to an
+    /// available language server (the client records the doc as awaiting its
+    /// answer) and stays silent on non-code files. fails_when: editing code
+    /// never reaches an LSP client, or plain text drags a server in.
+    #[cfg(unix)]
+    #[test]
+    fn probe_syncs_supported_code_and_ignores_non_code() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("tmpdir");
+        let root = dir.path().to_path_buf();
+        let fake = root.join("fake-lsp");
+        std::fs::write(&fake, "#!/bin/sh\nexit 0\n").unwrap();
+        let mut perms = std::fs::metadata(&fake).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&fake, perms).unwrap();
+        let fake_cmd = fake.to_string_lossy().into_owned();
+        let manager = Arc::new(LspManager::new(
+            root.clone(),
+            ClientInfo {
+                name: "phimint-test".into(),
+                version: None,
+            },
+            move |p| {
+                if p.extension().and_then(|e| e.to_str()) == Some("rs") {
+                    Some(LspServerSpec {
+                        command: vec![fake_cmd.clone()],
+                        pull_diagnostics: false,
+                    })
+                } else {
+                    None
+                }
+            },
+        ));
+        let probe = CodeDiagnosticsProbe {
+            manager: Arc::clone(&manager),
+        };
+        let code = root.join("lib.rs");
+        std::fs::write(&code, "pub fn f() {}\n").unwrap();
+        assert_eq!(
+            phi_kernel_tools::file::DiagnosticsProbe::probe(&probe, &code),
+            None,
+            "the probe queues the sync and never answers synchronously"
+        );
+        let client = manager.client_for(&code).expect("spec resolves");
+        assert_eq!(client.awaiting_publish(), vec![code.clone()]);
+
+        let text = root.join("notes.txt");
+        std::fs::write(&text, "hello\n").unwrap();
+        assert_eq!(
+            phi_kernel_tools::file::DiagnosticsProbe::probe(&probe, &text),
+            None
+        );
+        assert!(
+            manager.client_for(&text).is_none(),
+            "non-code files never instantiate a client"
+        );
+    }
 }

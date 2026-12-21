@@ -172,9 +172,9 @@ fn reset_leaves_messages_jsonl_restorable() {
     );
 }
 
-/// D1 定案（2026-12-07）：自由文本 `thread_hint.md`（`notes_write` 旧路径，
+/// D1 定案（2026-12-07）：自由文本 `thread_hint.md`（`NotesWrite` 旧路径，
 /// 无固定小节）**降级为机械下限**——不注入其内容；无 plan 时连下限都没有，
-/// 种子提示写一份结构化交接（`write_handoff` 是唯一结构化写入口）。
+/// 种子提示写一份结构化交接（`WriteHandoff` 是唯一结构化写入口）。
 #[test]
 fn free_text_thread_hint_degrades_to_floor() {
     let tmp = TempDir::new().unwrap();
@@ -213,7 +213,7 @@ fn free_text_thread_hint_degrades_to_floor() {
     }
 }
 
-/// The structured carrier (`write_handoff`'s fixed sections) parses, the
+/// The structured carrier (`WriteHandoff`'s fixed sections) parses, the
 /// §8 block lands in the hint slot and the seed points at it (§9-1).
 #[test]
 fn structured_thread_hint_seeds_new_window() {
@@ -385,7 +385,7 @@ fn reset_hint_carries_plan_state_and_mirrors_it() {
         thinking_signature: None,
         tool_calls: Some(vec![phi_agent::llm_trait::ToolCallMessage {
             id: "p1".into(),
-            name: "update_plan".into(),
+            name: "UpdatePlan".into(),
             arguments: serde_json::json!({
                 "objective": "Ship the flipbook export",
                 "plan": [{"step": "wire the exporter", "status": "in_progress"}],

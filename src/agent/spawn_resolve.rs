@@ -1,6 +1,6 @@
 //! Spawn model resolver — the wire-invariant gatekeeper for sub-agent models.
 //!
-//! Sits between the LLM's `spawn_agent` `model` argument and the child's
+//! Sits between the LLM's `SpawnAgent` `model` argument and the child's
 //! model slot. Tier tokens (`main`/`lite`/`advanced`) die at this seam:
 //! `body["model"]` only ever carries a real model name (design decision 1).
 //! Resolution runs per spawn — never frozen at build — so `/model`, `/lite`
@@ -238,7 +238,7 @@ fn deliver_notice(ctx: &ToolContext, text: &str) -> Option<String> {
     None
 }
 
-/// Wraps the framework's `spawn_agent` tool: resolves the `model` argument
+/// Wraps the framework's `SpawnAgent` tool: resolves the `model` argument
 /// at call time, rewrites it so the tier token dies here, audits the spawn
 /// and notices cross-endpoint fallbacks.
 pub struct SpawnResolverTool {
@@ -285,6 +285,18 @@ impl Tool for SpawnResolverTool {
     }
 
     async fn call(&self, args: &Value, ctx: &ToolContext) -> AgentResult<Vec<Content>> {
+        // The model argument belongs to `action="spawn"` alone. An aggregate
+        // `Agent` tool carries actions that take no model (list/close/send):
+        // they must pass through untouched — resolving the default tier for
+        // them would inject a spurious override and audit a spawn that never
+        // happened. A tool without an `action` property (legacy single-verb
+        // shape) is treated as the spawn verb.
+        if let Some(action) = args.get("action").and_then(Value::as_str)
+            && action != "spawn"
+        {
+            return self.inner.call(args, ctx).await;
+        }
+
         let requested = args.get("model").and_then(Value::as_str);
         let resolution = resolve(requested, &self.source.snapshot().await);
         self.audit.write(&ctx.session_id.to_string(), &resolution);
@@ -564,7 +576,7 @@ mod tests {
     #[async_trait::async_trait]
     impl Tool for CaptureTool {
         fn name(&self) -> &'static str {
-            "spawn_agent"
+            "SpawnAgent"
         }
         fn description(&self) -> &'static str {
             "inner description"
@@ -695,7 +707,7 @@ mod tests {
     #[tokio::test]
     async fn inner_name_and_description_pass_through() {
         let (_seen, tool) = wrapped(snapshot());
-        assert_eq!(tool.name(), "spawn_agent");
+        assert_eq!(tool.name(), "SpawnAgent");
         assert_eq!(tool.description(), "inner description");
     }
 
@@ -878,7 +890,7 @@ mod tests {
         #[async_trait::async_trait]
         impl Tool for PlainTool {
             fn name(&self) -> &'static str {
-                "list_agents"
+                "ListAgents"
             }
             fn description(&self) -> &'static str {
                 "plain"
@@ -913,11 +925,25 @@ mod tests {
             .expect("rewritten description")
             .to_string();
         assert_eq!(desc, MODEL_ARG_CONTRACT);
-        assert_eq!(tools[0].name(), "spawn_agent", "name passes through");
-        assert_eq!(tools[1].name(), "list_agents");
+        assert_eq!(tools[0].name(), "SpawnAgent", "name passes through");
+        assert_eq!(tools[1].name(), "ListAgents");
         assert!(
             tools[1].schema().pointer("/properties/model").is_none(),
             "a tool without a model arg is never rewritten"
         );
+    }
+
+    #[tokio::test]
+    async fn aggregate_non_spawn_actions_bypass_the_resolver() {
+        let (seen, tool) = wrapped(snapshot());
+        tool.call(&json!({"action": "list"}), &ToolContext::for_test())
+            .await
+            .expect("call");
+        let got = seen_args(&seen);
+        assert!(
+            got.get("model").is_none(),
+            "list must not receive a resolved spawn model: {got}"
+        );
+        assert_eq!(got["action"], "list");
     }
 }

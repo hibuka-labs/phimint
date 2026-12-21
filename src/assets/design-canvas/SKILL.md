@@ -26,7 +26,7 @@ automatically a visual question: "what kind of wizard flow do you want?" is
 text; "which of these two wizard layouts feels right?" is visual.
 
 - **Pure text decisions** — "should we do X", "which first", "which tech".
-  When the answer is one of 2-4 candidates you can name, ask with `ask_user`
+  When the answer is one of 2-4 candidates you can name, ask with `AskUser`
   and let the terminal picker take it. Do NOT open the canvas for these. An
   open-ended question (a goal, a path, a number) is not a pick — ask it in
   your reply.
@@ -40,13 +40,13 @@ text; "which of these two wizard layouts feels right?" is visual.
   the switch and continue from what you already have; never make them
   restate the question.
 - A mock needs no codebase. "What should it look like" is a picture to draw,
-  not a page to find — skip `repo_map` / code search and draw it. Read the
+  not a page to find — skip `RepoMap` / code search and draw it. Read the
   product's code only when the user is asking about a screen that already
   exists in it.
 
 ## Concept picks in the terminal
 
-`ask_user` is the other half of the routing: a question the user only has to
+`AskUser` is the other half of the routing: a question the user only has to
 *decide*, not see. It opens a picker in the terminal and the answer is the
 tool result in this turn — nothing to wait for.
 
@@ -266,7 +266,7 @@ wherever they keep specs). The next step reads it as input, so hold the shape:
 
 One line per question asked, in order:
 `<question> → picked <label>`, or `<question> → skipped`. A pick is what
-came back as `(canvas pick)` or from `ask_user` — quote the label the user
+came back as `(canvas pick)` or from `AskUser` — quote the label the user
 saw, not a paraphrase. A question nobody answered — or anything they raised
 and left hanging — goes in "What's still open". "Why" is the reason they
 gave, in their words — never a rationale you invented after the fact.

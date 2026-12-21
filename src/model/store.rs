@@ -54,8 +54,8 @@ pub struct ModelStore {
 
     /// Resolver for the name of the model the engine is serving right now
     /// (see [`ServingNameFn`]). The tier table names the *selection*, which
-    /// moves before a staged engine swap lands — the identity stamp and the
-    /// `current_model` tool read this instead so they cannot lie.
+    /// moves before a staged engine swap lands — the identity stamp reads
+    /// this instead so it cannot lie.
     serving_name: Option<ServingNameFn>,
 }
 
@@ -139,7 +139,7 @@ impl ModelStore {
     /// The name of the model the engine is serving right now: the resolver's
     /// answer when one is bound and it answers, else `None` — callers fall
     /// back to the tier table. This is the truth source behind the identity
-    /// stamp and the `current_model` tool.
+    /// stamp.
     pub fn serving_model(&self) -> Option<String> {
         self.serving_name.as_ref().and_then(|resolve| resolve())
     }

@@ -1,7 +1,7 @@
 //! App-side skills wiring.
 //!
 //! The skills capability (filesystem discovery, catalog injection + prompt
-//! surgery, `skill` tool, per-turn refresh middleware, telemetry) lives in
+//! surgery, `Skill` tool, per-turn refresh middleware, telemetry) lives in
 //! agent-works' `skill` module and arrives through phi-agent's re-exports.
 //! This module keeps only phimint's own policy: which directories phimint
 //! scans by default, and the bundled `design-canvas` routing skill (1C task 9)
@@ -70,7 +70,7 @@ pub(crate) fn active_skills_path(session_dir: &Path) -> PathBuf {
 }
 
 /// Mirror the session's active-skill list into the shared [`ActiveSkillSet`]
-/// that the `skill` tool and catalog consult (single-injection guard, survey
+/// that the `Skill` tool and catalog consult (single-injection guard, survey
 /// P4). `replace` semantics: a session switch reloads from the new session's
 /// list and must drop the previous session's names.
 pub(crate) fn sync_active_set(set: &ActiveSkillSet, active: &[ActiveSkillEntry]) {
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn sync_active_set_feeds_the_single_injection_guards() {
         // Survey P4 wiring (single-injection): the mirrored set is the one
-        // fact the `skill` tool and the catalog consult — marking a name must
+        // fact the `Skill` tool and the catalog consult — marking a name must
         // mark its catalog entry, and a session switch must release both.
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("skills").join("deploy");
@@ -352,7 +352,7 @@ mod tests {
                 "routing rule",
                 &[
                     // 纯文字选择不起画布，走终端 picker
-                    "ask with `ask_user`",
+                    "ask with `AskUser`",
                     "Do NOT open the canvas",
                     // 开放式问题不是选择题
                     "is not a pick",
@@ -377,7 +377,7 @@ mod tests {
             assert_rules(
                 "concept pick rule",
                 &[
-                    "`ask_user`",
+                    "`AskUser`",
                     "the answer is the tool result in this turn",
                     "A skip is an answer too",
                     "never re-ask it",
@@ -460,7 +460,7 @@ mod tests {
 
         /// The decision record is the bridge into `/spec`: fixed headings, and
         /// a pick is only ever what the user actually chose — `(canvas pick)` or
-        /// the `ask_user` result — so the record must not grow a rationale the
+        /// the `AskUser` result — so the record must not grow a rationale the
         /// user never gave.
         #[test]
         fn decision_record_is_shaped_for_the_next_step() {
@@ -472,7 +472,7 @@ mod tests {
                     "## Why",
                     "## What's still open",
                     "picked <label>",
-                    "or from `ask_user`",
+                    "or from `AskUser`",
                     "never a rationale you invented after the fact",
                 ],
             );

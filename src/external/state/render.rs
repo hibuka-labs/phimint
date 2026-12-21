@@ -78,7 +78,7 @@ pub(super) fn render_capability(cap: &ResolvedCapability) -> String {
 }
 
 /// Full-picture confirmation copy for an agent-written tool entry (used by
-/// the `tool_register` tool).
+/// the `ToolRegister` tool).
 ///
 /// The argv is rendered **one element per line, verbatim** — never with
 /// `{:?}`. Debug escapes a Windows path's backslashes (`C:\\Users\\…`), so a

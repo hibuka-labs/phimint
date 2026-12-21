@@ -3,11 +3,11 @@
 //! per face, compiled into the binary (`include_str!`, parse cost is
 //! microseconds). See `docs/superpowers/specs/2026-12-10-tool-face-profiles-design.md`.
 //!
-//! Two faces ship: `face-default` is the product face (verbatim the former
-//! const tables in `deferred.rs` — 13/12/7, a move not a redesign), and
-//! `face-lite` is the unattended batch face (8/0/7, wrap-up nudge off,
-//! replacing the SWE harness's `agent.tool_face.deny` long list). A face
-//! file may also be loaded from disk for debugging (`--profile <path>`).
+//! Two faces ship: `face-default` is the product face (6 resident / 8
+//! named-only / 3 event-mounted), and `face-lite` is the unattended batch
+//! face (4/0/3, wrap-up nudge off, replacing the SWE harness's
+//! `agent.tool_face.deny` long list). A face file may also be loaded from
+//! disk for debugging (`--profile <path>`).
 //!
 //! Startup validation is loud on purpose (the `tool_face.deny` lesson —
 //! a silently ignored key is a silently grown face): unknown names,
@@ -19,7 +19,7 @@
 //!
 //! Known limitation (swept by `tests/tool_face.rs`, not prevented here): a
 //! *trigger-bucket* tool's own description may still name an absent tool
-//! (e.g. `notes_read` teaches `notes_write`) — those mount on events and
+//! (e.g. `Notes` teaches its own actions) — those mount on events and
 //! their prose lives with the tool impl, outside the face seam.
 
 mod validate;
@@ -38,39 +38,30 @@ use crate::agent::wrap_up::WrapUpWindow;
 /// is the decision record of what exists, the buckets decide visibility.
 pub const KNOWN_TOOLS: &[&str] = &[
     // resident face
-    "tool_search",
-    "ask_user",
-    "skill",
-    "update_plan",
+    "ToolSearch",
+    "AskUser",
+    "Skill",
+    "UpdatePlan",
     "Read",
     "Edit",
-    "list_files",
+    "ListFiles",
     "Shell",
     "Cell",
-    "spawn_agent",
-    "repo_map",
+    "Agent",
+    "RepoMap",
     // named-only (deferred) family
-    "view_image",
-    "send_message",
-    "close_agent",
-    "list_agents",
-    "current_model",
-    "tool_register",
-    "memory_write",
-    "memory_list",
-    "memory_delete",
-    "notes_write",
-    "task_cancel",
-    "web_fetch",
+    "ViewImage",
+    "ToolRegister",
+    "Memory",
+    "WebFetch",
     // event-mounted (triggered) family
     // (write_file / search / verify withdrawn 2026-12-20 — no name may
-    // resurrect them; the four organs absorbed their capabilities.)
-    "diagnostics",
-    "history",
-    "notes_read",
-    "write_handoff",
-    "task_output",
-    "task_input",
+    // resurrect them; the four organs absorbed their capabilities.
+    // CurrentModel and Diagnostics withdrawn 2026-12-21: model identity is
+    // stamped directly, and code checks are an internal push layer.)
+    "History",
+    "Notes",
+    "Task",
 ];
 
 /// Embedded profiles: name -> JSON text. `--profile <name>` matches here
@@ -104,7 +95,6 @@ pub struct DeferredEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
     WindowRotation,
-    LspPublish,
 }
 
 /// One trigger row.
@@ -118,8 +108,7 @@ pub enum TriggerRow {
         when: Vec<(String, bool)>,
         mount: Vec<String>,
     },
-    /// `{"on": "window_rotation"|"lsp_publish", "mount": [...]}` — the
-    /// closed set.
+    /// `{"on": "window_rotation", "mount": [...]}` — the closed set.
     Event { on: EventKind, mount: Vec<String> },
 }
 
@@ -313,23 +302,22 @@ impl FaceProfile {
     // ── Teach-face predicates (the former FaceDeny conditions, presence
     //    based; each doc line carries the deny-era semantics it maps) ──
 
-    /// The memory block is one face — tools and guidance move together.
-    /// The deny-era rule "any denied -> whole block off" maps to "all
-    /// three present -> on".
+    /// The memory block is one face — tool and guidance move together.
+    /// Present -> on.
     pub fn memory_off(&self) -> bool {
-        !(self.has("memory_write") && self.has("memory_list") && self.has("memory_delete"))
+        !self.has("Memory")
     }
 
     /// The sub-agent family's prompt lines track its entry point: without
-    /// `spawn_agent` there are no briefs and no reports to wait on.
+    /// `Agent` there are no briefs and no reports to wait on.
     pub fn subagents_off(&self) -> bool {
-        !self.has("spawn_agent")
+        !self.has("Agent")
     }
 
-    /// The named-only roster's opener: without `tool_search` the roster
+    /// The named-only roster's opener: without `ToolSearch` the roster
     /// names nothing it cannot open.
     pub fn opener_on(&self) -> bool {
-        self.has("tool_search")
+        self.has("ToolSearch")
     }
 
     // ── Trigger queries (方案 A + the closed event set) ────────────────
@@ -379,12 +367,12 @@ impl FaceProfile {
     // ── Post-build enforcement ─────────────────────────────────────────
 
     /// "profile 含则注册" 的兜底：trim the registry to this face.
-    /// phi-agent's base builder registers `update_plan` and `view_image`
+    /// phi-agent's base builder registers `UpdatePlan` and `ViewImage`
     /// unconditionally inside `PhiAgent::build` (no opt-out), so a name
     /// the profile does not declare is removed here after the build — the
     /// old `FaceDeny::purge` inverted (it removed what the deny list
     /// named; this removes what the profile does NOT name). Also sweeps
-    /// `tool_search`'s openable-definition catalog: a name that is gone is
+    /// `ToolSearch`'s openable-definition catalog: a name that is gone is
     /// gone everywhere.
     pub async fn trim_to_face(&self, registry: &Arc<RwLock<phi_agent::ToolRegistry>>) {
         let mut removed = Vec::new();
@@ -505,10 +493,7 @@ fn parse_row(source: &str, i: usize, row: &Value) -> Result<TriggerRow> {
             }
             let on = match on.as_str() {
                 Some("window_rotation") => EventKind::WindowRotation,
-                Some("lsp_publish") => EventKind::LspPublish,
-                other => bail!(
-                    "{source}: {path}.on: expected `window_rotation` or `lsp_publish`, got {other:?}"
-                ),
+                other => bail!("{source}: {path}.on: expected `window_rotation`, got {other:?}"),
             };
             Ok(TriggerRow::Event {
                 on,

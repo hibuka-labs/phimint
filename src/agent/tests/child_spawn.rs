@@ -29,8 +29,8 @@ async fn a_spawn_delivers_the_face_it_promises() {
     });
     let (approval, policy, _approval_rx, _mode) =
         crate::approval::build_live_approval("auto", None);
-    // Production-shaped: the model store is always Some in `main` and is
-    // what registers `current_model` (a roster name the child kit inherits).
+    // Production-shaped: the model store is always Some in `main`, so the
+    // identity stamp rides every request exactly as it does in production.
     let model_store = Arc::new(tokio::sync::Mutex::new(
         crate::model::store::ModelStore::new(
             crate::model::config::ModelConfig {
@@ -81,16 +81,73 @@ async fn a_spawn_delivers_the_face_it_promises() {
         .await
         .unwrap();
 
-    let spawn = {
+    let (spawn, notes_tool, task_tool) = {
         let registry = agent.runtime().tools_mut();
         let guard = registry.read().await;
-        guard
-            .get("spawn_agent")
-            .expect("the multi-agent family registers at build end")
+        for old in [
+            "SpawnAgent",
+            "SendMessage",
+            "ListAgents",
+            "CloseAgent",
+            "NotesRead",
+            "NotesWrite",
+            "WriteHandoff",
+            "TaskOutput",
+            "TaskInput",
+            "TaskCancel",
+        ] {
+            assert!(
+                guard.get(old).is_none(),
+                "retired tool `{old}` must not stay registered"
+            );
+        }
+        (
+            guard
+                .get("Agent")
+                .expect("the multi-agent family registers at build end"),
+            guard.get("Notes").expect("Notes registers for this face"),
+            guard.get("Task").expect("Task registers for this face"),
+        )
     };
+
+    // Smoke the merged action dispatch through the real wired tools.
+    let notes_out = notes_tool
+        .call(
+            &json!({"action": "read"}),
+            &phi_agent::ToolContext::for_test(),
+        )
+        .await
+        .expect("Notes action=read must dispatch");
+    let notes_text = notes_out
+        .iter()
+        .map(|c| format!("{c:?}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        notes_text.contains("no notes yet") || notes_text.contains(".md"),
+        "Notes read returns the list or empty marker: {notes_text}"
+    );
+    let task_out = task_tool
+        .call(
+            &json!({"action": "output", "task_id": "bg_missing"}),
+            &phi_agent::ToolContext::for_test(),
+        )
+        .await
+        .expect("Task action=output must dispatch");
+    let task_text = task_out
+        .iter()
+        .map(|c| format!("{c:?}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        task_text.contains("not_found"),
+        "Task output for a missing id returns the not_found envelope: {task_text}"
+    );
 
     for (i, kind) in [None, Some("write")].into_iter().enumerate() {
         let mut args = json!({
+            "action": "spawn",
+            "purpose": "child face probe",
             "task_name": format!("probe-{i}"),
             "task": "Reply with exactly: done."
         });
@@ -120,8 +177,8 @@ async fn a_spawn_delivers_the_face_it_promises() {
 
 /// protects: a child's menu mirrors the host's face — the kit may only
 /// promise names the profile declares. A custom `--profile` face that keeps
-/// `spawn_agent` while dropping roster names (`web_fetch`, `view_image`,
-/// `current_model`, …) must still spawn: the whitelist is trimmed to the
+/// `Agent` while dropping roster names (`WebFetch`, `ViewImage`,
+/// `RepoMap`, …) must still spawn: the whitelist is trimmed to the
 /// face instead of dying in the whitelist validation. fails_when=a spawn
 /// dies with "Tool '…' not registered" for a name the face never declared
 /// (20261210_3244686c's failure, one face narrower). why_new=faces are
@@ -158,8 +215,8 @@ async fn a_child_kit_only_promises_names_on_the_face() {
             provider.clone() as Arc<dyn LlmProvider>,
         ),
     ));
-    // A lean face: `spawn_agent` stays, every roster name outside this set
-    // (view_image / web_fetch / skill / current_model / verify / …) is gone.
+    // A lean face: `Agent` stays, every roster name outside this set
+    // (ViewImage / WebFetch / Skill / RepoMap / …) is gone.
     let lean = Arc::new(
         crate::agent::faces::FaceProfile::from_value(
             "lean",
@@ -167,7 +224,7 @@ async fn a_child_kit_only_promises_names_on_the_face() {
                 "name": "lean",
                 "tools": {
                     "resident": ["Read", "Edit",
-                                 "Shell", "spawn_agent"],
+                                 "Shell", "Agent"],
                     "deferred": [],
                     "triggered": []
                 },
@@ -210,12 +267,17 @@ async fn a_child_kit_only_promises_names_on_the_face() {
         let registry = agent.runtime().tools_mut();
         let guard = registry.read().await;
         guard
-            .get("spawn_agent")
+            .get("Agent")
             .expect("a face that names spawn_agent gets the family")
     };
     let out = spawn
         .call(
-            &json!({"task_name": "probe-lean", "task": "Reply with exactly: done."}),
+            &json!({
+                "action": "spawn",
+                "purpose": "lean face probe",
+                "task_name": "probe-lean",
+                "task": "Reply with exactly: done."
+            }),
             &phi_agent::ToolContext::for_test(),
         )
         .await

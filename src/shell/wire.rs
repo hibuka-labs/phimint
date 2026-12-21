@@ -146,7 +146,7 @@ pub struct Wire {
     skill: Mutex<SkillState>,
     activity: Arc<CanvasActivity>,
     interact_slot: Arc<phi_agent_tui::InteractSlot>,
-    /// The tool-face profile (`--profile`): consulted at the `ask_user`
+    /// The tool-face profile (`--profile`): consulted at the `AskUser`
     /// birth site in the session boot and by the prompt fallbacks (see
     /// `crate::agent::faces`).
     profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
@@ -171,10 +171,10 @@ pub struct Wire {
 
 impl Wire {
     /// Build the wire. `resolver`/`telemetry` are the skill catalog's shared
-    /// instances (the `skill` tool and the `/` path consult the same set);
+    /// instances (the `Skill` tool and the `/` path consult the same set);
     /// `activity` is the browser tool-face liveness probe; `interact_slot` is
     /// the act road's interaction slot, armed per session with that session's
-    /// `ask_user` picker queue; `profile` is the tool-face profile.
+    /// `AskUser` picker queue; `profile` is the tool-face profile.
     pub fn new(
         resolver: Arc<SkillResolver>,
         telemetry: Arc<SkillTelemetry>,
@@ -276,7 +276,7 @@ impl Wire {
             } else {
                 state.active.push(entry);
             }
-            // Single-injection guard (survey P4): the `skill` tool and catalog
+            // Single-injection guard (survey P4): the `Skill` tool and catalog
             // must see the name the moment its body goes into the prompt.
             sync_active_set(wire.resolver.active(), &state.active);
             // Re-bake from the pristine build-time prompt: append-only, so
@@ -372,7 +372,7 @@ impl Wire {
         }
     }
 
-    /// Per-session boot: the canvas tools + `ask_user` (registered root-only
+    /// Per-session boot: the canvas tools + `AskUser` (registered root-only
     /// by the shell — post-build registration never reaches a child's tool
     /// face) and the two queues the run loop services. Re-armed every session
     /// iteration: a `/resume` switch must not carry one session's queues into
@@ -420,18 +420,18 @@ impl Wire {
                 // library code keeps its runtime for the plugin-layer return.
                 wire.activity.bind(canvas_tools.clone()).await;
                 let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
-                // `ask_user` — the text half of the design routing: a concept
+                // `AskUser` — the text half of the design routing: a concept
                 // choice answered in a terminal picker instead of on the
                 // canvas. Root-only like `canvas_*`. The run loop services the
                 // receiver one modal picker at a time. Denied by the tool face
                 // (batch runs)? the tool — the model-facing half — never
                 // registers, but the queue and the interact-slot arm stay:
-                // the slot is also `task_input`'s ask channel and the consent
-                // bridge's, and a denied `ask_user` only means the model
+                // the slot is also `TaskInput`'s ask channel and the consent
+                // bridge's, and a denied `AskUser` only means the model
                 // cannot open the picker itself.
                 let (ask_user_tool, ask_rx) = crate::tools::ask_user::new_ask_user_tool();
                 wire.interact_slot.arm(ask_user_tool.ask_sender());
-                if wire.profile.has("ask_user") {
+                if wire.profile.has("AskUser") {
                     tools.push(ask_user_tool);
                 }
                 // Row 18 / resume: a session that ever had a canvas comes

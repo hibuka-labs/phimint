@@ -13,17 +13,19 @@
 //! request-side system message before every LLM call, naming the model the
 //! engine is serving (the same chain [`ModelStore::serving_model`] resolves —
 //! the tier table names the *selection*, which moves before a staged engine
-//! swap lands) and routing identity questions to the `current_model`
-//! tool (measured 8/8 correct on the same replays). The section is a
-//! current-state statement (refreshed in place each turn, the same contract
-//! as the skills catalog and the browser tool face): an LLM call has no
-//! memory beyond the messages it is given, so a name that is not in the
-//! prompt of *every* call after the swap is a name the model never sees. It
-//! rides the request clone only — the session's stored history is never
-//! rewritten, and a resumed session picks the stamp up again on its next
-//! request.
+//! swap lands). There is no identity tool: the section itself is the answer,
+//! and a sticky switch note ("the session switched models — earlier model
+//! names are outdated") is added once a swap has been observed, so weak
+//! models do not echo a name from earlier history. The section is a
+//! current-state statement (refreshed in place each call, the same contract
+//! as the skills catalog): an LLM call has no memory beyond the messages it
+//! is given, so a name that is not in the prompt of *every* call after the
+//! swap is a name the model never sees. It rides the request clone only —
+//! the session's stored history is never rewritten, and a resumed session
+//! picks the stamp up again on its next request.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use phi_agent::{AgentResult, ChatMessage, Middleware, PreLlmCtx};
@@ -44,29 +46,21 @@ const STAMP_ANCHOR: &str = "\n\n## Current model\n\n";
 /// regions can sit in one prompt without seeing each other).
 const NEXT_HEADING_MARK: &str = "\n\n## ";
 
-/// The stamp section naming `model`. The copy is the variant measured 8/8
-/// correct on the history-interference replays (2026-11-07 probe): name the
-/// model, route identity questions to the `current_model` tool, and forbid
-/// echoing names from earlier in the conversation.
-///
-/// `face` keeps the route honest (the tool-face profile): `current_model`
-/// is named-only — its opener is `tool_search` — so without either on the
-/// face the route would aim at a tool that is not there, and the section
-/// answers from the name above instead. The shipped face renders the shipped
-/// copy byte-identical.
-fn render_section(model: &str, face: &crate::agent::faces::FaceProfile) -> String {
-    let route: String = if face.has("current_model") && face.opener_on() {
-        "call `current_model` (load it with `tool_search` first if it is named but not \
-         mounted) and answer with its result"
-            .to_string()
+/// The stamp section naming `model`. The section is the whole answer (no
+/// tool route); `switched` adds a sticky note after the first observed model
+/// change so earlier names in the conversation cannot win a tug-of-war.
+fn render_section(model: &str, switched: bool) -> String {
+    let switch_note = if switched {
+        " The session switched models during this conversation, so any earlier \
+         model name in the history is outdated."
     } else {
-        "answer with the name above".to_string()
+        ""
     };
     format!(
         "\n\n{STAMP_HEADER}\n\n\
          The model serving this conversation is `{model}`. If asked which model you are, \
-         {route}. Never repeat a model name from \
-         earlier in this conversation — the session may have switched away from it.\n"
+         answer with the name above. Never repeat a model name from \
+         earlier in this conversation — the session may have switched away from it.{switch_note}\n"
     )
 }
 
@@ -96,17 +90,20 @@ fn refresh_stamp_section(content: &str, section: &str) -> String {
 /// Per-turn current-model stamp (see the module docs).
 pub struct ModelIdentityStamp {
     store: Arc<Mutex<ModelStore>>,
-    face: std::sync::Arc<crate::agent::faces::FaceProfile>,
+    /// The model named on the previous call; a difference sets `switched`.
+    last_model: std::sync::Mutex<Option<String>>,
+    /// Sticky once a model change has been observed in this agent's lifetime.
+    switched: AtomicBool,
 }
 
 impl ModelIdentityStamp {
     /// Stamp the live main model of `store` onto every outgoing request.
-    /// `face` keeps the routing sentence honest (see `render_section`).
-    pub fn new(
-        store: Arc<Mutex<ModelStore>>,
-        face: std::sync::Arc<crate::agent::faces::FaceProfile>,
-    ) -> Self {
-        Self { store, face }
+    pub fn new(store: Arc<Mutex<ModelStore>>) -> Self {
+        Self {
+            store,
+            last_model: std::sync::Mutex::new(None),
+            switched: AtomicBool::new(false),
+        }
     }
 }
 
@@ -120,7 +117,14 @@ impl Middleware for ModelIdentityStamp {
         let model = store
             .serving_model()
             .unwrap_or_else(|| store.tier_model("main").to_string());
-        let section = render_section(&model, &self.face);
+        {
+            let mut last = self.last_model.lock().expect("identity stamp poisoned");
+            if last.as_deref().is_some_and(|prev| prev != model) {
+                self.switched.store(true, Ordering::Relaxed);
+            }
+            *last = Some(model.clone());
+        }
+        let section = render_section(&model, self.switched.load(Ordering::Relaxed));
         // The system prompt is the first non-ephemeral System message — the
         // same definition `set_system_prompt` uses. Ephemeral systems are
         // per-turn hints and are never rewritten; a request with no system
@@ -218,23 +222,11 @@ mod tests {
     #[test]
     fn the_stamp_replaces_itself_in_place_and_keeps_the_rest() {
         let base = "You are phimint.\n\n## Active Skills\n\n- one\n";
-        let once = refresh_stamp_section(
-            base,
-            &render_section(
-                "alpha-model",
-                &crate::agent::faces::FaceProfile::face_default(),
-            ),
-        );
+        let once = refresh_stamp_section(base, &render_section("alpha-model", false));
         assert!(once.starts_with(base), "the base is preserved: {once}");
         assert!(once.contains("`alpha-model`"), "{once}");
 
-        let twice = refresh_stamp_section(
-            &once,
-            &render_section(
-                "beta-model",
-                &crate::agent::faces::FaceProfile::face_default(),
-            ),
-        );
+        let twice = refresh_stamp_section(&once, &render_section("beta-model", true));
         assert!(twice.starts_with(base), "{twice}");
         assert!(twice.contains("`beta-model`"), "{twice}");
         assert!(!twice.contains("alpha-model"), "{twice}");
@@ -244,13 +236,7 @@ mod tests {
             "one region, never two: {twice}"
         );
         assert_eq!(
-            refresh_stamp_section(
-                &twice,
-                &render_section(
-                    "beta-model",
-                    &crate::agent::faces::FaceProfile::face_default()
-                )
-            ),
+            refresh_stamp_section(&twice, &render_section("beta-model", true)),
             twice,
             "the steady state is a fixed point"
         );
@@ -258,13 +244,7 @@ mod tests {
         // A section appended after the stamp bounds its region: the swap
         // stays in place and the later section survives byte-for-byte.
         let later = format!("{twice}\n\n## Later\n\nmore\n");
-        let swapped = refresh_stamp_section(
-            &later,
-            &render_section(
-                "gamma-model",
-                &crate::agent::faces::FaceProfile::face_default(),
-            ),
-        );
+        let swapped = refresh_stamp_section(&later, &render_section("gamma-model", true));
         assert!(swapped.contains("`gamma-model`"), "{swapped}");
         assert!(!swapped.contains("beta-model"), "{swapped}");
         assert!(
@@ -273,47 +253,38 @@ mod tests {
         );
     }
 
-    /// Value: protects=the stamp's honesty on a partial face — the routing
-    /// sentence must not aim at `current_model` (or its opener `tool_search`)
-    /// when the face carries neither; the name above still answers the
-    /// question. fails_when=the route teaches a name the face lacks.
-    /// why_new=the face seam is new. seam=render_section; no_claim=the copy
-    /// beyond routing.
+    /// protects: the stamp carries no tool route — identity is answered from
+    /// the name above, never by calling a tool, and a swap adds a sticky
+    /// "earlier model names are outdated" note without breaking the steady
+    /// fixed point. fails_when: `CurrentModel`/`ToolSearch` leaks into the
+    /// copy, or the switch note churns between calls.
     #[test]
-    fn a_face_without_the_route_stamps_without_it() {
-        let face = crate::agent::faces::FaceProfile::from_value(
-            "t",
-            &serde_json::json!({
-                "name": "t",
-                "tools": {"resident": ["Read"], "deferred": [],
-                          "triggered": ["history"]},
-                "triggers": [{"tool": "Read", "mount": ["history"]}]
-            }),
-        )
-        .unwrap();
-        let section = render_section("alpha-model", &face);
+    fn the_stamp_answers_directly_without_a_tool_route() {
+        let section = render_section("alpha-model", false);
         assert!(
-            !section.contains("current_model") && !section.contains("tool_search"),
+            !section.contains("CurrentModel") && !section.contains("ToolSearch"),
             "{section}"
         );
         assert!(section.contains("answer with the name above"), "{section}");
         assert!(section.contains("`alpha-model`"), "{section}");
+        assert!(!section.contains("switched models"), "{section}");
+
+        let switched = render_section("beta-model", true);
+        assert!(switched.contains("`beta-model`"), "{switched}");
+        assert!(switched.contains("switched models"), "{switched}");
+        assert!(switched.contains("outdated"), "{switched}");
     }
 
-    /// protects: every request names the store's live main model, routes
-    /// identity questions to the `current_model` tool, and forbids echoing
-    /// names from earlier in the conversation; a swap is named by the very
-    /// next request, and the other messages are not rewritten. fails_when:
-    /// the stamp goes stale after a swap or lands anywhere but the system
-    /// message. no_claim: the copy beyond carrying the name and the routing
-    /// instruction.
+    /// protects: every request names the store's live main model, answers
+    /// identity directly from the section, and forbids echoing names from
+    /// earlier in the conversation; a swap is named by the very next request
+    /// with the sticky switch note, and the other messages are not rewritten.
+    /// fails_when: the stamp goes stale after a swap or lands anywhere but
+    /// the system message.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn every_request_names_the_live_model() {
         let store = Arc::new(Mutex::new(store("alpha-model")));
-        let stamp = ModelIdentityStamp::new(
-            Arc::clone(&store),
-            crate::agent::faces::FaceProfile::face_default(),
-        );
+        let stamp = ModelIdentityStamp::new(Arc::clone(&store));
         let mut ctx = pre_llm_ctx(vec![
             ChatMessage::system("You are phimint."),
             ChatMessage::user("what model are you?"),
@@ -324,11 +295,13 @@ mod tests {
             panic!("the system message stays first: {:?}", ctx.messages);
         };
         assert!(content.contains("`alpha-model`"), "{content}");
-        assert!(content.contains("call `current_model`"), "{content}");
+        assert!(content.contains("answer with the name above"), "{content}");
+        assert!(!content.contains("CurrentModel"), "{content}");
         assert!(
             content.contains("Never repeat a model name from earlier"),
             "{content}"
         );
+        assert!(!content.contains("switched models"), "{content}");
 
         store
             .lock()
@@ -340,6 +313,7 @@ mod tests {
         };
         assert!(content.contains("`beta-model`"), "{content}");
         assert!(!content.contains("alpha-model"), "{content}");
+        assert!(content.contains("switched models"), "{content}");
         assert!(
             matches!(&ctx.messages[1], ChatMessage::User { content, .. } if content == "what model are you?"),
             "the rest of the request is untouched: {:?}",
@@ -354,10 +328,7 @@ mod tests {
     /// session loses its system message.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_promptless_request_gets_a_stamped_system_message() {
-        let stamp = ModelIdentityStamp::new(
-            Arc::new(Mutex::new(store("alpha-model"))),
-            crate::agent::faces::FaceProfile::face_default(),
-        );
+        let stamp = ModelIdentityStamp::new(Arc::new(Mutex::new(store("alpha-model"))));
 
         let mut ctx = pre_llm_ctx(vec![ChatMessage::user("hi")]);
         stamp.on_pre_llm(&mut ctx).await.unwrap();
@@ -396,10 +367,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn the_stamp_names_the_serving_model_not_the_tier_selection() {
         let store = Arc::new(Mutex::new(store("selected-model")));
-        let stamp = ModelIdentityStamp::new(
-            Arc::clone(&store),
-            crate::agent::faces::FaceProfile::face_default(),
-        );
+        let stamp = ModelIdentityStamp::new(Arc::clone(&store));
         store
             .lock()
             .await

@@ -1,7 +1,7 @@
-//! Mock-LLM integration test for the `skill` tool (skill-injection M2).
+//! Mock-LLM integration test for the `Skill` tool (skill-injection M2).
 //!
 //! Exercises the full build() → run_turn() path with a scripted LLM provider:
-//!   Turn 1: model calls `skill` tool with a known skill name
+//!   Turn 1: model calls `Skill` tool with a known skill name
 //!   Turn 2: model returns a text response
 //!
 //! Asserts:
@@ -167,7 +167,7 @@ async fn model_calls_skill_tool_and_receives_body() {
                         "tool_calls": [{
                             "id": "call_skill_1",
                             "function": {
-                                "name": "skill",
+                                "name": "Skill",
                                 "arguments": "{\"name\": \"code-review\"}"
                             }
                         }]
@@ -214,7 +214,7 @@ async fn non_user_invocable_skill_loadable_by_tool() {
                         "tool_calls": [{
                             "id": "call_internal",
                             "function": {
-                                "name": "skill",
+                                "name": "Skill",
                                 "arguments": "{\"name\": \"internal\"}"
                             }
                         }]

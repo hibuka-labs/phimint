@@ -1,4 +1,4 @@
-//! `tool_register` — the human-review entry point for agent-written tools
+//! `ToolRegister` — the human-review entry point for agent-written tools
 //! (tool-socket P3).
 //!
 //! "Hook up my deploy.sh as a tool" → this tool writes the entry → **full
@@ -44,7 +44,7 @@ impl ToolRegister {
 #[async_trait]
 impl Tool for ToolRegister {
     fn name(&self) -> &'static str {
-        "tool_register"
+        "ToolRegister"
     }
 
     fn description(&self) -> &'static str {
@@ -97,7 +97,7 @@ impl Tool for ToolRegister {
 
     async fn call(&self, args: &Value, ctx: &ToolContext) -> AgentResult<Vec<Content>> {
         let invalid = |raw: String| AgentError::ToolArgsInvalid {
-            name: "tool_register".to_string(),
+            name: "ToolRegister".to_string(),
             raw,
         };
 

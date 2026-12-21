@@ -114,7 +114,7 @@ async fn direct_is_live_deferred_unmounted_is_dormant() {
     host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
     // A Deferred tool that is not activated reads dormant.
-    host.register(Arc::new(Probe("web_fetch", ToolExposure::Deferred)))
+    host.register(Arc::new(Probe("WebFetch", ToolExposure::Deferred)))
         .await;
 
     let panel = render(&state, &host, ToolsView::default()).await;
@@ -123,7 +123,7 @@ async fn direct_is_live_deferred_unmounted_is_dormant() {
         "{panel}"
     );
     assert!(
-        panel.contains("| web_fetch | builtin | on demand | dormant |"),
+        panel.contains("| WebFetch | builtin | on demand | dormant |"),
         "{panel}"
     );
 }
@@ -139,17 +139,17 @@ async fn activation_flips_dormant_to_live_live() {
     ));
     let state = state();
     let host = Host::new().with_face(Arc::clone(&face));
-    host.register(Arc::new(Probe("web_fetch", ToolExposure::Deferred)))
+    host.register(Arc::new(Probe("WebFetch", ToolExposure::Deferred)))
         .await;
 
     let before = render(&state, &host, ToolsView::default()).await;
-    assert!(before.contains("| web_fetch | builtin | on demand | dormant |"));
+    assert!(before.contains("| WebFetch | builtin | on demand | dormant |"));
 
     // Opening it for the session flips the row to live — no restart needed.
-    activation.activate("web_fetch");
+    activation.activate("WebFetch");
     let after = render(&state, &host, ToolsView::default()).await;
     assert!(
-        after.contains("| web_fetch | builtin | on demand | live |"),
+        after.contains("| WebFetch | builtin | on demand | live |"),
         "{after}"
     );
 }
@@ -281,7 +281,7 @@ async fn header_carries_total_and_live() {
     let host = Host::new();
     host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
-    host.register(Arc::new(Probe("web_fetch", ToolExposure::Deferred)))
+    host.register(Arc::new(Probe("WebFetch", ToolExposure::Deferred)))
         .await;
     let panel = render(&state, &host, ToolsView::default()).await;
     assert!(
@@ -369,7 +369,7 @@ async fn filter_live_and_dormant() {
     let host = Host::new();
     host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
         .await;
-    host.register(Arc::new(Probe("web_fetch", ToolExposure::Deferred)))
+    host.register(Arc::new(Probe("WebFetch", ToolExposure::Deferred)))
         .await;
     let live = render(
         &state,
@@ -382,7 +382,7 @@ async fn filter_live_and_dormant() {
     .await;
     assert!(live.contains("filter live: 1 of 2"), "{live}");
     assert!(live.contains("| Read |"), "{live}");
-    assert!(!live.contains("| web_fetch |"), "{live}");
+    assert!(!live.contains("| WebFetch |"), "{live}");
 }
 
 #[tokio::test]
@@ -452,7 +452,7 @@ async fn renders_as_a_box_at_eighty_columns() {
     // (longest tool names + widest source label) is what stresses the frame.
     let state = state();
     let host = Host::new();
-    for name in ["Shell", "view_image", "script.deploy", "deploy"] {
+    for name in ["Shell", "ViewImage", "script.deploy", "deploy"] {
         host.register(Arc::new(Probe(leak(name), ToolExposure::Direct)))
             .await;
     }

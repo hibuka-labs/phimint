@@ -191,7 +191,7 @@ pub struct TokenBudgetCompactor {
     /// (tests) simply leaves the face alone.
     rotation_face: std::sync::OnceLock<std::sync::Arc<crate::agent::trigger::FaceState>>,
     /// Which recovery verbs this agent's face can cash (review F6/F10, B9):
-    /// item `[id N]` anchors need `history`/`notes_read`, artifact anchors
+    /// item `[id N]` anchors need `History`/`NotesRead`, artifact anchors
     /// need `code_cell` (`obs.fetch` is its Python API). Injected by the app
     /// — the kernel never consults a product-side mount list. Unset = the
     /// main face (FULL): look-back mounts at rotation, `code_cell` resident.
@@ -395,8 +395,8 @@ impl ContextCompaction for TokenBudgetCompactor {
                 };
 
                 // 2. The handoff carrier: `notes/thread_hint.md` — the
-                //    fixed-section file `write_handoff` renders (free text
-                //    via `notes_write` is the explicit degraded path). The
+                //    fixed-section file `WriteHandoff` renders (free text
+                //    via `NotesWrite` is the explicit degraded path). The
                 //    block is built below, after the plan is known: its
                 //    `Objective:` follows plan.objective first (review F4).
                 let thread_hint_text = read_thread_hint(
@@ -435,7 +435,7 @@ impl ContextCompaction for TokenBudgetCompactor {
                     tracing::warn!(error = %e, "failed to mirror activity ledger to notes");
                 }
                 // 2b-2. Plan state (privileged channel): the live
-                //    `update_plan` objective+steps, verbatim and uncapped —
+                //    `UpdatePlan` objective+steps, verbatim and uncapped —
                 //    the display-only protocol forgets everything at a
                 //    rotation while the task is still on its checklist.
                 //    Mirrored to notes/plan_state.md; a window that made no
@@ -455,7 +455,7 @@ impl ContextCompaction for TokenBudgetCompactor {
                 }
                 // 2a. The structured handoff block (§3.6/§5 pipeline): parse
                 //     the carrier, resolve `[ref:…]` backward from the last
-                //     `write_handoff` call (ref semantics: as of the call),
+                //     `WriteHandoff` call (ref semantics: as of the call),
                 //     fall back to the plan floor. Its presence still drives
                 //     the seed variant in the core. Anchors respect the
                 //     face's cashing verbs (B9): no look-back tool → no

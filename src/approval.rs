@@ -258,7 +258,7 @@ fn normalize_command(command: &str) -> String {
 fn classify_request(tool_name: &str, args: &Value) -> Option<ApprovalRequest> {
     match tool_name {
         // Read-only context tools — always auto-approved.
-        "Read" | "list_files" | "repo_map" => None,
+        "Read" | "ListFiles" | "RepoMap" => None,
 
         // File mutations — prompt (Sensitive). `action_key` is scoped to the
         // path so `AllowAlways` grants a narrow standing approval (this file
@@ -415,7 +415,7 @@ pub use phi_agent_tui::{ApprovalModeSwitch, RuntimeApprovalMode};
 
 // ── The live gate: policy + handler behind one switch ───────────────────────
 
-/// The answer-policy consents (`task_input`) are not tool approvals.
+/// The answer-policy consents (`TaskInput`) are not tool approvals.
 ///
 /// The mode switch governs *tool* approvals: may the agent run this command,
 /// write this file? An answer-policy consent asks a different question — may

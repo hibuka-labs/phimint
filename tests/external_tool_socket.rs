@@ -462,7 +462,7 @@ async fn add_tool_malformed_fields_are_bounced_naming_the_field() {
         let err = outcome.expect_err(&format!("{args} must bounce"));
         match err {
             AgentError::ToolArgsInvalid { name, raw } => {
-                assert_eq!(name, "tool_register", "{args}");
+                assert_eq!(name, "ToolRegister", "{args}");
                 assert!(raw.contains(want), "{want} not named in: {raw}");
             }
             other => panic!("{args}: expected ToolArgsInvalid, got {other:?}"),
