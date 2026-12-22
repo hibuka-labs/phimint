@@ -239,6 +239,63 @@ pub(super) fn throttle_config(
     cfg
 }
 
+/// Compose the product's tool-policy chain (guard framework §3.2): the
+/// policies ride one flat `PolicyChain`, priority descending mirroring the
+/// old outer→inner nesting — RedTest (40) → Rtk (30) → Trigger (20) → consent
+/// policy (10). Each wrapper gets a `None` inner; its concern rides as its own
+/// entry.
+pub(super) fn install_tool_policy(
+    policy: Option<Arc<dyn ToolPolicy>>,
+    activation: phi_agent::ToolActivation,
+    profile: Arc<crate::agent::faces::FaceProfile>,
+    face_state: &Arc<crate::agent::trigger::FaceState>,
+) -> Arc<dyn ToolPolicy> {
+    let mut chain = agent_base::PolicyChain::new();
+    if let Some(approval_policy) = policy {
+        chain = chain.push(10, approval_policy);
+    }
+    // Event-triggered mounting (tool-adjustment-design §3.1): the trigger
+    // half rides the same policy seam the consent gate uses — `after_call` is
+    // the only hook that sees "a tool just succeeded" with its args (the pty
+    // leg needs them). Composed, not replaced: every verdict still delegates
+    // inward. The face ledger rides along: every call is a use (§3.2).
+    let trigger_policy =
+        crate::agent::trigger::TriggerPolicy::new(None, activation, profile.clone());
+    trigger_policy.set_face(Arc::clone(face_state));
+    chain = chain.push(20, Arc::new(trigger_policy));
+    // rtk face (shell/rtk_face.rs): with an `rtk` resolved on PATH, shell
+    // commands are rewritten through it (compressed output) and the swap is
+    // announced in-band. Resolution is stat-only, so this never launches a
+    // process on the startup path. Absent, or `PHIMINT_RTK=off`, nothing wraps
+    // the chain and every command runs exactly as the model wrote it.
+    if let Some(bin) = crate::shell::rtk_face::locate_rtk() {
+        chain = chain.push(
+            30,
+            Arc::new(crate::shell::rtk_face::RtkRewritePolicy::new(None, bin)),
+        );
+    }
+    // Red-test guard (agent::guard::red_test): a shell result that reports
+    // failing tests gets one machine-written line appended — the 2026-12-20
+    // G1 fastlane draw read "9 examples, 6 failures" and still declared done
+    // on a hidden-test bet. Hint only; never blocks. face-lite only (the
+    // unattended batch face) — the interactive face leaves verification
+    // wording to the user-visible flow (the SWE-350 ruling: 收尾纪律只进
+    // face-lite).
+    let red_test_guard_forced = std::env::var("PHIMINT_RED_TEST_GUARD").is_ok_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "on" | "true" | "yes"
+        )
+    });
+    if profile.name() == "face-lite" || red_test_guard_forced {
+        chain = chain.push(
+            40,
+            Arc::new(crate::agent::guard::red_test::RedTestGuardPolicy::new(None)),
+        );
+    }
+    Arc::new(chain)
+}
+
 /// Install the spawn model-route seam: with a live store and router, replace
 /// the default multi-agent factory and wire the child-liveness probe.
 pub(super) fn install_spawn_routing(
@@ -301,15 +358,28 @@ pub(super) fn install_guard(
     let judge_client: Arc<dyn phi_agent::llm_trait::LlmProvider> = Arc::new(
         crate::model::lite_pin::LitePinnedClient::new(guard_client, model_store, router),
     );
-    // The spiral throttle wraps the chain (2026-12-19): enabled=false is a
-    // pure passthrough (tested), so the wrap is unconditional and the
-    // on/off lives in the product config (`agent.throttle`).
-    builder.guard(phi_agent::ThrottleGuard::new(
-        Arc::new(crate::model::lite_pin::LitePinnedGuard::new(Arc::new(
-            DefaultGuard::with_llm_client(guard_config, judge_client),
-        ))),
-        throttle_config(throttle.as_ref()),
-    ))
+    // The spiral throttle is chain entry #20 (standalone: a miss returns
+    // Pass); the judge-pinned DefaultGuard sits at the floor (#0) so it
+    // remains the default verdict. LitePinnedGuard deliberately swallows
+    // `set_provider_source` (the pin) — GuardChain broadcasts, the wrapper
+    // drops that one handle, and the judge keeps its pinned client.
+    // `throttle_config` disabled=false is a passthrough (tested), so the
+    // chain is unconditional and the on/off lives in the product config.
+    builder.guard(
+        agent_base::GuardChain::new()
+            .push(
+                20,
+                Arc::new(phi_agent::ThrottleGuard::solo(throttle_config(
+                    throttle.as_ref(),
+                ))),
+            )
+            .push(
+                0,
+                Arc::new(crate::model::lite_pin::LitePinnedGuard::new(Arc::new(
+                    DefaultGuard::with_llm_client(guard_config, judge_client),
+                ))),
+            ),
+    )
 }
 
 /// Install the live-model identity stamp and the hidden code-check delivery

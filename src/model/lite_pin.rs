@@ -496,4 +496,59 @@ mod tests {
             _ => panic!("on_tool_call must pass through"),
         }
     }
+
+    /// Value: protects=the pin inside a GuardChain — `GuardChain` broadcasts
+    /// `set_provider_source` to every entry, but the LitePinnedGuard entry
+    /// still swallows it while a peer entry receives it.
+    /// fails_when=the broadcast bypasses the wrapper and the judge follows
+    /// `/model`, or a peer stops receiving the handle.
+    /// why_new=GuardChain wiring is new (guard framework 2026-12-22).
+    #[tokio::test]
+    async fn guard_chain_broadcast_still_respects_the_pin() {
+        struct ChainPeer {
+            provider_source: AtomicBool,
+            notice: AtomicBool,
+        }
+        #[async_trait::async_trait]
+        impl ReactLoopGuard for ChainPeer {
+            async fn on_turn(&self, _ctx: &GuardCtx) -> GuardDecision {
+                GuardDecision::Pass
+            }
+            fn set_notice(&self, _handle: NoticeHandle) {
+                self.notice.store(true, Ordering::SeqCst);
+            }
+            fn set_provider_source(&self, _handle: ProviderHandle) {
+                self.provider_source.store(true, Ordering::SeqCst);
+            }
+        }
+
+        let inner = FakeGuard::new();
+        let peer = Arc::new(ChainPeer {
+            provider_source: AtomicBool::new(false),
+            notice: AtomicBool::new(false),
+        });
+        let chain = agent_base::GuardChain::new()
+            .push(
+                0,
+                Arc::new(LitePinnedGuard::new(
+                    Arc::clone(&inner) as Arc<dyn ReactLoopGuard>
+                )),
+            )
+            .push(10, Arc::clone(&peer) as Arc<dyn ReactLoopGuard>);
+
+        chain.set_provider_source(ProviderHandle::new(RecordingProvider::new("engine-model")));
+        assert!(
+            !inner.provider_source.load(Ordering::SeqCst),
+            "LitePinnedGuard must still swallow set_provider_source inside the chain"
+        );
+        assert!(
+            peer.provider_source.load(Ordering::SeqCst),
+            "GuardChain must broadcast to every entry"
+        );
+
+        let (handle, _rx) = NoticeHandle::new_channel();
+        chain.set_notice(handle);
+        assert!(inner.notice.load(Ordering::SeqCst));
+        assert!(peer.notice.load(Ordering::SeqCst));
+    }
 }

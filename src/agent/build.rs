@@ -746,42 +746,17 @@ pub async fn build_with_code_exec(
     // `policy` is consumed by the approval wiring below.
     let has_policy = policy.is_some();
 
-    // Event-triggered mounting (tool-adjustment-design §3.1): the trigger
-    // half rides the same policy seam the consent gate uses — `after_call` is
-    // the only hook that sees "a tool just succeeded" with its args (the pty
-    // leg needs them). Composed, not replaced: every verdict still delegates
-    // inward, and `has_policy` above keeps its original meaning. The face
-    // ledger rides along: every call is a use (§3.2).
-    let trigger_policy =
-        crate::agent::trigger::TriggerPolicy::new(policy, activation.clone(), profile.clone());
-    trigger_policy.set_face(Arc::clone(&face_state));
-    let trigger_policy: Arc<dyn ToolPolicy> = Arc::new(trigger_policy);
-    // rtk face (shell/rtk_face.rs): with an `rtk` resolved on PATH, shell
-    // commands are rewritten through it (compressed output) and the swap is
-    // announced in-band. Resolution is stat-only, so this never launches a
-    // process on the startup path. Absent, or `PHIMINT_RTK=off`, nothing wraps
-    // the chain and every command runs exactly as the model wrote it.
-    let policy: Option<Arc<dyn ToolPolicy>> = Some(match crate::shell::rtk_face::locate_rtk() {
-        Some(bin) => Arc::new(crate::shell::rtk_face::RtkRewritePolicy::new(
-            Some(trigger_policy),
-            bin,
-        )),
-        None => trigger_policy,
-    });
-    // Red-test guard (agent-base tool::red_test): a shell result that reports
-    // failing tests gets one machine-written line appended — the 2026-12-20
-    // G1 fastlane draw read "9 examples, 6 failures" and still declared done
-    // on a hidden-test bet. Hint only; never blocks. face-lite only (the
-    // unattended batch face) — the interactive face leaves verification
-    // wording to the user-visible flow (the SWE-350 ruling: 收尾纪律只进
-    // face-lite).
-    let policy: Option<Arc<dyn ToolPolicy>> = if profile.name() == "face-lite" {
-        Some(Arc::new(
-            agent_base::tool::red_test::RedTestGuardPolicy::new(policy),
-        ))
-    } else {
-        policy
-    };
+    // Tool-policy chain (guard framework §3.2): the product policies compose
+    // in one flat PolicyChain — priority descending mirrors the old
+    // outer→inner nesting: RedTest (40) → Rtk (30) → Trigger (20) → consent
+    // policy (10). Each wrapper gets `None` inner; its own concern rides as
+    // its own chain entry.
+    let policy = super::build_support::install_tool_policy(
+        policy,
+        activation.clone(),
+        profile.clone(),
+        &face_state,
+    );
 
     // Spawn model-route seam (multi-model routing decision 1): with the live
     // model store and the scene table in hand, replace the default
@@ -798,9 +773,7 @@ pub async fn build_with_code_exec(
     // and `deny` modes carry a consent policy; `auto` carries the trigger half
     // alone (inner `None` = every call approved without consulting the
     // handler — same as unset, plus event mounting).
-    if let Some(p) = policy {
-        builder = builder.tool_policy(p);
-    }
+    builder = builder.tool_policy(policy);
 
     let guard_config = guard_config();
     builder = super::build_support::install_guard(
