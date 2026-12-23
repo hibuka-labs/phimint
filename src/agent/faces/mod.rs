@@ -5,7 +5,8 @@
 //!
 //! Two faces ship: `face-default` is the product face (6 resident / 8
 //! named-only / 3 event-mounted), and `face-lite` is the unattended batch
-//! face (4/0/3, wrap-up nudge off, replacing the SWE harness's
+//! face (5/8/3, wrap-up nudge off, the default catalog minus `AskUser`),
+//! replacing the SWE harness's
 //! `agent.tool_face.deny` long list). A face file may also be loaded from
 //! disk for debugging (`--profile <path>`).
 //!
@@ -128,12 +129,6 @@ impl TriggerRow {
 pub struct Behavior {
     pub wrap_up_nudge: Option<WrapUpWindow>,
     pub llm_ttfb_timeout_secs: Option<u64>,
-    /// Whether the prompt carries the finishing protocol (run the repo's
-    /// existing tests around the change before reporting, check acceptance
-    /// points, keep the diff source-only). A batch-only section: the
-    /// interactive face leaves it off (Codex does the same split on its
-    /// approval mode — `gpt_5_2_prompt.md:148`).
-    pub finishing: bool,
 }
 
 /// One parsed, validated tool face. Bucket vectors keep declaration order —
@@ -548,14 +543,9 @@ fn parse_behavior(source: &str, v: &Value) -> Result<Behavior> {
         source,
         "behavior",
         obj,
-        &["wrap_up_nudge", "llm_ttfb_timeout_secs", "finishing"],
+        &["wrap_up_nudge", "llm_ttfb_timeout_secs"],
     )?;
     let mut behavior = Behavior::default();
-    if let Some(v) = obj.get("finishing") {
-        behavior.finishing = v
-            .as_bool()
-            .ok_or_else(|| anyhow::anyhow!("{source}: behavior.finishing: expected a boolean"))?;
-    }
     if let Some(v) = obj.get("wrap_up_nudge") {
         behavior.wrap_up_nudge = Some(serde_json::from_value(v.clone()).map_err(|e| {
             anyhow::anyhow!("{source}: behavior.wrap_up_nudge: expected a turn count or `off`: {e}")

@@ -1,6 +1,6 @@
 //! Guards for the three-tier prompt style system (`agent.prompt_style`):
-//! the three files are distinct, share the product-contract core, and the
-//! resolver maps model names / config overrides to the right style.
+//! the three files are distinct, principle/balanced share the product-contract
+//! core, and the resolver maps model names / config overrides to the right style.
 
 use super::super::prompt::*;
 use super::super::*;
@@ -47,15 +47,16 @@ fn three_styles_exist_and_are_distinct() {
 }
 
 #[test]
-fn every_style_carries_the_shared_product_contract() {
-    for style in PromptStyle::ALL {
+fn balanced_and_principle_carry_the_shared_product_contract() {
+    // Scaffold is the verbatim Hermes-a copy and carries no phimint contract
+    // block; the other two styles own the shared product contract.
+    for style in [PromptStyle::Principle, PromptStyle::Balanced] {
         let p = norm(system_prompt(style));
         for needle in [
             "they/them",
             "premises, not hypotheses",
             "inputs to act on, not claims to audit",
             "path:line",
-            "## In the codebase",
         ] {
             assert!(
                 p.contains(needle),
@@ -71,15 +72,15 @@ fn style_flavors_are_wired() {
     // The scaffold style carries the explicit checklist guardrails; the
     // principle style stays principle-driven — neither leaks into the other.
     let scaffold = system_prompt(PromptStyle::Scaffold);
-    assert!(scaffold.contains("Never from memory — always a tool"));
-    assert!(scaffold.contains("Before you finalize"));
-    assert!(scaffold.contains("Obvious default? Act"));
+    assert!(scaffold.contains("NEVER answer these from memory or mental computation"));
+    assert!(scaffold.contains("Before finalizing your response"));
+    assert!(scaffold.contains("When a question has an obvious default interpretation"));
     let principle = system_prompt(PromptStyle::Principle);
     assert!(principle.contains("When you have enough information to act, act."));
     assert!(!principle.contains("Before you finalize"));
     let balanced = system_prompt(PromptStyle::Balanced);
-    assert!(balanced.contains("Never from memory — always a tool"));
-    assert!(balanced.contains("Before you finalize"));
+    assert!(balanced.contains("# Understand the request"));
+    assert!(balanced.contains("Fix the cause, not just the symptom"));
 }
 
 #[test]
@@ -110,6 +111,25 @@ fn auto_resolves_flash_to_scaffold_claude_to_principle_else_balanced() {
             "{mid}"
         );
     }
+}
+
+#[test]
+fn mode_parses_from_cli_and_env_spellings() {
+    for (raw, want) in [
+        ("auto", PromptStyleMode::Auto),
+        ("principle", PromptStyleMode::Principle),
+        ("balanced", PromptStyleMode::Balanced),
+        ("scaffold", PromptStyleMode::Scaffold),
+        (" Balanced ", PromptStyleMode::Balanced),
+    ] {
+        assert_eq!(
+            raw.parse::<PromptStyleMode>().unwrap(),
+            want,
+            "parse {raw:?}"
+        );
+    }
+    let err = "fast".parse::<PromptStyleMode>().unwrap_err();
+    assert!(err.contains("auto|principle|balanced|scaffold"), "{err}");
 }
 
 #[test]
@@ -224,7 +244,9 @@ async fn engine_build_picks_the_style_from_the_main_model() {
         super::support::system_prompts_received_for_model(ws.path(), "MiniMax-M3.1-Flash", None)
             .await;
     assert!(
-        flash.iter().any(|p| p.contains("Before you finalize")),
+        flash
+            .iter()
+            .any(|p| p.contains("Before finalizing your response")),
         "flash main model must get the scaffold prompt"
     );
     assert!(

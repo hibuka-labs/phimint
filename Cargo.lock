@@ -19,9 +19,9 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agent-base"
-version = "0.16.3"
+version = "0.16.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bfef6a5bc7892a324ef20e34068babedacbd7cbc9290d3ef8c8124020090b628"
+checksum = "336f12056f95b0416301320dc43961b5f4f983788fa7cf208d7c423ce6cca391"
 dependencies = [
  "agent-types",
  "anyhow",
@@ -48,9 +48,9 @@ dependencies = [
 
 [[package]]
 name = "agent-types"
-version = "0.9.2"
+version = "0.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4acd40a32aee3abef4fdc34b200720ec82f926968177a894758610e7417eb288"
+checksum = "160d776bfd83485a6e087ce35e7900f74e2707a30542906d5714b04b3b4e9a82"
 dependencies = [
  "llm-trait",
  "serde",
@@ -59,9 +59,9 @@ dependencies = [
 
 [[package]]
 name = "agent-works"
-version = "0.17.2"
+version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42defa41f111133de720cec5aa6dd2793b8bdb191c1cb95647bebd8ee63daea0"
+checksum = "6daf3020c2510cf5217ab5e17f8d8cc975bfbcbc7036969b76842b31f24ff3f7"
 dependencies = [
  "agent-base",
  "async-trait",
@@ -600,9 +600,9 @@ dependencies = [
 
 [[package]]
 name = "code-intel"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c242ffd8cbc1021f936d5b1ec3ba13b8cf5baaeccff972fbec3f25867624474"
+checksum = "b86fa593dd061d06b3347aca69f121554a5bd8b3100c7eadf3ff0ce18fd7b4a5"
 dependencies = [
  "ignore",
  "lsp-types",
@@ -621,9 +621,9 @@ dependencies = [
 
 [[package]]
 name = "codexec"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "450375adef6bce32b8414351d6dff7a4e68c6cb60e8b540eca4b6d1bea2422ed"
+checksum = "ae3dfaaad8b836f1bbea89e3e9cba091137ac84f74e8c8eee2fdd641d82c6ca7"
 dependencies = [
  "async-trait",
  "phi-cap",
@@ -637,9 +637,9 @@ dependencies = [
 
 [[package]]
 name = "codexec-js"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cdeb78016ef15099a76bf90a72dc245d6acbb817ffb03b8f2f2b047b6e3e17ed"
+checksum = "3884557567ba8665a1aea7851547e62b84485a88c0ae31ddf2e6a49970d37cc6"
 dependencies = [
  "agent-base",
  "async-trait",
@@ -2389,9 +2389,9 @@ checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 
 [[package]]
 name = "llm-trait"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9de787fea4b16afc80e7938ed3d19b55a9ebfb9a392739a0590901698560f73"
+checksum = "0394066e7422229f4b62efc9b9e24463a3adec3bc2fd871936b15b5869932474"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2406,9 +2406,9 @@ dependencies = [
 
 [[package]]
 name = "llm-unified"
-version = "0.3.2"
+version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ec8ec77f83e3bf4184a23859df0bba38fe78f47b7865e82211d653dee4dbd58"
+checksum = "ce60b0d7fa1c0e9a0db6466764a8e3481eda936880f04669d33a6d6b880422d4"
 dependencies = [
  "async-trait",
  "clap",
@@ -3100,9 +3100,9 @@ dependencies = [
 
 [[package]]
 name = "phi-agent"
-version = "0.26.1"
+version = "0.26.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "078aa2407243b30d96e27d5d10f6d52a8b2a315157022bb08531108e96ada38f"
+checksum = "1189a55697a9a30b5c456c7473f274b27a0957dda2d83e757425f282bcb6718d"
 dependencies = [
  "agent-base",
  "agent-works",
@@ -3133,9 +3133,9 @@ dependencies = [
 
 [[package]]
 name = "phi-agent-tui"
-version = "0.7.1"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ae355444c36cb14f3bc0895c994631337b0728bd8100928521405c551b8af41"
+checksum = "cbf85b6d9813088336725def4ffac28c613d1ade2047c209df8961411cd9c6f8"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3183,9 +3183,9 @@ dependencies = [
 
 [[package]]
 name = "phi-kernel-tools"
-version = "0.17.2"
+version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8e8d02d398df9c8ef5ca3404e57d929b98c0d501df02679cef3c06cee88d022"
+checksum = "855e0fd7eacb206c87f5774fd2f082164e89b7f5e270b39d0474aec946190c40"
 dependencies = [
  "agent-base",
  "agent-works",
@@ -3235,9 +3235,9 @@ dependencies = [
 
 [[package]]
 name = "phi-telemetry"
-version = "0.10.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02fafa15a087ac5e7f89628062363bdbd20cb39e29f4061be04c710d155f9ec6"
+checksum = "6333fed120b6196e1d4cfa68fdb9afe0373c189773ad197cdfdcea341e3ee8fe"
 dependencies = [
  "agent-base",
  "anyhow",
@@ -3269,9 +3269,9 @@ dependencies = [
 
 [[package]]
 name = "phi-tui"
-version = "0.7.0"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6297083ec33fed3011d3ba4253fb8905054b8692f90a929934c5b09edb4a66ad"
+checksum = "2821f0ba58910ba34c730add0c4a7e391f390b0204cf909841e17670469e3290"
 dependencies = [
  "crossterm 0.28.1",
  "pulldown-cmark",
@@ -3319,7 +3319,7 @@ dependencies = [
 
 [[package]]
 name = "phimint"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "agent-base",
  "anyhow",

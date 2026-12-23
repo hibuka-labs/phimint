@@ -213,6 +213,27 @@ async fn run() -> Result<()> {
     if let Some(ref proto) = cli.protocol {
         model_config.protocol = Some(proto.clone());
     }
+    // Prompt-style override: CLI > PHIMINT_PROMPT_STYLE > config > auto.
+    // `auto` explicitly resets a config-forced mode; patterns/overrides stay.
+    let prompt_style_override = cli.prompt_style.or_else(|| {
+        std::env::var("PHIMINT_PROMPT_STYLE")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .and_then(|value| match value.parse::<phimint::agent::PromptStyleMode>() {
+                Ok(mode) => Some(mode),
+                Err(err) => {
+                    tracing::warn!(value = %value, error = %err, "ignoring invalid PHIMINT_PROMPT_STYLE");
+                    None
+                }
+            })
+    });
+    if let Some(mode) = prompt_style_override {
+        model_config
+            .agent
+            .prompt_style
+            .get_or_insert_with(Default::default)
+            .mode = mode;
+    }
 
     // Validate config
     model_config.validate()?;
@@ -326,7 +347,7 @@ async fn run() -> Result<()> {
     // for the product face but configurable on; flash-models gate and the
     // generic contract are the defaults, `agent.throttle` overrides knobs.
     let throttle = phimint::model::config::ThrottleSettings::for_face(
-        profile.behavior().finishing,
+        profile.name() == "face-lite",
         model_config.agent.throttle.as_ref(),
     );
     let tips_config = model_config.ui.tips.clone();

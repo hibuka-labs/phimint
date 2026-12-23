@@ -620,15 +620,13 @@ pub async fn build_with_code_exec(
             crate::shell::file_face::code_owns_file_tools(),
         ))
         // Reply-language anchor (agent::language): re-derive the user's
-        // language from the conversation before every LLM call and keep one
-        // `<reply-language>` region in the system message — a current-state
-        // refresh like the catalog above, so a long session drowning in
-        // English tool output cannot pull the reply away from the user's own
-        // words. LAST of the prompt mutators on purpose: the browser
-        // tool-face surgery swallows trailing non-heading content into its
-        // region, so an anchor registered earlier would be eaten before the
-        // model sees it. Stateless (derived from messages) — resume, rotation
-        // and a baked skill prompt all heal on the next call.
+        // language from the conversation before every LLM call and append one
+        // `<reply-language>` block at the request tail (ephemeral, request-
+        // local) — the system prompt is never rewritten, so a long session
+        // drowning in English tool output cannot pull the reply away from the
+        // user's own words without costing the cached prefix on a language
+        // switch. Stateless (derived from messages) — resume, rotation and a
+        // baked skill prompt all heal on the next call.
         .middleware(crate::agent::language::LanguageAnchorMiddleware)
         // verify gate, policy half (design §5.4): refuse to hand back code that
         // has no *fresh* green light behind it. `max_nudges = 1` is deliberate
@@ -931,6 +929,10 @@ pub async fn build_with_code_exec(
     builder = builder.with_multi_agent(ma_config);
 
     let effort = reasoning_effort_from(reasoning_effort);
+    builder = builder.reasoning(agent_base::ReasoningConfig {
+        effort: Some(effort.clone()),
+        ..Default::default()
+    });
 
     let agent = PhiAgent::build(
         builder,

@@ -1,5 +1,5 @@
 //! Tool-output budget knobs — the tuning seam for the tool-output diet
-//! (`tool_output_cap` in [`crate::agent::build`]).
+//! (`tool_output_cap` in `crate::agent::build`).
 
 /// Apply the family-wide `PHI_MAX_TOOL_OUTPUT_CHARS` override to the computed
 /// default. The shipped default (the caller's value) is unchanged when the env

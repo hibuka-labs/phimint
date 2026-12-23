@@ -3,7 +3,10 @@
 # 用法: bash release-preflight.sh          # 全家族
 # 退出码: 0 = GO；1 = NO-GO（原因打印在最后）；2 = 用法/环境错
 set -euo pipefail
-WORKSPACE="${WORKSPACE:-$(cd "$(dirname "$0")/../.." && pwd)}"
+# ⚠️ 家族仓在 phimint 的同级父目录（不是 phimint 仓内）：
+# scripts/release-kit/ → ../.. = phimint 仓根 → 再 .. 才是 workspace。
+# 少推一层会推出 phimint 仓内 → 12 个家族仓全判「目录不存在」。
+WORKSPACE="${WORKSPACE:-$(cd "$(dirname "$0")/../../.." && pwd)}"
 MATRIX="$WORKSPACE/phimint/deploy/version-matrix.md"
 FAIL=0; NOTES=()
 
@@ -13,9 +16,24 @@ fail() { printf '  ✗ %s\n' "$*"; FAIL=1; }
 note() { printf '  · %s\n' "$*"; NOTES+=("$*"); }
 
 # 拓扑序（version-matrix H4 的机器可执行形态；改矩阵必须同步改这里）
-# ⚠️ phi-tui 必须排在 phi-agent-tui 之前：phi-agent-tui 0.7.1 依赖 phi-tui 0.7.0，
-# registry 上只有 0.6.0 → 原序 publish phi-agent-tui 会 failed to select。
-CHAIN=(agent-types agent-base agent-works phi-kernel-tools phi-tui code-intel phi-agent phi-agent-tui codexec-js)
+# ⚠️ llm-trait 必须排在 llm-unified 之前：llm-unified 依赖 llm-trait ^0.3.1，
+# registry 上没有 0.3.1 时 publish llm-unified 会 "failed to select"。
+# ⚠️ phi-tui 必须排在 phi-agent-tui 之前：phi-agent-tui 0.7.2 依赖 phi-tui 0.7.1，
+# registry 上只有 0.7.0 → 原序 publish phi-agent-tui 会 failed to select。
+# ⚠️ phi-telemetry 必须排在 phi-agent 之前：phi-agent 0.26.2 依赖 phi-telemetry
+# ^0.10.1，crates.io 上只有 0.10.0（不带 RunOutcome::Stopped，对着 agent-types
+# 0.9.3 编译报 E0004 非穷尽匹配）。
+CHAIN=(llm-trait llm-unified agent-types agent-base agent-works phi-kernel-tools phi-tui code-intel phi-telemetry phi-agent phi-agent-tui codexec-js)
+
+# 每个 crate 的 GitHub 仓（llm-trait 是 llm-providers 仓内的 workspace 成员，
+# 没有自己的仓；agent-types 同理是 agent-base 的成员）。
+ci_repo() {
+  case "$1" in
+    llm-trait|llm-unified) echo "llm-providers" ;;
+    agent-types)           echo "agent-base" ;;
+    *)                     echo "$1" ;;
+  esac
+}
 
 say "== 1. 矩阵在位 =="
 [ -f "$MATRIX" ] && pass "version-matrix.md" || fail "version-matrix.md 缺失（W1 真源没了）"
@@ -24,9 +42,19 @@ say "== 2. 分支与工作区（每仓） =="
 for r in "${CHAIN[@]}"; do
   d="$WORKSPACE/$r"
   [ "$r" = agent-types ] && d="$WORKSPACE/agent-base"   # workspace member
+  [ "$r" = llm-trait ] && d="$WORKSPACE/llm-providers"
+  [ "$r" = llm-unified ] && d="$WORKSPACE/llm-providers"
+  [ "$r" = phi-telemetry ] && d="$WORKSPACE/phi-telemetry-pruned"
   [ -d "$d" ] || { fail "$r 目录不存在"; continue; }
   br=$(git -C "$d" branch --show-current 2>/dev/null || echo "?")
-  [ "$br" = main ] || fail "$r 不在 main（${br}）"
+  # phi-telemetry 走裁剪树（release/0.10.1-pruned），不在 main 是设计而非违规。
+  if [ "$r" = phi-telemetry ]; then
+    [ "$br" = release/0.10.1-pruned ] \
+      && pass "phi-telemetry 裁剪树@$br" \
+      || fail "phi-telemetry 裁剪树分支错（${br}，应为 release/0.10.1-pruned）"
+  else
+    [ "$br" = main ] || fail "$r 不在 main（${br}）"
+  fi
   # 剥离态判定：committed 的 Cargo.toml 不得带 [patch.crates-io] / 外部 path
   if git -C "$d" show HEAD:Cargo.toml 2>/dev/null | grep -q '^\[patch\.crates-io\]\|path = "\.\.'; then
     note "$r committed Cargo.toml 带本地 overlay——发布链边发边剥（自动处置）"

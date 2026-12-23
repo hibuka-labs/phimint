@@ -57,6 +57,9 @@ prep_cmd() {
     projectlombok__lombok-3486)
       echo "ant -f $ENV_DIR/swe-instance.ant.xml test.compile"
       ;;
+    redis__redis-11734)
+      echo 'make -j$(sysctl -n hw.ncpu) CFLAGS="-DMAC_OS_X_VERSION_10_6=__MAC_10_6"'
+      ;;
     *) : ;;
   esac
 }
@@ -75,6 +78,12 @@ test_cmd() {
       ;;
     django__django-12273)
       echo "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 model_inheritance_regress"
+      ;;
+    django__django-12406)
+      echo "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 model_forms"
+      ;;
+    redis__redis-11734)
+      echo "(TERM=dumb ./runtest --durable --single unit/bitops) | cat"
       ;;
     sphinx-doc__sphinx-8638)
       echo "tox --current-env -epy39 -v -- tests/test_domain_py.py"

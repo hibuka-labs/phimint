@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
+use crate::agent::PromptStyleMode;
 use crate::agent::wrap_up::WrapUpWindow;
 use crate::model::config_cmd::WRITABLE_MEMBERS;
 use crate::session::scope;
@@ -50,6 +51,13 @@ pub struct Cli {
     /// API protocol (overrides default protocol)
     #[arg(long)]
     pub protocol: Option<String>,
+
+    /// System prompt style: `auto` (default, model-based selection),
+    /// `principle`, `balanced`, or `scaffold`. Overrides
+    /// `agent.prompt_style.mode` for this process only; `PHIMINT_PROMPT_STYLE`
+    /// provides the same override for headless harnesses.
+    #[arg(long, value_name = "auto|principle|balanced|scaffold")]
+    pub prompt_style: Option<PromptStyleMode>,
 
     /// Model config file path (overrides default locations)
     #[arg(long)]
@@ -122,7 +130,7 @@ pub struct Cli {
     #[arg(long, default_value_t = 8192)]
     pub thinking_budget: u64,
 
-    /// Reasoning effort level: none/low/medium/high/xhigh (default: medium).
+    /// Reasoning effort level: none/low/medium/high/xhigh/max (default: medium).
     /// Controls the depth of model's reasoning. Higher = more thorough but slower.
     #[arg(long, default_value = "medium")]
     pub reasoning_effort: String,
@@ -561,6 +569,40 @@ mod tests {
         assert!(
             Cli::try_parse_from(["phimint", "--wrap-up-nudge", "abc"]).is_err(),
             "a garbage window must fail at parse, not at boot"
+        );
+    }
+
+    /// protects: `--prompt-style` selects one of the four prompt modes
+    /// (`auto` included) and rejects unknown spellings at parse time.
+    /// fails_when: the flag is dropped, `auto` is not accepted, or garbage
+    /// slips through to boot. no_claim: how the mode resolves a model
+    /// (prompt_style tests own the resolver).
+    #[test]
+    fn the_prompt_style_flag_parses_auto_and_forced_styles() {
+        let cli = Cli::try_parse_from(["phimint"]).unwrap();
+        assert_eq!(
+            cli.prompt_style, None,
+            "no flag leaves config/auto in charge"
+        );
+
+        for (value, want) in [
+            ("auto", PromptStyleMode::Auto),
+            ("principle", PromptStyleMode::Principle),
+            ("balanced", PromptStyleMode::Balanced),
+            ("scaffold", PromptStyleMode::Scaffold),
+            ("SCAFFOLD", PromptStyleMode::Scaffold),
+        ] {
+            let cli = Cli::try_parse_from(["phimint", "--prompt-style", value]).unwrap();
+            assert_eq!(cli.prompt_style, Some(want), "--prompt-style {value}");
+        }
+
+        assert!(
+            Cli::try_parse_from(["phimint", "--prompt-style", "fast"]).is_err(),
+            "an unknown prompt style must fail at parse, not at boot"
+        );
+        assert!(
+            Cli::try_parse_from(["phimint", "--prompt-style"]).is_err(),
+            "the flag takes a value"
         );
     }
 

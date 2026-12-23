@@ -73,20 +73,24 @@ fn face_default_is_the_shipped_6_8_3_verbatim() {
     );
 }
 
-/// Value: protects=the batch face — face-lite pins 8/0/7 + wrap-up nudge
+/// Value: protects=the batch face — face-lite pins 5/8/3 + wrap-up nudge
 /// off (the SWE 跑批 face, replacing the harness's `tool_face.deny` long
-/// list). fails_when=buckets, triggers or behavior drift. why_new=the
-/// profile is new. seam=embedded JSON.
+/// list); it now mirrors face-default's tool catalog minus `AskUser` (the
+/// one unattended-stall hazard). fails_when=buckets, triggers or behavior
+/// drift. why_new=the profile is new. seam=embedded JSON.
 #[test]
-// 4 resident / 0 deferred / 3 triggered — the batch face never carried
-// `Diagnostics` (official SWE-bench containers ship no language servers) and
-// `CurrentModel` is gone for every face.
-fn face_lite_is_the_4_0_3_batch_face() {
+// 5 resident / 8 deferred / 3 triggered — `AskUser` stays off the unattended
+// face (a human picker would stall a batch); `ListFiles` is gone for every
+// face.
+fn face_lite_is_the_5_8_3_batch_face() {
     let face = FaceProfile::face_lite();
     assert_eq!(face.name(), "face-lite");
     let resident: Vec<&str> = face.resident().collect();
-    assert_eq!(resident, vec!["Read", "Edit", "Shell", "Cell"]);
-    assert!(face.deferred().is_empty(), "0 named-only");
+    assert_eq!(
+        resident,
+        vec!["ToolSearch", "Read", "Edit", "Shell", "Cell"]
+    );
+    assert_eq!(face.deferred().len(), 8, "8 named-only (mirrors default)");
     assert_eq!(face.triggered().count(), 3);
     assert_eq!(
         face.behavior().wrap_up_nudge,
@@ -99,8 +103,12 @@ fn face_lite_is_the_4_0_3_batch_face() {
         "lite 是 pty + background + window_rotation 三行"
     );
     assert!(
-        !face.opener_on(),
-        "no tool_search — the trigger bucket waits for events"
+        face.opener_on(),
+        "ToolSearch rides the batch face; named-only tools open on demand"
+    );
+    assert!(
+        !face.has("AskUser"),
+        "AskUser stays off the unattended face"
     );
 }
 

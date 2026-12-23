@@ -41,7 +41,8 @@ impl PromptStyle {
 }
 
 /// The `agent.prompt_style.mode` knob: a forced style, or `auto` (the default)
-/// resolving from the model name.
+/// resolving from the model name. The same value is accepted by the
+/// `--prompt-style` CLI flag and the `PHIMINT_PROMPT_STYLE` env override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum PromptStyleMode {
@@ -50,6 +51,22 @@ pub enum PromptStyleMode {
     Principle,
     Balanced,
     Scaffold,
+}
+
+impl std::str::FromStr for PromptStyleMode {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto" => Ok(Self::Auto),
+            "principle" => Ok(Self::Principle),
+            "balanced" => Ok(Self::Balanced),
+            "scaffold" => Ok(Self::Scaffold),
+            other => Err(format!(
+                "expected one of auto|principle|balanced|scaffold, got `{other}`"
+            )),
+        }
+    }
 }
 
 /// Default model patterns for `auto` resolution (glob `*` wildcards,
@@ -349,34 +366,6 @@ You have a persistent memory directory at `{memory_root}`. Memories survive acro
 
 The index is `{memory_root}/MEMORY.md` — it is not injected into this prompt. `Read` it when the task could plausibly depend on earlier sessions or user preferences; treat it as a list of **places that exist**, not a to-do list: a topic appearing there is not a reason to go look at it, and nothing in it is more interesting than the request in front of you. Scan the rows by `description` and open only the relevant ones with `Read` on `{memory_root}/<name>.md` — the index row names the file. Recall is selective by design — do not read everything."#;
 
-/// The finishing protocol (batch faces only): a short action script for the
-/// end of a task. Worded as actions, never as acceptance criteria — the
-/// checklist wording ("check every point... say what you left unverified")
-/// inflated thinking fourfold without adding wins (SWE 350 A/B, 2026-12-18):
-/// criteria invite deliberation, actions invite progress. The first step is
-/// the precedent step because a fix reinvented from scratch sinks into the
-/// machinery (ruff-15309: 90 turns of design paralysis) while the codebase's
-/// own sibling fixes supply the shape (hermes: 32 turns, copied and done).
-///
-/// Worded for any repository and task (no benchmark vocabulary); an
-/// unattended batch face turns it on through `behavior.finishing`.
-pub(super) const FINISHING_PROMPT: &str = r#"
-# Finishing
-
-Before changing anything, read the failing tests' assertions and find how this
-codebase fixes things like this — a sibling call path, a similar rule, a past
-fix — then fix it the same way.
-
-Apply the smallest change that could work, then run the relevant tests. If
-they fail, fix and re-run; if they pass, the work is done. Keep the diff to
-source files. Report what changed and what passed.
-
-Use tools, not mental computation: never answer uncertain facts from memory —
-for arithmetic, runtime semantics, or file contents, probe instead: run a
-command or a one-line probe and let the data answer. If a tool returns empty
-or narrow results, retry with a broader query before concluding.
-"#;
-
 /// [`compose_system_prompt`] for a configured code road (M3 T10d prompt
 /// switching): tool keeps the base prompt under the child-kit rewrite, act
 /// swaps the `code_cell` line for the code protocol section, off just drops
@@ -388,8 +377,7 @@ or narrow results, retry with a broader query before concluding.
 ///
 /// `face` filters the tool-face teaching (see [`face_replacements`]) and the
 /// skills catalog: a face without `Skill` gets no catalog, whatever the
-/// resolver scanned; a face with `behavior.finishing` gets the finishing
-/// protocol appended (the shipped face renders byte-identical without it).
+/// resolver scanned.
 #[cfg(test)]
 pub fn compose_system_prompt_for(
     resolver: &SkillResolver,
@@ -400,9 +388,9 @@ pub fn compose_system_prompt_for(
     compose_system_prompt_for_style(resolver, code_road, ns_face, face, PromptStyle::Balanced)
 }
 
-/// [`compose_system_prompt_for`] with an explicit prompt style. The face
-/// rewrites, code-road splice, finishing protocol and skills catalog apply to
-/// whichever style's base text is selected.
+/// `compose_system_prompt_for` with an explicit prompt style. The face
+/// rewrites, code-road splice and skills catalog apply to whichever style's
+/// base text is selected.
 pub fn compose_system_prompt_for_style(
     resolver: &SkillResolver,
     code_road: CodeExecMode,
@@ -410,10 +398,20 @@ pub fn compose_system_prompt_for_style(
     face: &super::faces::FaceProfile,
     style: PromptStyle,
 ) -> String {
-    let mut base = face_replacements(code_road_prompt_for(style, code_road, ns_face), face);
-    if face.behavior().finishing {
-        base.push_str(FINISHING_PROMPT);
-    }
+    let raw = match std::env::var("PHIMINT_SYS_PROMPT_FILE") {
+        Ok(path) if !path.trim().is_empty() => match std::fs::read_to_string(path.trim()) {
+            Ok(text) => {
+                tracing::info!(path = %path, "system prompt file override loaded");
+                text
+            }
+            Err(err) => {
+                tracing::warn!(path = %path, error = %err, "system prompt file override unreadable; using style prompt");
+                code_road_prompt_for(style, code_road, ns_face)
+            }
+        },
+        _ => code_road_prompt_for(style, code_road, ns_face),
+    };
+    let base = face_replacements(raw, face);
     if !face.has("Skill") {
         return base;
     }
@@ -457,10 +455,16 @@ fn code_road_prompt_for(style: PromptStyle, code_road: CodeExecMode, ns_face: &s
         CodeExecMode::Off => system_prompt(style).replace(CODE_CELL_BULLET, ""),
         CodeExecMode::Act => {
             let seed = ns_seed_region(ns_face);
-            system_prompt(style).replace(CODE_CELL_BULLET, "").replace(
-                "\n## In the codebase\n",
-                &format!("\n{CODE_ACT_SECTION}{seed}\n## In the codebase\n"),
-            )
+            let prompt = system_prompt(style).replace(CODE_CELL_BULLET, "");
+            let section = format!("\n{CODE_ACT_SECTION}{seed}");
+            if prompt.contains("\n## In the codebase\n") {
+                prompt.replace(
+                    "\n## In the codebase\n",
+                    &format!("{section}\n## In the codebase\n"),
+                )
+            } else {
+                format!("{prompt}{section}")
+            }
         }
     }
 }

@@ -6,9 +6,11 @@
 
 <p align="center"><img src="docs/assets/og-image.png" alt="phimint — an open-source AI coding agent that lives in your terminal" width="460"></p>
 
-**A terminal AI coding agent written in Rust — one binary to download, and 1 core with 1 GB of RAM runs a full coding task.**
+**A terminal AI coding agent written in Rust.**
 
-No Node.js. Python is optional — it gives the code road its full engine; without it the road falls back to an embedded JavaScript sandbox, and phimint runs fine either way.
+phimint is a single-binary agent for code work: it reads and edits files, runs
+commands, and checks LSP diagnostics after edits. No Node.js runtime is needed;
+Python is optional for code cells / CodeAct.
 
 Built on [phi-agent](https://docs.phiagent.dev/) — the agent runtime ships as its own framework; phimint keeps only the terminal layer.
 
@@ -62,7 +64,7 @@ Uninstall: `phimint uninstall` — removes the binary and `~/.phimint/` in one c
 | Binary size | **75.5 MB** — 22.1 MB downloaded |
 | Idle overhead | **0.81 % CPU · 27.8 MB** |
 
-And on the small server the README's first line promises:
+And in a 1-core / 1-GB container:
 
 | | 1 core / 1 GB |
 |---|---|
@@ -81,62 +83,23 @@ within a column. Method, full results and how to reproduce:*
 
 ## Features
 
-*Fix it and know what broke → long runs don't go to waste → nothing happens without a
-stated reason — a terminal teammate you can hand the keys to.*
+- **Single Rust binary** — one executable, no Node.js runtime; one-line install,
+  built-in update and uninstall. Python is optional for `Cell`/CodeAct.
+- **Fast edit loop** — after an edit, LSP diagnostics point to file, line and
+  column; the agent checks them, fixes issues and reruns tests without waiting
+  for a full rebuild.
+- **Context on demand** — repo map and ripgrep pull in only what the task needs;
+  long sessions survive context rotation and can resume from disk.
+- **Tools and extensions** — `Read` / `Edit` / `Shell` / `Cell`, parallel
+  sub-agents, and MCP servers, scripts or wasm packs behind one plugin contract.
+- **Explicit control** — `auto` / `ask` / `deny` approval modes, model tiers
+  (`main` / `lite` / `advanced`), and secrets stored as `${ENV:VAR}` references.
 
-### A fast inner loop
+More detail: [user manual](docs/USAGE.md), [architecture](docs/ARCHITECTURE.md),
+[benchmarks](docs/BENCHMARK.md), [the phi stack](#the-phi-stack).
 
-- **You know what broke** — right after an edit the breakage comes back as a list:
-  file, line, what broke. The agent checks it, fixes it, and runs the tests on its own.
-- **Context on demand** — a map of the repo and fast search pull in what the task needs
-  instead of stuffing the whole repo into the window.
-
-### Light by nature
-
-- **One binary, nothing to install** — a single self-contained Rust executable.
-  SSH onto a bare 1-core 1-GB server, one `curl` line, and you're in a full
-  coding session.
-
-### Long runs don't go to waste
-
-- **Long runs don't go to waste** — forty minutes in, the result still lands on your
-  desk: sessions are on disk while they run, so a closed terminal is a
-  `phimint --resume`, not a restart — and work that finished while you were away
-  reports back on its own.
-- **Parallel sub-agents** — several investigations at once: read-only by default,
-  write access granted per launch; each pushes its report back and the task panel
-  tracks them live.
-- **CodeAct — optional, Python preferred** — bulk renames and data wrangling ride
-  one script instead of a long chain of single-purpose calls, in a session where
-  last call's variables are still around and intermediate data stays local. The
-  round-trips you don't make are the tokens you don't spend. Python 3 is the
-  preferred engine. With no Python on the machine, the tool road falls back to
-  an embedded QuickJS sandbox: same resident-session idea, narrower surface — no
-  filesystem, no network, no third-party libraries, so file work and network
-  fetches go through `sh.run`. (The CodeAct action road itself still needs
-  Python; without it that road resolves to the tool road.)
-
-### Nothing goes off-script
-
-- **It says what it's about to do** — before each move, the plan; with each change, a
-  one-line reason — the transcript reads like a teammate working in the open.
-- **Everything is your call** — approval modes `auto` / `ask` / `deny` (sub-agents
-  inherit them); secrets reach disk as `${ENV:VAR}` references and never as values.
-- **The agent never decides for you** — layout and option trade-offs land side by side
-  on a browser canvas and your click comes back as a real turn; quick questions use a
-  terminal picker (2–4 options). The desktop agent can look at your screen and move
-  the pointer, and asks before it changes anything.
-
-### Grows with you
-
-- **Everything is a plugin** — MCP servers, user scripts and wasm packs all plug in
-  behind one contract, so adding capability doesn't mean touching the core. `/tools`
-  lists every tool's source and switches any of them off.
-- **Model tiers that match the budget** — `main` for the conversation, `lite` for
-  sub-agents and summaries, `advanced` for the hard problems; cheap work doesn't burn
-  the expensive model.
-- **The groundwork already ships** — want to build your own agent? phimint is a shell
-  over a family of crates, each released on its own — see [The phi stack](#the-phi-stack).
+phimint is an early-stage open-source project; interfaces and defaults may change.
+Feedback and issue reports are welcome.
 
 ## Quick start
 
@@ -330,8 +293,8 @@ the 1-core/1-GB run, with the test beds each figure came from.
 
 ## The phi stack
 
-Want to build your own agent? The groundwork already ships. phimint is the
-terminal shell; the layers under it are released as their own crates:
+Want to build your own agent? phimint is the terminal shell; the layers under it
+are released as their own crates:
 
 - **[phi-agent](https://docs.phiagent.dev/)** — the agent runtime: sessions,
   streaming, the tools facade. phimint is a shell on top of it.

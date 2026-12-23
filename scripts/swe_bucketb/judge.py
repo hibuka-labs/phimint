@@ -29,6 +29,7 @@ LOG_PARSER = {
 # harness scores them fail_only (F2P only).
 EVAL_TYPE = {
     "django__django-12273": "fail_only",
+    "django__django-12406": "fail_only",
     "sphinx-doc__sphinx-8638": "fail_only",
 }
 DEFAULT_EVAL_TYPE = "pass_and_fail"

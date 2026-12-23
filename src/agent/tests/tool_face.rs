@@ -251,7 +251,7 @@ fn the_face_buckets_are_pinned() {
 /// machine-shaped, so the pin could only hold on the machine that wrote it
 /// (CI measured 12190 and went red for a reason that said nothing about
 /// the product). The normalized count is the same on every machine.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 15976;
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 14013;
 // 2026-12-18: re-pinned 28275 → 28187 (−88 bytes) — the purpose merge gave
 // code_cell one intent slot (per-cell `purpose`) and retired the injected
 // call-level `purpose`: two slots became one on purpose.
@@ -271,6 +271,10 @@ const WIRE_SYSTEM_PROMPT_CHARS: usize = 15976;
 // 2026-12-21: re-pinned 11314 → 11399 (tool schema) — Edit's description
 // dropped the retired Diagnostics wording (−81 bytes) and gained
 // replace-vs-write routing guidance (+166 bytes).
+// 2026-12-23: re-pinned 15976 → 14013 (system prompt) — the balanced prompt
+// is the GPT review prompt and the scaffold prompt is the adapted Hermes
+// prompt; the dead finishing switch and the stale `## In the codebase`
+// heading were removed.
 const WIRE_TOOLS_SCHEMA_BYTES: usize = 11399;
 
 /// Value: protects=the §3.7 budget table's wire totals (system prompt +
@@ -366,14 +370,14 @@ fn names_off(face: &crate::agent::faces::FaceProfile) -> Vec<&'static str> {
 }
 
 /// Value: protects=the batch-run face — an unattended SWE run must never be
-/// handed a human/delegation/memory tool (one `AskUser` call can stall a
-/// batch; the wrap-up-nudge incident of 2026-12-09 is this same class), and
-/// the prompt must not teach what the face lacks. face-lite pins 6/0/6 +
-/// `wrap_up_nudge: off`. fails_when=an absent name rides the wire or
-/// survives in the prompt, the survivor set drifts, or the behavior switch
-/// moves. why_new=the face profile is new. seam=capture_init_wire with
-/// face-lite; the counterfactual probe is `the_init_tool_face_is_pinned` —
-/// same capture, face-default, where every absent name is on that wire.
+/// handed the human picker (one `AskUser` call can stall a batch; the
+/// wrap-up-nudge incident of 2026-12-09 is this same class), while the rest
+/// of the tool catalog mirrors face-default through `ToolSearch` + the
+/// named-only roster. face-lite pins 5/8/3 + `wrap_up_nudge: off`.
+/// fails_when=an absent name rides the wire, survives in the prompt, the
+/// roster drops, or the behavior switch moves. why_new=the face profile is
+/// new. seam=capture_init_wire with face-lite; the counterfactual probe is
+/// `the_init_tool_face_is_pinned` — same capture, face-default.
 // The pinned count includes `code_cell`, which only exists when the code
 // engine is compiled in. Without `code-exec` the face is legitimately one
 // tool smaller, so these pins do not describe that build.
@@ -408,8 +412,8 @@ async fn the_face_lite_face_is_pinned() {
     // (update this pin and the face JSON together).
     let mut expected: Vec<String> = face.resident().map(|s| s.to_string()).collect();
     expected.sort();
-    assert_eq!(names, expected, "face-lite is its resident set (6 tools)");
-    assert_eq!(names.len(), 4, "face-lite is 4 mounted tools");
+    assert_eq!(names, expected, "face-lite is its resident set (5 tools)");
+    assert_eq!(names.len(), 5, "face-lite is 5 mounted tools");
 
     // The prompt teaches the face it has: no absent name anywhere (tool
     // teaching is always `backticked` — sweep every name off the face), the
@@ -444,12 +448,20 @@ async fn the_face_lite_face_is_pinned() {
         );
     }
     assert!(
-        !prompt.contains("In a sub-agent task brief"),
-        "the brief teaching goes with its tool:\n{prompt}"
+        prompt.contains("Multi-Agent Capabilities"),
+        "the sub-agent teaching rides with Agent on the batch face:\n{prompt}"
     );
     assert!(
-        !prompt.contains("persistent memory"),
-        "the memory block goes with its tools:\n{prompt}"
+        prompt.contains("persistent memory"),
+        "the memory block rides with Memory on the batch face:\n{prompt}"
+    );
+    assert!(
+        prompt.contains("Some tools are available but their schemas are not loaded"),
+        "the named-only roster reaches the batch face:\n{prompt}"
+    );
+    assert!(
+        !prompt.contains("`AskUser`"),
+        "the unattended batch face never teaches the human picker:\n{prompt}"
     );
     assert!(
         !prompt.contains("must carry a `purpose`"),

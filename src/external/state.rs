@@ -56,7 +56,8 @@ pub trait ToolHost: Send + Sync {
     async fn detach_mcp(&self, name: &str);
 
     /// This session's face-maintenance state: the MODE declaration
-    /// ([`FaceState::profile`]), the mount ledger (STATE's `dormant`), and the
+    /// ([`FaceState::profile`](crate::agent::trigger::FaceState::profile)),
+    /// the mount ledger (STATE's `dormant`), and the
     /// per-tool `seen` map (LAST USED). Defaults to a detached face so hosts
     /// that never wire one (tests, fakes) still render.
     fn face_state(&self) -> Arc<crate::agent::trigger::FaceState> {
@@ -102,7 +103,8 @@ pub enum Source {
     Script { name: String },
     /// Plugin (`plugin.{plugin}.*`).
     Plugin { name: String },
-    /// Anything else: no known prefix and not a member of [`KNOWN_TOOLS`].
+    /// Anything else: no known prefix and not a member of
+    /// [`KNOWN_TOOLS`](crate::agent::faces::KNOWN_TOOLS).
     /// The old fall-through claimed `Builtin` for every unrecognized name,
     /// which made "builtin" mean "not shaped like an external tool" rather
     /// than "is a real builtin" — an attacker-registered `deploy` looked
@@ -431,8 +433,9 @@ impl ExternalState {
 
     /// `/tools` panel. The one-screen source/tier view is gone; the panel is
     /// now a read-only markdown table (source · mode · state · observability)
-    /// rendered by [`tools_panel`]. This delegate keeps the historical entry
-    /// point for callers that ask for the default (unfiltered) view.
+    /// rendered by the `tools_panel` module. This delegate keeps the
+    /// historical entry point for callers that ask for the default
+    /// (unfiltered) view.
     pub async fn render_tools_panel(&self, host: &dyn ToolHost) -> String {
         tools_panel::render(self, host, &tools_panel::ToolsView::default()).await
     }

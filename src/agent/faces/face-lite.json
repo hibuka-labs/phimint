@@ -1,8 +1,17 @@
 {
   "name": "face-lite",
   "tools": {
-    "resident": ["Read", "Edit", "Shell", "Cell"],
-    "deferred": [],
+    "resident": ["ToolSearch", "Read", "Edit", "Shell", "Cell"],
+    "deferred": [
+      {"name": "ViewImage", "capability": "read a picture's contents"},
+      {"name": "Agent", "capability": "delegate independent work to a sub-agent"},
+      {"name": "ToolRegister", "capability": "mount a script as a callable tool"},
+      {"name": "Skill", "capability": "load and run a skill from the catalog"},
+      {"name": "RepoMap", "capability": "map the repository's structure and symbols"},
+      {"name": "UpdatePlan", "capability": "track plan steps and progress"},
+      {"name": "Memory", "capability": "remember across sessions"},
+      {"name": "WebFetch", "capability": "fetch a web page as text"}
+    ],
     "triggered": ["History", "Notes", "Task"]
   },
   "triggers": [
@@ -13,5 +22,5 @@
     {"on": "window_rotation",
       "mount": ["History", "Notes"]}
   ],
-  "behavior": { "wrap_up_nudge": "off", "finishing": true }
+  "behavior": { "wrap_up_nudge": "off" }
 }

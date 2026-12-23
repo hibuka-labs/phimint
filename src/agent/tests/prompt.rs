@@ -28,7 +28,7 @@ fn pnorm_style(style: PromptStyle) -> String {
 /// hold on Claude and not on every model.
 #[test]
 fn live_prompt_treats_user_facts_as_premises() {
-    for style in PromptStyle::ALL {
+    for style in [PromptStyle::Principle, PromptStyle::Balanced] {
         let p = pnorm_style(style);
         assert!(
             p.contains("premises, not hypotheses"),
@@ -811,10 +811,12 @@ fn the_context_note_does_not_waive_the_handoff() {
 /// tool execution, not task acceptance. fails_when=a prompt realignment drops
 /// it again the way the phimint-own rules were dropped once before.
 /// seam=system prompt; no_claim=that wording is the only good one — the
-/// three clauses (assist / refuse / dual-use) are the pin.
+/// three clauses (assist / refuse / dual-use) are the pin. Scaffold is the
+/// verbatim Hermes-a copy (no phimint contract block); the product styles
+/// carry the safety floor.
 #[test]
-fn the_safety_floor_rides_the_system_prompt() {
-    for style in PromptStyle::ALL {
+fn the_safety_floor_rides_the_product_system_prompts() {
+    for style in [PromptStyle::Principle, PromptStyle::Balanced] {
         let p = pnorm_style(style);
         assert!(
             p.contains("Assist with authorized security testing"),
@@ -886,7 +888,7 @@ fn a_partial_face_composes_an_honest_prompt() {
     // Purpose/reports teaching moved to schema + event layers — the prompt
     // carries neither; what must survive is the methodology spine.
     assert!(
-        prompt.contains("Never from memory"),
+        prompt.contains("premises, not hypotheses"),
         "the methodology spine survives every face: {prompt}"
     );
 }

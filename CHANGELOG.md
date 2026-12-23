@@ -7,6 +7,101 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-24
+
+### Added
+
+- **Three system prompts, picked by the main model.** The prompt now comes in
+  three styles — `principle` (a lean, principle-driven paraphrase of Claude
+  Code 2.1.353), `balanced` (the previous hybrid prompt), and `scaffold` (an
+  explicit checklist paraphrase of Hermes 2026-12-20). `mode: auto` resolves
+  from the main model at engine build: `claude-*` gets `principle`, `*flash*`
+  gets `scaffold`, everything else `balanced`. Pin one with
+  `agent.prompt_style.mode`, or per model with `overrides` — a `lite` sub-agent
+  can carry its own style. The style is resolved once, when the engine is
+  built: a mid-session `/model` switch keeps the running prompt, a restart
+  re-resolves it.
+
+- **`--prompt-style` on the command line, `PHIMINT_PROMPT_STYLE` in the
+  environment.** Both take `auto|principle|balanced|scaffold` and override the
+  config for one process. Precedence runs CLI → env → config → auto, and an
+  explicit `auto` resets a config-forced style while leaving the patterns
+  alone. An unknown value fails at parse time rather than at boot, and an
+  invalid environment value is logged and ignored.
+
+- **`--headless` runs one turn and writes the result.** The same engine the
+  TUI drives, one `run_turn` call, the result JSON, exit — no terminal, no
+  event pump, no session boot. `--approval ask` and `--resume` are refused at
+  startup, because a headless run has nobody to ask.
+
+- **`--screen-probe` arms the screen-integrity forensics**, and it is on by
+  default now: every session records what the agent believes it did to the
+  screen, so a drift between the claim and the reality is a number rather
+  than an argument.
+
+### Changed
+
+- **The tool face is four organs, not a long menu.** `Read` / `Edit` /
+  `Shell` / `Cell` are the resident set; `write_file` (absorbed by `Edit`),
+  `search` (folded into `Shell`) and `verify` (210 real calls, zero uses —
+  LSP diagnostics inline on `Edit` replaced it) are withdrawn, and no name may
+  bring them back. `face-default` carries 6 resident / 8 named-only / 3
+  triggered tools; `face-lite` carries 5 / 8 / 3 with the full default
+  catalog minus `AskUser`.
+
+- **The identity stamp and the diagnostics panel are gone.** The model
+  answers who it is directly, with a note when the provider changes under
+  it. `Diagnostics` is gone too: `Edit` syncs the code to the LSP layer,
+  which pushes concise `Code check` findings through the hidden ledger, and a
+  missing LSP stays silent instead of reporting a false clean.
+
+- **The finishing protocol is gone.** It was a checklist, and checklists
+  invite deliberation where actions invite progress — the A/B measured
+  fourfold thinking inflation for no extra wins. The face schema loses its
+  `behavior.finishing` flag with it.
+
+- **The prompts ship in plaintext.** The XOR build-script obfuscation and
+  its stub file are deleted; the three style prompts are embedded with
+  `include_str!`. An agent whose prompt you cannot read is an agent whose
+  behavior you cannot audit.
+
+- **The red-test guard lives in phimint.** The policy and its trigger
+  conditions moved from `agent-base` into `agent::guard::red_test` with the
+  wording unchanged. Product tool policies compose through `PolicyChain`
+  (RedTest 40 / Rtk 30 / Trigger 20 / consent 10) and the react-loop guard
+  installs through `GuardChain`.
+
+- **Tool output keeps more of itself** — the diet went from 4K to 128K, with
+  a tuning seam left in place.
+
+- **The README leads with what the thing is**, not with the pitch. The
+  feature list is five concrete paragraphs instead of five themed sections;
+  the numbers and the quick start did not move.
+
+### Fixed
+
+- **A `--reasoning-effort` of `max` is accepted.** DeepSeek V4's top effort
+  level was previously an unknown string, so it fell back to `medium`. An
+  unknown string still falls back to `medium`.
+
+- **The deferred tool set is bounded.** The opened deferred tools are now
+  evicted cache-safely, and the tool face is frozen while volatile context
+  moves to the request — a long session no longer accumulates an unbounded
+  opened-tool set.
+
+- **The pending-delivery probe sees children and bounded background work.**
+  A session that finishes with something still in flight now reports it
+  instead of going quiet.
+
+- **A boot that names one quiet main model and one log path.** The banner
+  tells you which model is answering and where the log is, without a wall of
+  text.
+
+- **The release kit's own bugs are fixed**: the acceptance gate looks in the
+  right places, a dropped connection no longer reads as an unsynced mirror,
+  and the winget step no longer lies about failure. Codeup is a first-class
+  mirror in the release chain.
+
 ## [0.17.0] - 2026-12-13
 
 ### Added

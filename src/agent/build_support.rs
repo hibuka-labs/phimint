@@ -80,7 +80,8 @@ fn lsp_server_spec(path: &Path) -> Option<LspServerSpec> {
 
 /// The hidden code-check probe attached to `Edit`. Every successful write of
 /// a supported source file syncs the new content to its language server; the
-/// server's findings return asynchronously through [`publish_hook`] and reach
+/// server's findings return asynchronously through
+/// [`publish_hook`](crate::agent::diagnostics_push::publish_hook) and reach
 /// the model without any tool on its face. Unsupported languages, missing
 /// language-server binaries and server startup failures all stay silent.
 struct CodeDiagnosticsProbe {
@@ -182,6 +183,7 @@ pub(super) fn reasoning_effort_from(name: &str) -> ReasoningEffort {
         "medium" => ReasoningEffort::Medium,
         "high" => ReasoningEffort::High,
         "xhigh" => ReasoningEffort::XHigh,
+        "max" => ReasoningEffort::Max,
         _ => {
             tracing::warn!(effort = name, "unknown reasoning effort, using Medium");
             ReasoningEffort::Medium
@@ -437,6 +439,22 @@ pub(super) fn install_identity_and_code_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// protects: the CLI accepts DeepSeek V4's top effort level `max` (the
+    /// level Hermes maps `xhigh` onto for this route); an unknown string must
+    /// stay on the Medium fallback.
+    #[test]
+    fn reasoning_effort_from_accepts_max() {
+        assert!(matches!(reasoning_effort_from("max"), ReasoningEffort::Max));
+        assert!(matches!(
+            reasoning_effort_from("XHIGH"),
+            ReasoningEffort::XHigh
+        ));
+        assert!(matches!(
+            reasoning_effort_from("banana"),
+            ReasoningEffort::Medium
+        ));
+    }
 
     /// protects: a missing language-server binary is filtered out before any
     /// client is created — no spawn attempt, no error, no notice.

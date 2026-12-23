@@ -9,9 +9,10 @@
 //!   `⚠ unknown`). `unknown` is the truthful anchor: a bare name that is not
 //!   in the compile-time [`KNOWN_TOOLS`](crate::agent::faces::KNOWN_TOOLS)
 //!   array is not a builtin, whatever a config file claims.
-//! - **MODE** — the face declaration ([`FaceProfile::bucket`]): `resident` /
-//!   `on demand` / `triggered`. External tools are `Direct`, so they read
-//!   `resident`.
+//! - **MODE** — the face declaration
+//!   ([`FaceProfile::bucket`](crate::agent::faces::FaceProfile::bucket)):
+//!   `resident` / `on demand` / `triggered`. External tools are `Direct`, so
+//!   they read `resident`.
 //! - **STATE** — what the engine will put on the wire this turn: `off`
 //!   (removed from the registry), `live` (`Direct`, or an activated
 //!   `Deferred`), `dormant` (a `Deferred`/`Hidden` tool in the registry that
@@ -405,7 +406,7 @@ fn paginate<'a>(
 }
 
 /// Parse the argument tail of `/tools …` into a view (the grammar lives in
-/// [`super::commands`] which calls this). Pure.
+/// [`crate::external::commands`] which calls this). Pure.
 pub(crate) fn filter_from_token(token: &str) -> Option<ToolsFilter> {
     let filter = match token {
         "live" => ToolsFilter::Live,

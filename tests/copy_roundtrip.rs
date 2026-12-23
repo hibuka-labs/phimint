@@ -8,6 +8,7 @@
 //! a CR-collapsed variant), plus the user-echo face: a long echo must not
 //! lose its tail on the way to the visual map.
 
+use crossterm::event::{KeyCode, KeyModifiers};
 use phi_agent::{RuntimeEvent, SessionId};
 use phi_agent_tui::app::{App, TuiEvent};
 use phi_agent_tui::render;
@@ -131,18 +132,43 @@ fn selection_copy_roundtrips_every_code_block_line() {
 /// protects: a long user echo keeps its whole body on the map (incident: the
 /// echo bubble showed only the first paragraph of a 757-char message — 214
 /// chars — while the engine received the whole thing). Wide width so the
-/// echo is one display row: the round trip is then exact, seam noise aside.
+/// echo never wraps.
+///
+/// A CR-separated paste is normalized at the text-intake boundary (phi-tui
+/// `wrap::normalize_newlines`: CR/CRLF are line breaks everywhere else — the
+/// macOS clipboard hands out CR paragraphs — but every row splitter here cuts
+/// on LF only, so an un-normalized paste lands glued into one block and its
+/// paragraph structure is invisible at paint). So the echo carries the
+/// message with its paragraphs intact, one row each — which means the fixture
+/// is now 17 rows, past the 12-row fold threshold: a long echo collapses to
+/// head + marker + tail until Ctrl+O expands it. The map is read expanded,
+/// because that is the state the copy has to round-trip whole.
+///
 /// fails_when: `copy_all` of the echo rows differs from the submitted text.
 #[test]
 fn user_echo_keeps_the_whole_message() {
     let mangled = cr_collapsed();
     let mut app = App::new();
     app.push_user(&mangled);
+    // Ctrl+O: the same switch that expands thinking unfolds long input.
+    app.handle_key(KeyCode::Char('o'), KeyModifiers::CONTROL);
     draw(&mut app, 2000, 60);
     let copied = copy_all(&mut app);
-    assert_eq!(
-        copied,
-        format!("> {mangled}"),
-        "the echo lost part of the message"
-    );
+    // The echo re-renders the message with the transcript's user prefix:
+    // "> " on the first row, "  " on the continuation rows.
+    let expected = mangled
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .split('\n')
+        .enumerate()
+        .map(|(i, line)| {
+            if i == 0 {
+                format!("> {line}")
+            } else {
+                format!("  {line}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(copied, expected, "the echo lost part of the message");
 }

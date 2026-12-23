@@ -279,8 +279,8 @@ mod tests {
             "same-phrase rows merge into one clause: {text}"
         );
 
-        // face-lite has no opener — the sentence drops its tail but keeps
-        // the clauses.
+        // face-lite now carries the opener (ToolSearch): the trigger sentence
+        // keeps its "open one early" tail.
         let text = roster(&FaceProfile::face_lite());
         assert!(
             text.contains(
@@ -289,7 +289,7 @@ mod tests {
             ),
             "{text}"
         );
-        assert!(!text.contains("open one early"), "{text}");
+        assert!(text.contains("open one early"), "{text}");
     }
 
     /// Value: protects=开集触发句的通用短语 — a row the phrase vocabulary
@@ -319,9 +319,14 @@ mod tests {
     /// render is new (the old deny-drop test's face-side successor).
     #[test]
     fn the_roster_drops_the_named_only_block_without_the_opener() {
-        // Opener gone, deferred gone too (face-lite shape): no named-only
-        // block at all.
-        let text = roster(&FaceProfile::face_lite());
+        // Opener gone, deferred gone too: no named-only block at all.
+        let no_opener = custom_face(serde_json::json!({
+            "name": "t",
+            "tools": {"resident": ["Shell"], "deferred": [],
+                      "triggered": ["Task"]},
+            "triggers": [{"tool": "Shell", "when": {"pty": true}, "mount": ["Task"]}]
+        }));
+        let text = roster(&no_opener);
         assert!(
             !text.contains("ToolSearch"),
             "no dead opener taught: {text}"
