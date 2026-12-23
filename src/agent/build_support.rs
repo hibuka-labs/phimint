@@ -340,6 +340,35 @@ pub(super) fn install_spawn_routing(
     }))
 }
 
+/// Live count of the asynchronous deliveries the run is still owed —
+/// sub-agent reports plus bounded background-task wakes — the guard probe
+/// input for the waiting-on-delivery exemption (see
+/// `DefaultGuard::with_delivery_probe`).
+pub(super) type PendingDeliveryProbe = Arc<dyn Fn() -> usize + Send + Sync>;
+
+/// Guard probe wiring for the waiting-on-delivery exemption (session
+/// 20261223_dfc48186): the multi-agent runtime and the background registry
+/// only go live around `PhiAgent::build`, so the guard gets a closure over
+/// the returned slot and the caller fills the slot right after the build. A
+/// slot left unfilled reads 0 — guard behavior unchanged.
+pub(super) fn pending_delivery_probe() -> (
+    Arc<std::sync::Mutex<Option<PendingDeliveryProbe>>>,
+    PendingDeliveryProbe,
+) {
+    let slot: Arc<std::sync::Mutex<Option<PendingDeliveryProbe>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    let probe_slot = Arc::clone(&slot);
+    let probe: PendingDeliveryProbe = Arc::new(move || {
+        probe_slot
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|probe| probe())
+            .unwrap_or(0)
+    });
+    (slot, probe)
+}
+
 /// Wire the judge-pinned guard chain (LitePinnedGuard + ThrottleGuard).
 pub(super) fn install_guard(
     builder: phi_agent::AgentBuilder,
@@ -348,6 +377,7 @@ pub(super) fn install_guard(
     model_store: Option<Arc<tokio::sync::Mutex<crate::model::store::ModelStore>>>,
     router: Option<Arc<crate::model::router::PhimintRouter>>,
     throttle: Option<crate::model::config::ThrottleSettings>,
+    children_probe: PendingDeliveryProbe,
 ) -> phi_agent::AgentBuilder {
     // Wire the judge's LLM client — `new()` leaves it None, making the judge
     // permanently unable to reach a verdict (the root cause above).
@@ -376,7 +406,8 @@ pub(super) fn install_guard(
             .push(
                 0,
                 Arc::new(crate::model::lite_pin::LitePinnedGuard::new(Arc::new(
-                    DefaultGuard::with_llm_client(guard_config, judge_client),
+                    DefaultGuard::with_llm_client(guard_config, judge_client)
+                        .with_delivery_probe(children_probe),
                 ))),
             ),
     )

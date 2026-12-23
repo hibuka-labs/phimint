@@ -776,6 +776,11 @@ pub async fn build_with_code_exec(
     builder = builder.tool_policy(policy);
 
     let guard_config = guard_config();
+    // Pending-delivery guard probe: while asynchronous deliveries (sub-agent
+    // reports, background-task wakes) are owed, the completion judge must not
+    // push the model to redo the dispatched work itself. Filled from the
+    // runtime + background registry after `PhiAgent::build` below.
+    let (pending_slot, delivery_probe) = super::build_support::pending_delivery_probe();
     builder = super::build_support::install_guard(
         builder,
         guard_config,
@@ -783,6 +788,7 @@ pub async fn build_with_code_exec(
         model_store.clone(),
         router,
         throttle,
+        delivery_probe,
     );
 
     // Face maintenance (tool-adjustment-design §3.2): the turn clock and the
@@ -936,6 +942,23 @@ pub async fn build_with_code_exec(
             ..PhiAgentConfig::default()
         },
     )?;
+
+    // Fill the guard's pending-delivery probe now that the runtime and the
+    // background registry are live: sub-agent reports owed + bounded
+    // background tasks still running (their wakes resume the run). With
+    // multi-agent disabled the children half is 0 — the background half
+    // still counts.
+    {
+        let runtime = agent.multi_agent_runtime().cloned();
+        let bg = bg_registry.clone();
+        *pending_slot.lock().unwrap() = Some(Arc::new(move || {
+            runtime
+                .as_ref()
+                .map(|rt| rt.pending_children())
+                .unwrap_or(0)
+                + phi_agent::tasks_awaiting_wake(&bg.snapshot_all())
+        }));
+    }
 
     // Tool-face enforcement ("profile 含则注册"): trim the registry to the
     // profile after the build's late registrations — `UpdatePlan`,
