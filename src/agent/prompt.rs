@@ -1,12 +1,12 @@
 use super::*;
 
-/// Coding-oriented system prompt (M6.2 spine: the derivation knives and the
-/// tool contracts; product organs: harness, safety, reading, rotation).
-/// Stable blocks — byte-locked; dynamic context (workspace, profile) appends
-/// at compose time and never edits these strings (cache discipline).
-mod prompt_blob {
-    include!(concat!(env!("OUT_DIR"), "/system_prompt_blob.rs"));
-}
+/// Coding-oriented system prompts, one per style (prompt/): harness, safety,
+/// reading, rotation. Stable blocks — byte-locked; dynamic context (workspace,
+/// profile) appends at compose time and never edits these strings (cache
+/// discipline).
+const PRINCIPLE_PROMPT: &str = include_str!("prompt/system_prompt_principle.txt");
+const BALANCED_PROMPT: &str = include_str!("prompt/system_prompt_balanced.txt");
+const SCAFFOLD_PROMPT: &str = include_str!("prompt/system_prompt_scaffold.txt");
 
 /// Which system-prompt style this session runs on.
 ///
@@ -165,26 +165,13 @@ pub fn resolve_prompt_style(config: Option<&PromptStyleConfig>, main_model: &str
     config.unwrap_or(&defaults).resolve(main_model)
 }
 
-fn decode_prompt(enc: &[u8]) -> String {
-    let dec: Vec<u8> = enc
-        .iter()
-        .map(|b| b ^ prompt_blob::SYSTEM_PROMPT_KEY)
-        .collect();
-    String::from_utf8(dec).expect("prompt blob decodes to UTF-8")
-}
-
-/// The stable system prompt for `style`, decoded once per style at first use
-/// (the decode is session-stable, so the cache discipline holds).
+/// The stable system prompt for `style`.
 pub(super) fn system_prompt(style: PromptStyle) -> &'static str {
-    static PRINCIPLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    static BALANCED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    static SCAFFOLD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let (cell, enc) = match style {
-        PromptStyle::Principle => (&PRINCIPLE, prompt_blob::SYSTEM_PROMPT_PRINCIPLE_ENC),
-        PromptStyle::Balanced => (&BALANCED, prompt_blob::SYSTEM_PROMPT_BALANCED_ENC),
-        PromptStyle::Scaffold => (&SCAFFOLD, prompt_blob::SYSTEM_PROMPT_SCAFFOLD_ENC),
-    };
-    cell.get_or_init(|| decode_prompt(enc))
+    match style {
+        PromptStyle::Principle => PRINCIPLE_PROMPT,
+        PromptStyle::Balanced => BALANCED_PROMPT,
+        PromptStyle::Scaffold => SCAFFOLD_PROMPT,
+    }
 }
 
 /// The face's prompt surgery: rewrite or drop the lines that teach tools
