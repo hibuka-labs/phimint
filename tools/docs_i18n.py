@@ -285,12 +285,18 @@ def to_english(children):
                 if "en-only" in cs:
                     c.set_classes([x for x in cs if x != "en-only"])
                 de, da, dalt = c.get("data-en"), c.get("data-en-aria"), c.get("data-en-alt")
+                dsrc = c.get("data-en-src")
                 if da is not None:
                     c.set("aria-label", da)
                     c.remove("data-en-aria")
                 if dalt is not None:
                     c.set("alt", dalt)
                     c.remove("data-en-alt")
+                if dsrc is not None:
+                    # Per-language asset (e.g. the demo gif): the English value is
+                    # already root-relative, so set it before the "../" cleanup.
+                    c.set("src", dsrc)
+                    c.remove("data-en-src")
                 if de is not None:
                     if c.tag == "meta":
                         c.set("content", de)
@@ -362,8 +368,8 @@ def self_check(text, title_en):
         problems.append("Chinese install command leaked into output")
     if re.search(r'(?:src|href)="\.\./', text):
         problems.append('"../" relative path left in output (English page is at the site root)')
-    if 'src="demo.gif"' not in text:
-        problems.append("demo.gif not rewritten for the root-relative English page")
+    if 'src="assets/readme-demo-en.gif"' not in text:
+        problems.append("English demo gif missing")
     if esc_text(title_en) not in text:
         problems.append("English <title> missing")
     if '"og:locale" content="en_US"' not in text:

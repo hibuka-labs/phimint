@@ -641,14 +641,14 @@
 <!-- ============ HERO ============ -->
 <section class="hero">
   <div class="wrap">
-    <div class="tag reveal" data-en="&lt;span class=&quot;dot&quot;&gt;&lt;/span&gt; v0.15.0 released · MIT OR Apache-2.0 licensed · macOS / Linux / Windows">
+    <div class="tag reveal" data-en="&lt;span class=&quot;dot&quot;&gt;&lt;/span&gt; MIT OR Apache-2.0 licensed · macOS · Linux · Windows">
       <span class="dot"></span>
-      v0.15.0 已发布 · MIT OR Apache-2.0 开源 · macOS / Linux / Windows
+      MIT OR Apache-2.0 开源 · macOS · Linux · Windows
     </div>
     <h1 class="wordmark reveal">phimint</h1>
     <p class="tagline reveal" data-en="Open-source AI coding agent">开源 AI 编程智能体</p>
-    <p class="sub reveal" data-pretext data-en="A terminal AI coding agent written in Rust — no Node.js or Python, one binary to download, and 1 core with 1 GB of RAM runs a full coding task.">
-      用 Rust 写的终端 AI 编程 agent，无需 Node.js/Python，单文件下载，1 核 1G 服务器丝滑跑完整个编码任务。
+    <p class="sub reveal" data-pretext data-en="A terminal AI coding agent written in Rust — one binary to download, no Node.js or Python to install.">
+      用 Rust 写的终端 AI 编程 agent —— 一个二进制，不装 Node、不配 Python。
     </p>
 
     <!-- Install tabs -->
@@ -673,7 +673,7 @@
 
     <div class="hero-facts reveal">
       <span data-en="Any model you like: OpenAI / Anthropic / DeepSeek / Moonshot / Ollama …">接任意模型：OpenAI / Anthropic / DeepSeek / Moonshot / Ollama …</span>
-      <span data-en="Open source on GitHub, Gitee &amp; AtomGit">GitHub · Gitee · AtomGit 三源</span>
+      <span data-en="Open source on GitHub">GitHub · Gitee · AtomGit 三源</span>
       <span data-en="Skills-compatible · /resume session restore">Skills 兼容 · /resume 会话恢复</span>
     </div>
 
@@ -684,7 +684,7 @@
           <div class="lights"><i></i><i></i><i></i></div>
           <div class="title" data-en="phimint — a full coding loop, recorded">phimint — 完整编码闭环实录</div>
         </div>
-        <img src="../assets/readme-demo-zh.gif" alt="phimint 终端实录：完整编码闭环" data-en-alt="phimint recording: a full coding loop" loading="eager">
+        <img src="../assets/readme-demo-zh.gif" alt="phimint 终端实录：完整编码闭环" data-en-alt="phimint recording: a full coding loop" data-en-src="assets/readme-demo-en.gif" loading="eager">
       </div>
     </div>
   </div>
@@ -697,7 +697,6 @@
     <div class="trust-item reveal" data-en="&lt;b&gt;3 platforms&lt;/b&gt;&lt;span&gt;macOS · Linux · Windows&lt;/span&gt;"><b>3 大平台</b><span>macOS · Linux · Windows</span></div>
     <div class="trust-item reveal" data-en="&lt;b&gt;MIT OR Apache-2.0&lt;/b&gt;&lt;span&gt;open source, you stay in control&lt;/span&gt;"><b>MIT OR Apache-2.0</b><span>开源可自控</span></div>
     <div class="trust-item reveal" data-en="&lt;b&gt;Rust&lt;/b&gt;&lt;span&gt;edition 2024 · single binary&lt;/span&gt;"><b>Rust</b><span>edition 2024 · 单二进制</span></div>
-    <div class="trust-item reveal" data-en="&lt;b&gt;v0.15.0&lt;/b&gt;&lt;span&gt;2026-11 · shipping steadily&lt;/span&gt;"><b>v0.15.0</b><span>2026-11 · 持续迭代</span></div>
   </div>
   <div class="press zh-only reveal">
     phimint 已通过 AtomGit <b>G-Star 开源摘星计划</b>认证，成为<b>孵化项目</b> ——
@@ -731,25 +730,17 @@
         <span class="fl">CodeAct 跑机械活</span>
         <p>批量改名、数据整理这类机械活写进一段 Python 一次跑完，顶掉一长串单点工具调用。会话常驻：变量、函数下次接着用，中间数据留在本地不进上下文——模型往返少了，token 省在这。没装 Python 也照用。</p>
       </div>
-      <div class="feat-item reveal" data-en="&lt;span class=&quot;fl&quot;&gt;Parallel sub-agents&lt;/span&gt;&lt;p&gt;Splits hard problems into parallel slices for read-only investigators (write capability requested per spawn); full reports arrive batched at the turn boundary, no polling — the task panel tracks each one live.&lt;/p&gt;">
-        <span class="fl">多 agent 并行</span>
-        <p>复杂问题拆成几路，派默认只读的调查员一起查（写能力按次申请）；报告在回合边界批量送到，不用轮询；任务面板逐个实时跟踪。</p>
-      </div>
-      <div class="feat-item reveal" data-en="&lt;span class=&quot;fl&quot;&gt;UI &amp; product design support&lt;/span&gt;&lt;p&gt;For layout and option trade-offs, candidates are laid out side by side on a browser canvas — your click comes back as a real user turn, the agent never decides for you. Conceptual questions go through a terminal picker (2–4 options).&lt;/p&gt;">
-        <span class="fl">UI/产品设计支持</span>
-        <p>布局、方案对比这类取舍，候选并排摆进浏览器画布，你点一个，点击就是真实用户回合——agent 不替你拍板；概念问题在终端选择器里问（2–4 个候选）。</p>
+      <div class="feat-item reveal" data-en="&lt;span class=&quot;fl&quot;&gt;Parallel sub-agents, and the call stays yours&lt;/span&gt;&lt;p&gt;Hard problems split into parallel read-only investigations (write capability requested per spawn), reports batched at the turn boundary; for layout and option trade-offs the candidates sit side by side on a browser canvas — your click is the real user turn, the agent never decides for you.&lt;/p&gt;">
+        <span class="fl">多 agent 并行，取舍你拍板</span>
+        <p>复杂问题拆成几路，派默认只读的调查员一起查（写能力按次申请），报告在回合边界批量送到；布局、方案对比这类取舍，候选并排摆进浏览器画布，你点一个才算数——agent 不替你拍板。</p>
       </div>
       <div class="feat-item reveal" data-en="&lt;span class=&quot;fl&quot;&gt;Plugin model: everything is a plugin&lt;/span&gt;&lt;p&gt;MCP servers, user scripts and wasm packs all plug in behind the same contract (WIT + Component Model), so adding capability never means touching the core. &lt;code&gt;/tools&lt;/code&gt; lists every tool's source and permission tier, with one-key disable.&lt;/p&gt;">
         <span class="fl">插件模式，一切皆插件</span>
         <p>MCP 服务、用户脚本、wasm 插件包走同一套契约（WIT + Component Model）接入，加能力不用动主程序；<code>/tools</code> 列出每个工具的来源和权限档，一键关闭。</p>
       </div>
-      <div class="feat-item reveal" data-en="&lt;span class=&quot;fl&quot;&gt;No skimping on hard work, no waste on trivia&lt;/span&gt;&lt;p&gt;Advanced for hard problems, main for the day-to-day, lite for trivia — each tier can point at its own provider, so cheap work never burns the expensive model. You set the cost.&lt;/p&gt;">
-        <span class="fl">重活不将就，琐事不浪费</span>
-        <p>重活上 advanced、日常用 main、琐事丢 lite，三档还能各配各的厂商——便宜活不烧贵模型，成本自己拿捏。</p>
-      </div>
-      <div class="feat-item reveal" data-en="&lt;span class=&quot;fl&quot;&gt;Clear permission boundaries&lt;/span&gt;&lt;p&gt;Three modes — full auto, confirm each write, read-only — auto and confirm switch at a keypress (read-only is a startup mode), and sub-agents inherit them. Risk-graded shell commands; secrets on disk only as &lt;code&gt;${ENV:VAR}&lt;/code&gt; references; the desktop agent can look and point, but asks every time before changing anything.&lt;/p&gt;">
-        <span class="fl">权限边界清楚</span>
-        <p>auto / ask 随时切（deny 是启动档），子 agent 跟随；shell 命令按风险分红黄绿，密钥只以 <code>${ENV:VAR}</code> 引用落盘；能看屏幕、挪指针，但凡改机器每次都问。</p>
+      <div class="feat-item reveal" data-en="&lt;span class=&quot;fl&quot;&gt;You set the cost and the boundaries&lt;/span&gt;&lt;p&gt;Advanced for hard problems, main for the day-to-day, lite for trivia — each tier can point at its own provider, so cheap work never burns the expensive model. Three permission modes (auto / ask / deny) switch at a keypress and sub-agents inherit them; shell commands are risk-graded and secrets land on disk only as &lt;code&gt;${ENV:VAR}&lt;/code&gt; references.&lt;/p&gt;">
+        <span class="fl">成本自己拿捏，边界写清楚</span>
+        <p>重活上 advanced、日常用 main、琐事丢 lite，三档还能各配各的厂商——便宜活不烧贵模型；auto / ask / deny 三档权限随时切、子 agent 跟随，shell 命令按风险分级，密钥只以 <code>${ENV:VAR}</code> 引用落盘。</p>
       </div>
     </div>
   </div>
@@ -765,20 +756,10 @@
     </p>
 
     <div class="why-grid">
-      <div class="why-card reveal" data-en="&lt;div class=&quot;icon&quot;&gt;server|CI|container&lt;/div&gt;&lt;h4&gt;At home in harsh places&lt;/h4&gt;&lt;p&gt;A single self-contained executable compiled from Rust — drop it into a server, a CI runner, a container and it runs, without hogging the system.&lt;/p&gt;">
-        <div class="icon">server|CI|container</div>
-        <h4>苛刻环境也从容</h4>
-        <p data-pretext>Rust 编出来的独立二进制，丢进服务器、CI、容器这些苛刻点的环境就能跑，本身不吃多少资源。</p>
-      </div>
-      <div class="why-card reveal" data-en="&lt;div class=&quot;icon&quot;&gt;no gc&lt;/div&gt;&lt;h4&gt;No jank, no crashes&lt;/h4&gt;&lt;p&gt;Typing, scrolling, token-by-token streaming all stay smooth — no GC pauses to surprise you. Memory and concurrency bugs are cleared at compile time by Rust, so it doesn&#x27;t drop the work halfway.&lt;/p&gt;">
-        <div class="icon">no gc</div>
-        <h4>不卡，也不崩</h4>
-        <p data-pretext>输入、滚动、逐 token 流式输出不卡帧，也没有 GC 停顿来打扰。内存和并发的低级错误，Rust 在编译期就替你清掉了，干活干到一半不掉链子。</p>
-      </div>
-      <div class="why-card reveal" data-en="&lt;div class=&quot;icon&quot;&gt;no bloat&lt;/div&gt;&lt;h4&gt;Hours in, still lean&lt;/h4&gt;&lt;p&gt;Hours-long sessions against big repos keep memory flat. It doesn&#x27;t get heavier the longer it runs.&lt;/p&gt;">
-        <div class="icon">no bloat</div>
-        <h4>跑一下午，不臃肿</h4>
-        <p data-pretext>连着开几个小时、对着大仓库，内存占用稳得住，不越用越沉。</p>
+      <div class="why-card reveal" data-en="&lt;div class=&quot;icon&quot;&gt;no gc|no bloat&lt;/div&gt;&lt;h4&gt;Light and steady, compiled in&lt;/h4&gt;&lt;p&gt;One Rust binary that drops into a server, a CI runner or a container and runs; no GC pauses, so typing, scrolling and token-by-token streaming stay smooth; hours-long sessions against big repos keep memory flat.&lt;/p&gt;">
+        <div class="icon">no gc|no bloat</div>
+        <h4>轻和稳，编译期就锁住</h4>
+        <p data-pretext>Rust 编出来的独立二进制，丢进服务器、CI、容器就能跑；没有 GC 停顿，输入、滚动、逐 token 流式输出都不卡帧；对着大仓库连开几小时，内存也稳得住。</p>
       </div>
       <div class="why-card reveal" data-en="&lt;div class=&quot;icon&quot;&gt;api_key&lt;/div&gt;&lt;h4&gt;Your models, your code&lt;/h4&gt;&lt;p&gt;Bring your own API key — switching providers is a one-line config change. Your code and keys stay on your machine, MIT OR Apache-2.0 licensed and yours to control.&lt;/p&gt;">
         <div class="icon">api_key</div>
@@ -798,8 +779,8 @@
     <div class="faq-list">
       <details class="reveal">
         <summary data-en="What is phimint, and how is it different from the AI coding tool I use today?&lt;span class=&quot;plus&quot;&gt;+&lt;/span&gt;">phimint 是什么？和我正在用的 AI 编程工具有什么不同？<span class="plus">+</span></summary>
-        <div class="answer" data-pretext data-en="One file, and the AI coding loop runs end to end.&lt;br&gt;A terminal AI coding agent written in Rust — no Node or Python to install; a bare 1-core 1-GB server and one &lt;code&gt;curl&lt;/code&gt; line get you going.&lt;br&gt;The key calls are yours: layout and options laid out side by side on a browser canvas, where a click is what counts; three model tiers, each pointed at your own provider on demand, secrets on disk only as references, and your code and data staying local. Open source, MIT OR Apache-2.0 licensed.">
-          一个文件，跑通 AI 编码闭环。<br>Rust 写的终端 AI 编程智能体，不装 Node、不配 Python——1 核 1G 的裸服务器，一行 <code>curl</code> 就能开工。<br>关键决定都在你手里：布局和方案并排摆进浏览器画布，点一个才算数；模型分三档按需各配各的厂商，密钥只以引用落盘，代码和数据留在本地，MIT OR Apache-2.0 开源。
+        <div class="answer" data-pretext data-en="One file, and the AI coding loop runs end to end. A terminal AI coding agent written in Rust — no Node or Python to install, one &lt;code&gt;curl&lt;/code&gt; line to get going. Your code, keys and data stay on your machine; the key calls are yours: options side by side on a browser canvas, three model tiers each pointed at its own provider.">
+          一个文件，跑通 AI 编码闭环。Rust 写的终端 AI 编程智能体，不装 Node、不配 Python，一行 <code>curl</code> 就能开工；代码、密钥和数据留在本地，关键决定（方案并排摆进浏览器画布、模型三档各配各的厂商）都在你手里，MIT OR Apache-2.0 开源。
         </div>
       </details>
       <details class="reveal">
@@ -809,27 +790,15 @@
         </div>
       </details>
       <details class="reveal">
-        <summary data-en="Which models are supported? Do I need a dedicated subscription?&lt;span class=&quot;plus&quot;&gt;+&lt;/span&gt;">支持哪些模型？需要买专用订阅吗？<span class="plus">+</span></summary>
-        <div class="answer" data-pretext data-en="No dedicated subscription. phimint takes your own API key: OpenAI, Anthropic, DeepSeek, Alibaba Cloud, Moonshot, Gemini, local Ollama models, and more. The main / lite / advanced tiers can each point at a different provider — pick the right price-performance per task.">
-          不需要专用订阅。phimint 接你自己的 API key：OpenAI、Anthropic、DeepSeek、阿里云、Moonshot、Gemini、Ollama 本地模型等都支持。main / lite / advanced 三档可以分别配不同厂商的模型，按任务挑性价比。
-        </div>
-      </details>
-      <details class="reveal">
-        <summary data-en="Is it free?&lt;span class=&quot;plus&quot;&gt;+&lt;/span&gt;">收费吗？<span class="plus">+</span></summary>
-        <div class="answer" data-pretext data-en="phimint itself is free and open source (MIT OR Apache-2.0). You only pay your model provider for API usage (or run a local model at zero cost). No hidden subscriptions.">
-          phimint 本身免费、开源（MIT OR Apache-2.0）。你只需要为所选模型厂商的 API 用量付费（或用本地模型，那就是零成本）。没有隐藏订阅。
-        </div>
-      </details>
-      <details class="reveal">
-        <summary data-en="Which platforms are supported?&lt;span class=&quot;plus&quot;&gt;+&lt;/span&gt;">支持哪些平台？<span class="plus">+</span></summary>
-        <div class="answer" data-pretext data-en="macOS, Linux, and Windows. Install via the one-line script (curl on macOS/Linux, &lt;code&gt;irm&lt;/code&gt; on Windows), Homebrew, Scoop, npm, or &lt;code&gt;cargo install phimint&lt;/code&gt;.">
-          macOS、Linux、Windows。安装方式可选一键脚本（macOS/Linux 用 curl，Windows 用 <code>irm</code>）、Homebrew、Scoop、npm 或 <code>cargo install phimint</code>。国内用户推荐用 Gitee 镜像源的安装脚本。
+        <summary data-en="Which models can I use, and what does it cost?&lt;span class=&quot;plus&quot;&gt;+&lt;/span&gt;">支持哪些模型？收费吗？<span class="plus">+</span></summary>
+        <div class="answer" data-pretext data-en="No dedicated subscription — phimint itself is free and open source (MIT OR Apache-2.0). It takes your own API key: OpenAI, Anthropic, DeepSeek, Alibaba Cloud, Moonshot, Gemini, local Ollama models and more, with the main / lite / advanced tiers each pointed at a different provider if you like. You pay only your provider for API usage, or nothing at all with a local model.">
+          不需要专用订阅，phimint 本身免费开源（MIT OR Apache-2.0）。接你自己的 API key：OpenAI、Anthropic、DeepSeek、阿里云、Moonshot、Gemini、Ollama 本地模型等都支持，main / lite / advanced 三档可分别配不同厂商。你只为所选厂商的 API 用量付费，用本地模型就是零成本。
         </div>
       </details>
       <details class="reveal">
         <summary data-en="How do I uninstall it?&lt;span class=&quot;plus&quot;&gt;+&lt;/span&gt;">怎么卸载？<span class="plus">+</span></summary>
-        <div class="answer" data-pretext data-en="One command removes it all: &lt;code&gt;phimint uninstall&lt;/code&gt; takes the binary back out through whichever channel installed it, then deletes &lt;code&gt;~/.phimint/&lt;/code&gt; — config (including the API key), sessions, history and notes. &lt;code&gt;--keep-data&lt;/code&gt; leaves that directory alone, &lt;code&gt;--yes&lt;/code&gt; skips the prompt. It also drops the PATH entry the installer added — the user-PATH entry on Windows, the marked block in your shell profile on Unix. If the binary is already gone, deleting &lt;code&gt;~/.phimint/&lt;/code&gt; by hand removes the data; the PATH entry is the one bit left to clean.">
-          一条命令卸干净：<code>phimint uninstall</code> 会按当初装它的方式移走二进制，再删掉 <code>~/.phimint/</code>——配置（含 API key）、会话、历史、笔记一起清掉。<code>--keep-data</code> 保留这个目录，<code>--yes</code> 跳过确认；还会清掉安装脚本加的 PATH——Windows 上是用户 PATH 条目，macOS/Linux 上是 shell 配置文件里的标记块。二进制已经不在了的话，手动删掉 <code>~/.phimint/</code> 是清数据，PATH 那一处要自己再清一下。
+        <div class="answer" data-pretext data-en="One command: &lt;code&gt;phimint uninstall&lt;/code&gt; pulls the binary out through whichever channel installed it, then deletes &lt;code&gt;~/.phimint/&lt;/code&gt; (config, sessions, history, notes); &lt;code&gt;--keep-data&lt;/code&gt; keeps the data directory, &lt;code&gt;--yes&lt;/code&gt; skips the prompt. Full detail in the &lt;a href=&quot;https://github.com/hibuka-labs/phimint/blob/main/docs/USAGE.md&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;user manual&lt;/a&gt;.">
+          一条命令卸干净：<code>phimint uninstall</code> 按当初装它的方式移走二进制，再删掉 <code>~/.phimint/</code>（配置、会话、历史、笔记）；<code>--keep-data</code> 保留数据目录，<code>--yes</code> 跳过确认。完整说明见<a href="https://github.com/hibuka-labs/phimint/blob/main/docs/USAGE.md" target="_blank" rel="noopener">使用手册</a>。
         </div>
       </details>
       <details class="reveal">
@@ -839,14 +808,8 @@
         </div>
       </details>
       <details class="reveal">
-        <summary data-en="Can you do team customization, private deployment, or technical support?&lt;span class=&quot;plus&quot;&gt;+&lt;/span&gt;">可以为团队定制、私有化部署或提供技术支持吗？<span class="plus">+</span></summary>
-        <div class="answer" data-pretext data-en="Yes. phimint is open source. For private deployment, custom development, integration, or support, write to &lt;a href=&quot;mailto:phimint@hibuka.com&quot;&gt;phimint@hibuka.com&lt;/a&gt; or join the conversation on &lt;a href=&quot;https://github.com/hibuka-labs/phimint/discussions&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;GitHub Discussions&lt;/a&gt; — usually a reply within one business day.">
-          可以。phimint 是开源产品，团队有私有化部署、定制开发、接入集成或技术支持的需求，欢迎直接联系：<a href="mailto:phimint@hibuka.com">phimint@hibuka.com</a>，或页尾扫码进<a href="https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=2f0u8290-e767-40bb-b37c-5eae9efeea10" target="_blank" rel="noopener">飞书群</a>直接聊。
-        </div>
-      </details>
-      <details class="reveal">
         <summary data-en="How do I contribute?&lt;span class=&quot;plus&quot;&gt;+&lt;/span&gt;">怎么参与贡献？<span class="plus">+</span></summary>
-        <div class="answer" data-pretext data-en="Issues and PRs are welcome on &lt;a href=&quot;https://github.com/hibuka-labs/phimint&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;GitHub&lt;/a&gt;, &lt;a href=&quot;https://gitee.com/chenkangzeng_admin/phimint&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;Gitee&lt;/a&gt; and &lt;a href=&quot;https://atomgit.com/hibuka-labs/phimint&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;AtomGit&lt;/a&gt;. Feature ideas, bug reports, and doc improvements all count.">
+        <div class="answer" data-pretext data-en="Issues and PRs are welcome on &lt;a href=&quot;https://github.com/hibuka-labs/phimint&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;GitHub&lt;/a&gt; — feature ideas, bug reports and doc improvements all count.">
           欢迎提 Issue 和 PR：<a href="https://github.com/hibuka-labs/phimint" target="_blank" rel="noopener">GitHub</a>、<a href="https://gitee.com/chenkangzeng_admin/phimint" target="_blank" rel="noopener">Gitee</a> 与 <a href="https://atomgit.com/hibuka-labs/phimint" target="_blank" rel="noopener">AtomGit</a> 仓库均开放。功能想法、bug 报告、文档改进都算贡献。
         </div>
       </details>
@@ -860,24 +823,7 @@
     <h2 class="reveal" data-en="Install it. Give it a task.">装上它，交给它一个任务</h2>
     <p class="lede reveal" data-en="Thirty seconds to install. Your next all-green delivery starts here.">三十秒安装。下一个编译测试全绿的交付，就从这里开始。</p>
 
-    <div class="install reveal" style="text-align: left;">
-      <div class="platform-row" role="group" aria-label="选择你的平台" data-en-aria="Choose your platform">
-        <button type="button" data-platform="windows" data-en="Windows">Windows</button>
-        <button type="button" data-platform="macos" data-en="macOS">macOS</button>
-        <button type="button" data-platform="linux" data-en="Linux">Linux</button>
-      </div>
-      <div class="install-tabs" role="tablist">
-        <button class="on" data-cmd="curl" role="tab" aria-selected="true">curl</button>
-        <button data-cmd="brew" role="tab" aria-selected="false">brew</button>
-        <button data-cmd="scoop" role="tab" aria-selected="false">scoop</button>
-        <button data-cmd="npm" role="tab" aria-selected="false">npm</button>
-        <button data-cmd="cargo" role="tab" aria-selected="false">cargo</button>
-      </div>
-      <div class="install-cmd">
-        <code class="cmd-text"><span class="p">$ </span><span class="hl">curl -fsSL https://gitee.com/chenkangzeng_admin/phimint/releases/download/latest/install.sh | PHIMINT_MIRROR=gitee bash</span></code>
-        <button class="copy" aria-label="复制安装命令" data-en="Copy" data-en-aria="Copy install command">复制</button>
-      </div>
-    </div>
+    <p class="lede reveal"><code>curl -fsSL https://gitee.com/chenkangzeng_admin/phimint/releases/download/latest/install.sh | PHIMINT_MIRROR=gitee bash</code></p>
 
     <div class="final-actions reveal">
       <a class="btn btn-ghost" href="https://github.com/hibuka-labs/phimint" target="_blank" rel="noopener">★ GitHub</a>

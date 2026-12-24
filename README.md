@@ -1,6 +1,6 @@
 # phimint
 
-**English** · [中文](https://atomgit.com/hibuka-labs/phimint)
+**English** · [中文](https://gitee.com/chenkangzeng_admin/phimint)
 
 **Pronounced** `/ˈfaɪmɪnt/` ("fie-mint", phi + mint).
 
@@ -24,7 +24,6 @@ Built on [phi-agent](https://docs.phiagent.dev/) — the agent runtime ships as 
 [![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](https://github.com/hibuka-labs/phimint/releases)
 [![GitHub downloads](https://img.shields.io/github/downloads/hibuka-labs/phimint/total)](https://github.com/hibuka-labs/phimint/releases)
 [![GitHub stars](https://img.shields.io/github/stars/hibuka-labs/phimint)](https://github.com/hibuka-labs/phimint/stargazers)
-[![AtomGit stars](https://atomgit.com/hibuka-labs/phimint/star/new_badge.svg)](https://atomgit.com/hibuka-labs/phimint)
 [![Feishu group](https://img.shields.io/badge/Feishu%20group-join-blue)](https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=2f0u8290-e767-40bb-b37c-5eae9efeea10)
 
 <a href="https://github.com/hibuka-labs/phimint/releases/download/readme-assets/phimint-demo-30s.mp4"><img src="https://github.com/hibuka-labs/phimint/releases/download/readme-assets/phimint-demo-30s.webp" alt="phimint demo — a real 30-second session at 1x speed: install, ask, learn what broke, auto-fix, tests green"></a>
@@ -321,8 +320,7 @@ GitHub Issues — [hibuka-labs/phimint](https://github.com/hibuka-labs/phimint/i
 [Discussions](https://github.com/hibuka-labs/phimint/discussions)
 
 Project page: [hibuka-labs.github.io/phimint](https://hibuka-labs.github.io/phimint/) —
-English / [中文](https://hibuka-labs.github.io/phimint/zh/). China mirrors (Chinese README
-and manual): [Gitee](https://gitee.com/chenkangzeng_admin/phimint) ·
-[AtomGit](https://atomgit.com/hibuka-labs/phimint).
+English / [中文](https://hibuka-labs.github.io/phimint/zh/). China mirror (Chinese README
+and manual): [Gitee](https://gitee.com/chenkangzeng_admin/phimint).
 
 If you find phimint useful, a ⭐ helps others discover it.

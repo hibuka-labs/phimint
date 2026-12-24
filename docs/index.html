@@ -302,6 +302,9 @@
     font-family: var(--mono); font-size: 15px; font-weight: 700; color: var(--text);
   }
   .trust-item span { font-size: 12.5px; color: var(--dim); font-family: var(--mono); }
+  .press { padding: 20px 0 0; text-align: center; font-size: 13.5px; color: var(--dim); }
+  .press a { color: var(--mint); border-bottom: 1px solid var(--line); padding-bottom: 1px; }
+  .press a:hover { border-bottom-color: var(--mint); }
 
   /* ============ Story blocks ============ */
   .story { display: grid; grid-template-columns: 1fr 1.15fr; gap: 64px; align-items: center; }
@@ -588,7 +591,7 @@
   "applicationSubCategory": "AI coding agent",
   "operatingSystem": "macOS, Linux, Windows",
   "isAccessibleForFree": true,
-  "license": "MIT OR Apache-2.0",
+  "license": "https://opensource.org/licenses/MIT",
   "codeRepository": "https://github.com/hibuka-labs/phimint",
   "downloadUrl": "https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
@@ -638,17 +641,17 @@
 <!-- ============ HERO ============ -->
 <section class="hero">
   <div class="wrap">
-    <div class="tag reveal"><span class="dot"></span> v0.15.0 released · MIT OR Apache-2.0 licensed · macOS / Linux / Windows</div>
+    <div class="tag reveal"><span class="dot"></span> MIT OR Apache-2.0 licensed · macOS · Linux · Windows</div>
     <h1 class="wordmark reveal">phimint</h1>
     <p class="tagline reveal">Open-source AI coding agent</p>
-    <p class="sub reveal" data-pretext>A terminal AI coding agent written in Rust — no Node.js or Python, one binary to download, and 1 core with 1 GB of RAM runs a full coding task.</p>
+    <p class="sub reveal" data-pretext>A terminal AI coding agent written in Rust — one binary to download, no Node.js or Python to install.</p>
 
     <!-- Install tabs -->
     <div class="install reveal">
       <div class="platform-row" role="group" aria-label="Choose your platform">
-        <button type="button" data-platform="windows" data-en="Windows">Windows</button>
-        <button type="button" data-platform="macos" data-en="macOS">macOS</button>
-        <button type="button" data-platform="linux" data-en="Linux">Linux</button>
+        <button type="button" data-platform="windows">Windows</button>
+        <button type="button" data-platform="macos">macOS</button>
+        <button type="button" data-platform="linux">Linux</button>
       </div>
       <div class="install-tabs" role="tablist">
         <button class="on" data-cmd="curl" role="tab" aria-selected="true">curl</button>
@@ -689,8 +692,9 @@
     <div class="trust-item reveal"><b>3 platforms</b><span>macOS · Linux · Windows</span></div>
     <div class="trust-item reveal"><b>MIT OR Apache-2.0</b><span>open source, you stay in control</span></div>
     <div class="trust-item reveal"><b>Rust</b><span>edition 2024 · single binary</span></div>
-    <div class="trust-item reveal"><b>v0.15.0</b><span>2026-11 · shipping steadily</span></div>
   </div>
+  
+  
 </div>
 
 <!-- ============ STORY ×3 ============ -->
@@ -704,11 +708,9 @@
       <div class="feat-item reveal"><span class="fl">Light by nature, just one file</span><p>A single self-contained Rust executable with zero runtime dependencies — no Node, no Python. SSH onto a bare 1-core 1-GB server, one <code>curl</code> line, and you're in a full coding session.</p></div>
       <div class="feat-item reveal"><span class="fl">Native LSP fast inner loop</span><p>Attaches the right language server per project (rust-analyzer / TypeScript / clangd…); <code>file:line:col</code> diagnostics land right after an edit, no full rebuild. A tree-sitter repo map plus ripgrep pulls context on demand instead of stuffing the repo into the window.</p></div>
       <div class="feat-item reveal"><span class="fl">CodeAct does the grunt work</span><p>Bulk renames and data wrangling ride one Python script instead of a long chain of single-purpose tool calls. The session is resident: variables and functions survive across calls, and intermediate data stays local instead of round-tripping the model — fewer round-trips is where the tokens are saved. Works fine without Python.</p></div>
-      <div class="feat-item reveal"><span class="fl">Parallel sub-agents</span><p>Splits hard problems into parallel slices for read-only investigators (write capability requested per spawn); full reports arrive batched at the turn boundary, no polling — the task panel tracks each one live.</p></div>
-      <div class="feat-item reveal"><span class="fl">UI &amp; product design support</span><p>For layout and option trade-offs, candidates are laid out side by side on a browser canvas — your click comes back as a real user turn, the agent never decides for you. Conceptual questions go through a terminal picker (2–4 options).</p></div>
+      <div class="feat-item reveal"><span class="fl">Parallel sub-agents, and the call stays yours</span><p>Hard problems split into parallel read-only investigations (write capability requested per spawn), reports batched at the turn boundary; for layout and option trade-offs the candidates sit side by side on a browser canvas — your click is the real user turn, the agent never decides for you.</p></div>
       <div class="feat-item reveal"><span class="fl">Plugin model: everything is a plugin</span><p>MCP servers, user scripts and wasm packs all plug in behind the same contract (WIT + Component Model), so adding capability never means touching the core. <code>/tools</code> lists every tool's source and permission tier, with one-key disable.</p></div>
-      <div class="feat-item reveal"><span class="fl">No skimping on hard work, no waste on trivia</span><p>Advanced for hard problems, main for the day-to-day, lite for trivia — each tier can point at its own provider, so cheap work never burns the expensive model. You set the cost.</p></div>
-      <div class="feat-item reveal"><span class="fl">Clear permission boundaries</span><p>Three modes — full auto, confirm each write, read-only — auto and confirm switch at a keypress (read-only is a startup mode), and sub-agents inherit them. Risk-graded shell commands; secrets on disk only as <code>${ENV:VAR}</code> references; the desktop agent can look and point, but asks every time before changing anything.</p></div>
+      <div class="feat-item reveal"><span class="fl">You set the cost and the boundaries</span><p>Advanced for hard problems, main for the day-to-day, lite for trivia — each tier can point at its own provider, so cheap work never burns the expensive model. Three permission modes (auto / ask / deny) switch at a keypress and sub-agents inherit them; shell commands are risk-graded and secrets land on disk only as <code>${ENV:VAR}</code> references.</p></div>
     </div>
   </div>
 </section>
@@ -721,9 +723,7 @@
     <p class="lede reveal" data-pretext>A dependable colleague isn't just one that does good work — it's one still going strong after an afternoon: no jank, no crashes, no bloat. Light and steady are compiled in — written in pure Rust. And everything stays yours: your models, your code.</p>
 
     <div class="why-grid">
-      <div class="why-card reveal"><div class="icon">server|CI|container</div><h4>At home in harsh places</h4><p>A single self-contained executable compiled from Rust — drop it into a server, a CI runner, a container and it runs, without hogging the system.</p></div>
-      <div class="why-card reveal"><div class="icon">no gc</div><h4>No jank, no crashes</h4><p>Typing, scrolling, token-by-token streaming all stay smooth — no GC pauses to surprise you. Memory and concurrency bugs are cleared at compile time by Rust, so it doesn't drop the work halfway.</p></div>
-      <div class="why-card reveal"><div class="icon">no bloat</div><h4>Hours in, still lean</h4><p>Hours-long sessions against big repos keep memory flat. It doesn't get heavier the longer it runs.</p></div>
+      <div class="why-card reveal"><div class="icon">no gc|no bloat</div><h4>Light and steady, compiled in</h4><p>One Rust binary that drops into a server, a CI runner or a container and runs; no GC pauses, so typing, scrolling and token-by-token streaming stay smooth; hours-long sessions against big repos keep memory flat.</p></div>
       <div class="why-card reveal"><div class="icon">api_key</div><h4>Your models, your code</h4><p>Bring your own API key — switching providers is a one-line config change. Your code and keys stay on your machine, MIT OR Apache-2.0 licensed and yours to control.</p></div>
     </div>
   </div>
@@ -738,39 +738,27 @@
     <div class="faq-list">
       <details class="reveal">
         <summary>What is phimint, and how is it different from the AI coding tool I use today?<span class="plus">+</span></summary>
-        <div class="answer" data-pretext>One file, and the AI coding loop runs end to end.<br>A terminal AI coding agent written in Rust — no Node or Python to install; a bare 1-core 1-GB server and one <code>curl</code> line get you going.<br>The key calls are yours: layout and options laid out side by side on a browser canvas, where a click is what counts; three model tiers, each pointed at your own provider on demand, secrets on disk only as references, and your code and data staying local. Open source, MIT OR Apache-2.0 licensed.</div>
+        <div class="answer" data-pretext>One file, and the AI coding loop runs end to end. A terminal AI coding agent written in Rust — no Node or Python to install, one <code>curl</code> line to get going. Your code, keys and data stay on your machine; the key calls are yours: options side by side on a browser canvas, three model tiers each pointed at its own provider.</div>
       </details>
       <details class="reveal">
         <summary>Can I keep using my existing .claude/skills?<span class="plus">+</span></summary>
         <div class="answer" data-pretext>Yes. Skills in <code>.claude/skills</code> work as they are — call them with <code>/skill-name args</code>. Your existing skill library comes along as is, no rewrites.</div>
       </details>
       <details class="reveal">
-        <summary>Which models are supported? Do I need a dedicated subscription?<span class="plus">+</span></summary>
-        <div class="answer" data-pretext>No dedicated subscription. phimint takes your own API key: OpenAI, Anthropic, DeepSeek, Alibaba Cloud, Moonshot, Gemini, local Ollama models, and more. The main / lite / advanced tiers can each point at a different provider — pick the right price-performance per task.</div>
-      </details>
-      <details class="reveal">
-        <summary>Is it free?<span class="plus">+</span></summary>
-        <div class="answer" data-pretext>phimint itself is free and open source (MIT OR Apache-2.0). You only pay your model provider for API usage (or run a local model at zero cost). No hidden subscriptions.</div>
-      </details>
-      <details class="reveal">
-        <summary>Which platforms are supported?<span class="plus">+</span></summary>
-        <div class="answer" data-pretext>macOS, Linux, and Windows. Install via the one-line script (curl on macOS/Linux, <code>irm</code> on Windows), Homebrew, Scoop, npm, or <code>cargo install phimint</code>.</div>
+        <summary>Which models can I use, and what does it cost?<span class="plus">+</span></summary>
+        <div class="answer" data-pretext>No dedicated subscription — phimint itself is free and open source (MIT OR Apache-2.0). It takes your own API key: OpenAI, Anthropic, DeepSeek, Alibaba Cloud, Moonshot, Gemini, local Ollama models and more, with the main / lite / advanced tiers each pointed at a different provider if you like. You pay only your provider for API usage, or nothing at all with a local model.</div>
       </details>
       <details class="reveal">
         <summary>How do I uninstall it?<span class="plus">+</span></summary>
-        <div class="answer" data-pretext>One command removes it all: <code>phimint uninstall</code> takes the binary back out through whichever channel installed it, then deletes <code>~/.phimint/</code> — config (including the API key), sessions, history and notes. <code>--keep-data</code> leaves that directory alone, <code>--yes</code> skips the prompt. It also drops the PATH entry the installer added — the user-PATH entry on Windows, the marked block in your shell profile on Unix. If the binary is already gone, deleting <code>~/.phimint/</code> by hand removes the data; the PATH entry is the one bit left to clean.</div>
+        <div class="answer" data-pretext>One command: <code>phimint uninstall</code> pulls the binary out through whichever channel installed it, then deletes <code>~/.phimint/</code> (config, sessions, history, notes); <code>--keep-data</code> keeps the data directory, <code>--yes</code> skips the prompt. Full detail in the <a href="https://github.com/hibuka-labs/phimint/blob/main/docs/USAGE.md" target="_blank" rel="noopener">user manual</a>.</div>
       </details>
       <details class="reveal">
         <summary>Is my code or data uploaded?<span class="plus">+</span></summary>
         <div class="answer" data-pretext>No. phimint runs on your machine, with config and keys under <code>~/.phimint/</code>. Only the conversation and tool results go to your chosen model provider; phimint itself never stores or relays your code. Data-sensitive teams can run a local Ollama model for a fully closed loop.</div>
       </details>
       <details class="reveal">
-        <summary>Can you do team customization, private deployment, or technical support?<span class="plus">+</span></summary>
-        <div class="answer" data-pretext>Yes. phimint is open source. For private deployment, custom development, integration, or support, write to <a href="mailto:phimint@hibuka.com">phimint@hibuka.com</a> or join the conversation on <a href="https://github.com/hibuka-labs/phimint/discussions" target="_blank" rel="noopener">GitHub Discussions</a> — usually a reply within one business day.</div>
-      </details>
-      <details class="reveal">
         <summary>How do I contribute?<span class="plus">+</span></summary>
-        <div class="answer" data-pretext>Issues and PRs are welcome on <a href="https://github.com/hibuka-labs/phimint" target="_blank" rel="noopener">GitHub</a>. Feature ideas, bug reports, and doc improvements all count.</div>
+        <div class="answer" data-pretext>Issues and PRs are welcome on <a href="https://github.com/hibuka-labs/phimint" target="_blank" rel="noopener">GitHub</a> — feature ideas, bug reports and doc improvements all count.</div>
       </details>
     </div>
   </div>
@@ -782,24 +770,7 @@
     <h2 class="reveal">Install it. Give it a task.</h2>
     <p class="lede reveal">Thirty seconds to install. Your next all-green delivery starts here.</p>
 
-    <div class="install reveal" style="text-align: left;">
-      <div class="platform-row" role="group" aria-label="Choose your platform">
-        <button type="button" data-platform="windows" data-en="Windows">Windows</button>
-        <button type="button" data-platform="macos" data-en="macOS">macOS</button>
-        <button type="button" data-platform="linux" data-en="Linux">Linux</button>
-      </div>
-      <div class="install-tabs" role="tablist">
-        <button class="on" data-cmd="curl" role="tab" aria-selected="true">curl</button>
-        <button data-cmd="brew" role="tab" aria-selected="false">brew</button>
-        <button data-cmd="scoop" role="tab" aria-selected="false">scoop</button>
-        <button data-cmd="npm" role="tab" aria-selected="false">npm</button>
-        <button data-cmd="cargo" role="tab" aria-selected="false">cargo</button>
-      </div>
-      <div class="install-cmd">
-        <code class="cmd-text"><span class="p">$ </span><span class="hl">curl -fsSL https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh | bash</span></code>
-        <button class="copy" aria-label="Copy install command">Copy</button>
-      </div>
-    </div>
+    <p class="lede reveal"><code>curl -fsSL https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh | bash</code></p>
 
     <div class="final-actions reveal">
       <a class="btn btn-ghost" href="https://github.com/hibuka-labs/phimint" target="_blank" rel="noopener">★ GitHub</a>
@@ -846,7 +817,9 @@
         <h5>Resources</h5>
         <a href="https://github.com/hibuka-labs/phimint#readme" target="_blank" rel="noopener">Docs</a>
         <a href="https://github.com/hibuka-labs/phimint" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://atomgit.com/hibuka-labs/phimint" target="_blank" rel="noopener">AtomGit</a>
+        
+        
+        
         <a href="https://github.com/hibuka-labs/phimint/releases" target="_blank" rel="noopener">Releases</a>
       </div>
       <div class="foot-col">
@@ -899,9 +872,15 @@ window.Pretext = {walkLineRanges:$1,setLocale:D1,profilePrepare:V1,prepareWithSe
   var COMMANDS = {
     curl: function (platform) {
       if (platform === "windows") {
-        return "irm https://github.com/hibuka-labs/phimint/releases/latest/download/install.ps1 | iex";
+        return L(
+          "$env:PHIMINT_MIRROR='gitee'; irm https://gitee.com/chenkangzeng_admin/phimint/releases/download/latest/install.ps1 | iex",
+          "irm https://github.com/hibuka-labs/phimint/releases/latest/download/install.ps1 | iex"
+        );
       }
-      return "curl -fsSL https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh | bash";
+      return L(
+        "curl -fsSL https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh | bash",
+        "curl -fsSL https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh | bash"
+      );
     },
     brew:  "brew install hibuka-labs/phimint/phimint",
     // winget: the manifest is ready but the package is not merged into
