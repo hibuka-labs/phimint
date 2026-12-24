@@ -5,6 +5,15 @@
 # tail. The file is a skill body, not a shell script: LF for it, and only it.
 src/assets/design-canvas/SKILL.md text eol=lf
 
+# The system-prompt bodies are embedded with include_str! and measured by
+# character count (src/agent/tests/tool_face.rs pins the wire budget against
+# the composed prompt). A CRLF checkout adds one character per line — 59 for
+# the balanced prompt, which is the shipped default — so the Windows job
+# measures 14 072 characters where every other platform measures 14 013, and
+# the pin fails on the platform that never got the value right. The prompt
+# bodies are wire payloads, not shell scripts: LF for them, and only them.
+src/agent/prompt/*.txt text eol=lf
+
 # The eval fixtures are compared BYTE-identical (checks.rs
 # `FileEqualsExpected` / `TreeUnchanged`), and the workspace side is written
 # with the platform's own tools (`\n` as-is). A CRLF checkout rewrites the

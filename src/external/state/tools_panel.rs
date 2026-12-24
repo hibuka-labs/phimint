@@ -426,3 +426,283 @@ pub(crate) fn filter_from_token(token: &str) -> Option<ToolsFilter> {
     };
     Some(filter)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(name: &str, source: &str, mode: &'static str, state: &'static str) -> Row {
+        Row {
+            name: name.to_string(),
+            source: source.to_string(),
+            mode,
+            state,
+            calls: None,
+            failed: false,
+            last_used: "never".to_string(),
+        }
+    }
+
+    fn rows(n: usize) -> Vec<Row> {
+        (0..n)
+            .map(|i| row(&format!("tool{i:02}"), "builtin", "resident", "live"))
+            .collect()
+    }
+
+    // ── The token grammar ────────────────────────────────────────────────
+
+    #[test]
+    fn every_known_word_maps_to_its_filter() {
+        let pairs = [
+            ("live", ToolsFilter::Live),
+            ("dormant", ToolsFilter::Dormant),
+            ("off", ToolsFilter::Off),
+            ("resident", ToolsFilter::Resident),
+            ("on-demand", ToolsFilter::OnDemand),
+            ("triggered", ToolsFilter::Triggered),
+            ("never", ToolsFilter::Never),
+            ("failing", ToolsFilter::Failing),
+            ("unknown", ToolsFilter::Unknown),
+        ];
+        for (word, want) in pairs {
+            assert_eq!(filter_from_token(word), Some(want.clone()), "{word}");
+        }
+    }
+
+    #[test]
+    fn all_is_recognized_as_no_filter() {
+        assert_eq!(filter_from_token("all"), Some(ToolsFilter::None));
+    }
+
+    #[test]
+    fn an_empty_tail_is_no_filter() {
+        assert_eq!(filter_from_token(""), Some(ToolsFilter::None));
+    }
+
+    #[test]
+    fn an_unknown_word_falls_back_to_a_prefix() {
+        assert_eq!(
+            filter_from_token("mcp.notion"),
+            Some(ToolsFilter::Prefix("mcp.notion".to_string()))
+        );
+    }
+
+    // ── The filter label ─────────────────────────────────────────────────
+
+    #[test]
+    fn every_filter_has_a_word() {
+        let pairs = [
+            (ToolsFilter::None, "all"),
+            (ToolsFilter::Live, "live"),
+            (ToolsFilter::Dormant, "dormant"),
+            (ToolsFilter::Off, "off"),
+            (ToolsFilter::Resident, "resident"),
+            (ToolsFilter::OnDemand, "on-demand"),
+            (ToolsFilter::Triggered, "triggered"),
+            (ToolsFilter::Never, "never"),
+            (ToolsFilter::Failing, "failing"),
+            (ToolsFilter::Unknown, "unknown"),
+        ];
+        for (filter, want) in pairs {
+            assert_eq!(filter_word(&filter), want);
+        }
+    }
+
+    #[test]
+    fn a_prefix_filter_names_its_source() {
+        let filter = ToolsFilter::Prefix("mcp.notion".to_string());
+        assert_eq!(filter_word(&filter), "source mcp.notion");
+    }
+
+    // ── The header ───────────────────────────────────────────────────────
+
+    #[test]
+    fn the_header_always_carries_the_total() {
+        let line = header_line("default", 12, 0, 0, 0);
+        assert!(line.contains("12 tools"), "{line}");
+        assert!(!line.contains("live"), "{line}");
+        assert!(!line.contains("dormant"), "{line}");
+        assert!(!line.contains("off"), "{line}");
+    }
+
+    #[test]
+    fn the_header_shows_only_the_non_zero_segments() {
+        let line = header_line("default", 12, 7, 0, 5);
+        assert!(line.contains("7 live"), "{line}");
+        assert!(!line.contains("dormant"), "{line}");
+        assert!(line.contains("5 off"), "{line}");
+    }
+
+    // ── Paging ───────────────────────────────────────────────────────────
+
+    #[test]
+    fn at_or_below_the_threshold_everything_prints_and_nothing_is_said_about_paging() {
+        let all = rows(PAGE_SIZE);
+        let refs: Vec<&Row> = all.iter().collect();
+        let view = ToolsView::default();
+        let (page_rows, footer) = paginate(&refs, &view, PAGE_SIZE);
+        assert_eq!(page_rows.len(), PAGE_SIZE);
+        assert!(footer.is_none(), "{footer:?}");
+    }
+
+    #[test]
+    fn above_the_threshold_the_footer_names_the_next_page() {
+        let all = rows(PAGE_SIZE + 1);
+        let refs: Vec<&Row> = all.iter().collect();
+        let view = ToolsView::default();
+        let (page_rows, footer) = paginate(&refs, &view, PAGE_SIZE + 1);
+        assert_eq!(page_rows.len(), PAGE_SIZE);
+        let footer = footer.unwrap();
+        assert!(footer.contains("page 1/2"), "{footer}");
+        assert!(footer.contains("/tools 2 for next"), "{footer}");
+    }
+
+    #[test]
+    fn a_page_past_the_end_clamps_to_the_last_page() {
+        let all = rows(PAGE_SIZE + 1);
+        let refs: Vec<&Row> = all.iter().collect();
+        let view = ToolsView {
+            filter: ToolsFilter::None,
+            page: 99,
+            all: false,
+        };
+        let (page_rows, footer) = paginate(&refs, &view, PAGE_SIZE + 1);
+        assert_eq!(page_rows.len(), 1);
+        let footer = footer.unwrap();
+        assert!(footer.contains("page 2/2"), "{footer}");
+        assert!(footer.contains("/tools 1 for first"), "{footer}");
+    }
+
+    #[test]
+    fn the_all_mode_prints_everything_and_names_no_page() {
+        let all = rows(PAGE_SIZE + 1);
+        let refs: Vec<&Row> = all.iter().collect();
+        let view = ToolsView {
+            filter: ToolsFilter::None,
+            page: 1,
+            all: true,
+        };
+        let (page_rows, footer) = paginate(&refs, &view, PAGE_SIZE + 1);
+        assert_eq!(page_rows.len(), PAGE_SIZE + 1);
+        let footer = footer.unwrap();
+        assert!(!footer.contains("per page"), "{footer}");
+        assert!(footer.contains("all"), "{footer}");
+    }
+
+    // ── Row selection ────────────────────────────────────────────────────
+
+    #[test]
+    fn the_filters_select_by_state() {
+        let live = row("a", "builtin", "resident", "live");
+        let dormant = row("b", "builtin", "resident", "dormant");
+        let off = row("c", "builtin", "resident", "off");
+        assert!(filter_matches(&ToolsFilter::Live, &live));
+        assert!(!filter_matches(&ToolsFilter::Live, &dormant));
+        assert!(filter_matches(&ToolsFilter::Dormant, &dormant));
+        assert!(filter_matches(&ToolsFilter::Off, &off));
+    }
+
+    #[test]
+    fn the_filters_select_by_mode() {
+        let resident = row("a", "builtin", "resident", "live");
+        let on_demand = row("b", "builtin", "on demand", "live");
+        let triggered = row("c", "builtin", "triggered", "live");
+        assert!(filter_matches(&ToolsFilter::Resident, &resident));
+        assert!(filter_matches(&ToolsFilter::OnDemand, &on_demand));
+        assert!(filter_matches(&ToolsFilter::Triggered, &triggered));
+        assert!(!filter_matches(&ToolsFilter::Resident, &on_demand));
+    }
+
+    #[test]
+    fn the_never_filter_selects_a_tool_with_zero_calls() {
+        let mut r = row("a", "builtin", "resident", "live");
+        r.calls = Some(0);
+        assert!(filter_matches(&ToolsFilter::Never, &r));
+        r.calls = Some(3);
+        assert!(!filter_matches(&ToolsFilter::Never, &r));
+    }
+
+    #[test]
+    fn the_failing_filter_selects_the_failed_rows() {
+        let mut r = row("a", "builtin", "resident", "live");
+        assert!(!filter_matches(&ToolsFilter::Failing, &r));
+        r.failed = true;
+        assert!(filter_matches(&ToolsFilter::Failing, &r));
+    }
+
+    #[test]
+    fn the_unknown_filter_selects_the_unknown_source() {
+        let unknown = row("a", UNKNOWN_LABEL, "resident", "live");
+        assert!(filter_matches(&ToolsFilter::Unknown, &unknown));
+        let builtin = row("b", "builtin", "resident", "live");
+        assert!(!filter_matches(&ToolsFilter::Unknown, &builtin));
+    }
+
+    #[test]
+    fn a_prefix_filter_matches_the_name_or_the_source() {
+        let r = row("mcp.notion.search", "mcp.notion.*", "resident", "live");
+        assert!(filter_matches(
+            &ToolsFilter::Prefix("mcp.notion".to_string()),
+            &r
+        ));
+        let script = row("script.build", "script.build", "resident", "live");
+        assert!(filter_matches(
+            &ToolsFilter::Prefix("script.".to_string()),
+            &script
+        ));
+        assert!(!filter_matches(
+            &ToolsFilter::Prefix("mcp.".to_string()),
+            &script
+        ));
+    }
+
+    #[test]
+    fn the_no_filter_selects_everything() {
+        let r = row("a", "builtin", "resident", "live");
+        assert!(filter_matches(&ToolsFilter::None, &r));
+    }
+
+    // ── The failed-tool set ──────────────────────────────────────────────
+
+    #[test]
+    fn the_failed_set_is_empty_without_metrics() {
+        assert!(failed_tool_set(None).is_empty());
+    }
+
+    #[test]
+    fn the_failed_set_collects_the_tools_of_a_failing_turn() {
+        let mut metrics = phi_telemetry::SessionMetrics::new(
+            "s1".to_string(),
+            "n1".to_string(),
+            "test-model".to_string(),
+        );
+        let mut turn = phi_telemetry::TurnMetrics::new(
+            1,
+            "2026-12-24T00:00:00Z".to_string(),
+            10,
+            "test-model".to_string(),
+            "go".to_string(),
+            phi_telemetry::TurnOutcome::ToolCalls,
+        );
+        turn.tools_used = vec!["Shell".to_string(), "Read".to_string()];
+        turn.tool_failed = 1;
+        metrics.turns.push(turn);
+        // A green turn contributes nothing.
+        let mut green = phi_telemetry::TurnMetrics::new(
+            2,
+            "2026-12-24T00:00:01Z".to_string(),
+            10,
+            "test-model".to_string(),
+            "go".to_string(),
+            phi_telemetry::TurnOutcome::ToolCalls,
+        );
+        green.tools_used = vec!["Write".to_string()];
+        green.tool_failed = 0;
+        metrics.turns.push(green);
+
+        let failed = failed_tool_set(Some(&metrics));
+        assert!(failed.contains("Shell"), "{failed:?}");
+        assert!(failed.contains("Read"), "{failed:?}");
+        assert!(!failed.contains("Write"), "{failed:?}");
+    }
+}

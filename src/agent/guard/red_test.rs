@@ -69,11 +69,14 @@ pub fn detect_runner(command: &str) -> Option<&'static str> {
     if c.contains("make test") || c.contains("make check") {
         return Some("make");
     }
-    if c.contains("go test") {
-        return Some("go-test");
-    }
+    // `cargo test` is checked BEFORE `go test`: "cargo test" ends with
+    // "go test", so the Go branch would otherwise swallow every cargo run
+    // and label it "go-test".
     if c.contains("cargo test") {
         return Some("cargo-test");
+    }
+    if c.contains("go test") {
+        return Some("go-test");
     }
     if c.contains("dotnet test") {
         return Some("dotnet-test");
@@ -518,5 +521,296 @@ mod tests {
                 .after_call_hint("Shell", &args, &contents("10 examples, 0 failures"), &ctx)
                 .is_none()
         );
+    }
+
+    // ── Runner detection: one case per runner family ─────────────────────
+    //
+    // The detection table is the guard's whole trigger surface: a runner
+    // that is not recognized never fires, and a runner that is recognized
+    // under the wrong name tells the model the wrong thing ("[go-test]" for
+    // a cargo run). Each family gets its own case so a new branch cannot
+    // silently shadow an old one.
+
+    #[test]
+    fn pytest_and_py_test_are_detected() {
+        assert_eq!(detect_runner("pytest tests/"), Some("pytest"));
+        assert_eq!(detect_runner("py.test tests/unit"), Some("pytest"));
+    }
+
+    #[test]
+    fn ruby_minitest_is_detected() {
+        assert_eq!(
+            detect_runner("bundle exec ruby -Itest test/test_site.rb"),
+            Some("minitest")
+        );
+    }
+
+    #[test]
+    fn django_runtests_is_detected() {
+        assert_eq!(
+            detect_runner("python manage.py runtests.py"),
+            Some("django-tests")
+        );
+    }
+
+    #[test]
+    fn rspec_ctest_and_jest_are_detected() {
+        assert_eq!(
+            detect_runner("bundle exec rspec spec/zip_spec.rb"),
+            Some("rspec")
+        );
+        assert_eq!(detect_runner("ctest --test-dir build"), Some("ctest"));
+        assert_eq!(detect_runner("npx jest packages/docs"), Some("jest"));
+    }
+
+    #[test]
+    fn vitest_and_mocha_are_detected() {
+        assert_eq!(detect_runner("npx vitest run"), Some("vitest"));
+        assert_eq!(detect_runner("npx mocha test/"), Some("mocha"));
+    }
+
+    #[test]
+    fn phpunit_is_detected() {
+        assert_eq!(
+            detect_runner("php vendor/bin/phpunit tests/FooTest.php"),
+            Some("phpunit")
+        );
+    }
+
+    #[test]
+    fn the_node_test_family_is_detected() {
+        assert_eq!(detect_runner("npm test"), Some("node-test"));
+        assert_eq!(detect_runner("npm run test"), Some("node-test"));
+        assert_eq!(detect_runner("yarn test"), Some("node-test"));
+        assert_eq!(detect_runner("pnpm test"), Some("node-test"));
+    }
+
+    #[test]
+    fn make_test_and_make_check_are_detected() {
+        assert_eq!(detect_runner("make test"), Some("make"));
+        assert_eq!(detect_runner("make check"), Some("make"));
+    }
+
+    #[test]
+    fn cargo_test_is_not_mislabeled_as_go_test() {
+        // "cargo test" ends with the substring "go test" — the cargo branch
+        // must come first or every cargo run is reported as a Go run.
+        assert_eq!(detect_runner("cargo test"), Some("cargo-test"));
+        assert_eq!(
+            detect_runner("cargo test -p ruff --lib x"),
+            Some("cargo-test")
+        );
+        assert_eq!(detect_runner("go test ./..."), Some("go-test"));
+    }
+
+    #[test]
+    fn dotnet_test_is_detected() {
+        assert_eq!(detect_runner("dotnet test"), Some("dotnet-test"));
+    }
+
+    #[test]
+    fn the_redis_runtest_is_detected() {
+        assert_eq!(
+            detect_runner("cd /testbed && ./runtest --single unit/type/x"),
+            Some("redis-tests")
+        );
+    }
+
+    #[test]
+    fn maven_and_gradle_are_detected() {
+        assert_eq!(
+            detect_runner("cd /testbed && mvn -pl core test"),
+            Some("maven")
+        );
+        assert_eq!(detect_runner("./gradlew test"), Some("gradle"));
+    }
+
+    #[test]
+    fn ant_is_detected_wherever_it_sits_in_the_line() {
+        assert_eq!(detect_runner("ant test"), Some("ant"));
+        assert_eq!(detect_runner("cd /testbed && ant test"), Some("ant"));
+    }
+
+    #[test]
+    fn cucumber_is_detected() {
+        assert_eq!(
+            detect_runner("bundle exec cucumber features/data.feature"),
+            Some("cucumber")
+        );
+    }
+
+    #[test]
+    fn unittest_is_detected() {
+        assert_eq!(
+            detect_runner("python -m unittest discover"),
+            Some("unittest")
+        );
+        assert_eq!(
+            detect_runner("python -m unittest tests.test_x"),
+            Some("unittest")
+        );
+    }
+
+    #[test]
+    fn a_command_that_runs_no_tests_is_not_a_runner() {
+        assert_eq!(detect_runner("ls -la"), None);
+        assert_eq!(detect_runner("cargo build --release"), None);
+        assert_eq!(detect_runner("git status"), None);
+    }
+
+    // ── Red-output markers: one case per marker family ───────────────────
+
+    #[test]
+    fn the_gtest_and_ctest_markers_are_red() {
+        assert!(output_is_red("[  FAILED  ] format_test.format_nan"));
+        assert!(output_is_red(
+            "The following tests FAILED:\n  7 - format-test"
+        ));
+        assert!(output_is_red("the following tests failed"));
+        assert!(output_is_red("Failed examples:\nrspec ./x_spec.rb:12"));
+    }
+
+    #[test]
+    fn the_cargo_and_go_markers_are_red() {
+        assert!(output_is_red("test result: FAILED. 3 passed; 2 failed"));
+        assert!(output_is_red("FAIL\tsome.package"));
+        assert!(output_is_red("--- FAIL: test_something"));
+    }
+
+    #[test]
+    fn a_line_starting_with_failed_or_errors_is_red() {
+        assert!(output_is_red("FAILED tests/test_x.py::test_y"));
+        assert!(output_is_red("ERRORS!"));
+        assert!(output_is_red("FAILURES!"));
+    }
+
+    #[test]
+    fn a_equals_banner_with_a_failure_count_is_red() {
+        assert!(output_is_red("===== 3 failed, 5 passed ====="));
+        assert!(output_is_red("======= 1 failed ======="));
+    }
+
+    #[test]
+    fn the_tests_failed_out_of_banner_is_red() {
+        assert!(output_is_red("3 tests failed out of 10"));
+        assert!(!output_is_red("0 tests failed out of 10"));
+    }
+
+    #[test]
+    fn the_junit_markers_are_red() {
+        assert!(output_is_red(
+            "[junit] Test lombok.transform.TestWithDelombok FAILED"
+        ));
+        assert!(output_is_red("Tests run: 12, Failures: 1, Errors: 0"));
+        assert!(output_is_red("Tests run: 12, Failures: 0, Errors: 1"));
+    }
+
+    #[test]
+    fn the_cucumber_and_rspec_summaries_are_red() {
+        assert!(output_is_red("2 scenarios (1 failed, 1 passed)"));
+        assert!(output_is_red("9 examples, 6 failures"));
+        assert!(output_is_red(
+            "5 tests, 11 assertions, 1 failures, 0 errors"
+        ));
+    }
+
+    #[test]
+    fn the_jest_style_summaries_are_red() {
+        assert!(output_is_red("Tests: 3 failed, 10 passed, 13 total"));
+        assert!(output_is_red("Test Suites: 1 failed, 2 passed, 3 total"));
+    }
+
+    #[test]
+    fn green_output_is_not_red() {
+        assert!(!output_is_red("test result: ok. 5 passed; 0 failed"));
+        assert!(!output_is_red("10 examples, 0 failures"));
+        assert!(!output_is_red("OK (10 tests, 12 assertions)"));
+        assert!(!output_is_red("2 scenarios (2 passed)"));
+        assert!(!output_is_red(""));
+    }
+
+    // ── The hint seam ────────────────────────────────────────────────────
+
+    #[test]
+    fn the_terminal_tool_name_is_also_an_exec_tool() {
+        let args = json!({"command": "cargo test"});
+        let out = contents("test result: FAILED. 1 passed; 1 failed");
+        let hint = red_test_hint("terminal", &args, &out).unwrap();
+        assert!(hint.contains("cargo-test"), "{hint}");
+    }
+
+    #[test]
+    fn a_call_without_a_command_argument_never_fires() {
+        assert!(red_test_hint("Shell", &json!({}), &contents("test result: FAILED")).is_none());
+    }
+
+    // ── The policy wrapper ───────────────────────────────────────────────
+
+    /// A policy that contributes a fixed hint, so the wrapper's merge
+    /// behavior (inner + red, inner only, red only) is observable.
+    struct StubHint {
+        hint: Option<String>,
+    }
+
+    #[async_trait]
+    impl ToolPolicy for StubHint {
+        async fn evaluate_approval(
+            &self,
+            _tool_name: &str,
+            _args: &Value,
+        ) -> Option<ApprovalRequest> {
+            None
+        }
+
+        fn after_call_hint(
+            &self,
+            _tool_name: &str,
+            _args: &Value,
+            _result: &[Content],
+            _ctx: &ToolContext,
+        ) -> Option<String> {
+            self.hint.clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn the_wrapper_joins_the_inner_hint_and_the_red_line() {
+        let guard = RedTestGuardPolicy::new(Some(Arc::new(StubHint {
+            hint: Some("inner line".to_string()),
+        })));
+        let args = json!({"command": "cargo test"});
+        let ctx = ToolContext::for_test();
+        let hint = guard
+            .after_call_hint("Shell", &args, &contents("test result: FAILED"), &ctx)
+            .unwrap();
+        assert!(hint.contains("inner line"), "{hint}");
+        assert!(hint.contains("tests failed"), "{hint}");
+        assert!(hint.contains('\n'), "the two lines are joined: {hint}");
+    }
+
+    #[tokio::test]
+    async fn the_wrapper_passes_the_inner_hint_through_alone() {
+        let guard = RedTestGuardPolicy::new(Some(Arc::new(StubHint {
+            hint: Some("inner line".to_string()),
+        })));
+        let args = json!({"command": "cargo test"});
+        let ctx = ToolContext::for_test();
+        let hint = guard
+            .after_call_hint("Shell", &args, &contents("test result: ok. 1 passed"), &ctx)
+            .unwrap();
+        assert_eq!(hint, "inner line");
+    }
+
+    #[tokio::test]
+    async fn a_wrapper_without_an_inner_policy_proceeds_and_never_blocks() {
+        let guard = RedTestGuardPolicy::new(None);
+        let args = json!({"command": "cargo test"});
+        let ctx = ToolContext::for_test();
+        assert!(guard.evaluate_approval("Shell", &args).await.is_none());
+        assert!(matches!(
+            guard.before_call("Shell", &args, &ctx).unwrap(),
+            ToolDecision::Proceed
+        ));
+        assert!(guard.after_call("Shell", &args, &[], &ctx).is_ok());
     }
 }
