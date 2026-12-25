@@ -251,7 +251,20 @@ fn the_face_buckets_are_pinned() {
 /// machine-shaped, so the pin could only hold on the machine that wrote it
 /// (CI measured 12190 and went red for a reason that said nothing about
 /// the product). The normalized count is the same on every machine.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 14013;
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 17117;
+// 2026-12-25: re-pinned 17022 → 17117 (+95 chars) — the scaffold's
+// `mandatory_tool_use` map gained one RepoMap orientation line ("What lives
+// where … `RepoMap` first …"); `face_replacements` drops the whole line on
+// faces that lack `RepoMap`.
+// 2026-12-25: re-pinned 16946 → 17022 (+76 chars) — reply language now belongs
+// to one static prompt line ("Match the user's language"); the per-call
+// `<reply-language>` detection + injection anchor is deleted (it re-asserted
+// itself every LLM call, and machine follow-ups pushed as real user messages
+// could flip its detection away from the user's actual language).
+// 2026-12-24: re-pinned 14013 → 16946 (system prompt) — auto defaults now route
+// non-Claude models to scaffold/Hermes (low/mid tiers), so the default captured
+// prompt is the scaffold prompt. Scaffold identity now says "AI agent" rather
+// than "coding agent" (balanced stays available as an explicit override).
 // 2026-12-18: re-pinned 28275 → 28187 (−88 bytes) — the purpose merge gave
 // code_cell one intent slot (per-cell `purpose`) and retired the injected
 // call-level `purpose`: two slots became one on purpose.

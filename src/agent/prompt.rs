@@ -12,8 +12,8 @@ const SCAFFOLD_PROMPT: &str = include_str!("prompt/system_prompt_scaffold.txt");
 ///
 /// Three independent files ship (`system_prompt_<style>.txt`):
 /// - `Principle` — the lean, principle-driven style for strong models.
-/// - `Balanced` — the hybrid style (today's shipped default).
-/// - `Scaffold` — the explicit checklist/guardrail style for cheap models.
+/// - `Balanced` — explicit hybrid style (not selected by the auto defaults).
+/// - `Scaffold` — the adapted Hermes-style prompt, default for low/mid models.
 ///
 /// The style is resolved once when the engine is built, from the effective
 /// main model and `agent.prompt_style` config. A mid-session `/model` pick
@@ -70,10 +70,10 @@ impl std::str::FromStr for PromptStyleMode {
 }
 
 /// Default model patterns for `auto` resolution (glob `*` wildcards,
-/// case-insensitive). Cheap/flash models get the scaffold style; Claude models
-/// get the principle style; everything else stays on the balanced default.
-/// `agent.prompt_style` replaces either list or pins a style/override.
-pub const DEFAULT_SCAFFOLD_PATTERNS: &[&str] = &["*flash*"];
+/// case-insensitive). Claude models get the principle style; every other model
+/// gets the Hermes-style scaffold default. `agent.prompt_style` replaces either
+/// list or pins a style/override.
+pub const DEFAULT_SCAFFOLD_PATTERNS: &[&str] = &["*"];
 pub const DEFAULT_PRINCIPLE_PATTERNS: &[&str] = &["claude-*"];
 
 /// `agent.prompt_style` — model → prompt-style selection configuration.
@@ -82,7 +82,7 @@ pub const DEFAULT_PRINCIPLE_PATTERNS: &[&str] = &["claude-*"];
 /// "agent": {
 ///   "prompt_style": {
 ///     "mode": "auto",                         // "auto" | "principle" | "balanced" | "scaffold"
-///     "scaffold_patterns": ["*flash*"],       // auto: matched (in order) → scaffold
+///     "scaffold_patterns": ["*"],             // auto: matched (in order) → scaffold
 ///     "principle_patterns": ["claude-*"],     // auto: matched → principle
 ///     "overrides": { "MiniMax-M3.1-Flash": "principle" }  // per-model pin, wins over patterns
 ///   }
@@ -91,6 +91,8 @@ pub const DEFAULT_PRINCIPLE_PATTERNS: &[&str] = &["claude-*"];
 ///
 /// Resolution order under `auto`: explicit `overrides` (case-insensitive exact
 /// model name) → `principle_patterns` → `scaffold_patterns` → `Balanced`.
+/// The shipped scaffold pattern is `*`, so non-Claude models default to scaffold;
+/// `Balanced` remains available through an override or an explicit mode.
 /// `mode` set to a concrete style skips all matching and pins that style.
 #[derive(Debug, Clone, serde::Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -175,8 +177,8 @@ pub fn pattern_matches(pattern: &str, name: &str) -> bool {
 }
 
 /// Resolve the prompt style from config + the effective main model name.
-/// Absent config still applies the auto defaults (flash → scaffold, Claude →
-/// principle, everything else → balanced).
+/// Absent config still applies the auto defaults (Claude → principle,
+/// everything else → scaffold/Hermes).
 pub fn resolve_prompt_style(config: Option<&PromptStyleConfig>, main_model: &str) -> PromptStyle {
     let defaults = PromptStyleConfig::default();
     config.unwrap_or(&defaults).resolve(main_model)
@@ -212,6 +214,10 @@ fn face_replacements(text: String, face: &super::faces::FaceProfile) -> String {
     }
     if !face.has("RepoMap") {
         text = text
+            .replace(
+                "- What lives where (repo layout, symbols) → use `RepoMap` first, then `Read` only what matters\n",
+                "",
+            )
             .replace("`RepoMap` (or one shell listing)", "one shell listing")
             .replace("`RepoMap` gives structure, ", "")
             .replace("`RepoMap` and read", "and read")

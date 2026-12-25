@@ -230,10 +230,10 @@ pub struct AgentConfig {
 
     /// System-prompt style selection (`agent.prompt_style`): which of the
     /// three prompt files this session runs on. Absent → auto: the effective
-    /// main model name is matched against overrides, then patterns (flash →
-    /// scaffold, Claude → principle), defaulting to balanced. Chosen once at
-    /// engine build; a mid-session `/model` pick keeps the prompt until the
-    /// process restarts.
+    /// main model name is matched against overrides, then patterns (Claude →
+    /// principle, all other models → scaffold/Hermes). Balanced remains an
+    /// explicit override. Chosen once at engine build; a mid-session `/model`
+    /// pick keeps the prompt until the process restarts.
     #[serde(default)]
     pub prompt_style: Option<crate::agent::PromptStyleConfig>,
 

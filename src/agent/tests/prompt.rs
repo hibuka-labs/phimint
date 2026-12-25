@@ -812,7 +812,7 @@ fn the_context_note_does_not_waive_the_handoff() {
 /// it again the way the phimint-own rules were dropped once before.
 /// seam=system prompt; no_claim=that wording is the only good one — the
 /// three clauses (assist / refuse / dual-use) are the pin. Scaffold is the
-/// verbatim Hermes-a copy (no phimint contract block); the product styles
+/// adapted Hermes prompt (no phimint contract block); the product styles
 /// carry the safety floor.
 #[test]
 fn the_safety_floor_rides_the_product_system_prompts() {

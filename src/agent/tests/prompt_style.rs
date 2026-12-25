@@ -48,7 +48,7 @@ fn three_styles_exist_and_are_distinct() {
 
 #[test]
 fn balanced_and_principle_carry_the_shared_product_contract() {
-    // Scaffold is the verbatim Hermes-a copy and carries no phimint contract
+    // Scaffold is the adapted Hermes prompt and carries no phimint contract
     // block; the other two styles own the shared product contract.
     for style in [PromptStyle::Principle, PromptStyle::Balanced] {
         let p = norm(system_prompt(style));
@@ -84,7 +84,29 @@ fn style_flavors_are_wired() {
 }
 
 #[test]
-fn auto_resolves_flash_to_scaffold_claude_to_principle_else_balanced() {
+fn scaffold_identity_is_ai_agent_not_coding_agent() {
+    let scaffold = system_prompt(PromptStyle::Scaffold);
+    assert!(scaffold.starts_with("You are phimint, an AI agent"));
+    assert!(
+        !scaffold.to_ascii_lowercase().contains("coding agent"),
+        "scaffold must present itself as an AI agent, not a coding agent"
+    );
+}
+
+#[test]
+fn scaffold_pins_reply_language_to_the_users() {
+    // The per-call reply-language anchor is gone (2026-12-25): one static
+    // line owns the rule now. Without it the English system prompt and tool
+    // surface pull long sessions into English against a non-English user.
+    let scaffold = system_prompt(PromptStyle::Scaffold);
+    assert!(
+        scaffold.contains("Match the user's language"),
+        "scaffold must pin the reply language to the user's own language"
+    );
+}
+
+#[test]
+fn auto_resolves_claude_to_principle_and_everything_else_to_scaffold() {
     for flash in [
         "alit-deepseek-v4.1-flash-1214",
         "MiniMax-M3.1-Flash",
@@ -107,7 +129,7 @@ fn auto_resolves_flash_to_scaffold_claude_to_principle_else_balanced() {
     for mid in ["mimo-v2.6-pro", "gpt-5", "deepseek-v4"] {
         assert_eq!(
             resolve_prompt_style(None, mid),
-            PromptStyle::Balanced,
+            PromptStyle::Scaffold,
             "{mid}"
         );
     }
