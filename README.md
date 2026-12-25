@@ -91,7 +91,9 @@ within a column. Method, full results and how to reproduce:*
 - **Context on demand** — repo map and ripgrep pull in only what the task needs;
   long sessions survive context rotation and can resume from disk.
 - **Tools and extensions** — `Read` / `Edit` / `Shell` / `Cell`, parallel
-  sub-agents, and MCP servers, scripts or wasm packs behind one plugin contract.
+  sub-agents, and plugins in three forms: wasm packs (in-process, typed WIT +
+  Component Model call gate), user scripts, and MCP servers (out-of-process).
+  One manifest, namespace and approval ledger covers all three.
 - **Explicit control** — `auto` / `ask` / `deny` approval modes, model tiers
   (`main` / `lite` / `advanced`), and secrets stored as `${ENV:VAR}` references.
 

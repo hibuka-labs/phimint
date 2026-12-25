@@ -92,8 +92,10 @@ phimint 的架构原则是 **「phimint 只做产品壳」**。重活全部下�
   session_metrics.json。
 - **审批与安全**：工具按危险度分档（只读/写/网络/子进程），审批档位可
   会话内实时切换；配置密钥不落盘。
-- **插件**：一套插件三形态（wasm / script / MCP），WIT + Component Model
-  定接口；`plugin-wasm` 由 phi-agent 承载，产品只做注册与措辞。
+- **插件**：一套插件三形态（wasm / script / MCP）。WIT + Component Model 只定
+  wasm 的进程内调用门（`phi:tool` 的 `executor.invoke`）；MCP 走进程外
+  JSON-RPC、script 走子进程，均不经这层。三形态统一的是清单、命名空间、
+  能力声明与审批台账；`plugin-wasm` 由 phi-agent 承载，产品只做注册与措辞。
 - **自更新**：manifest 拉取 + semver 比对 + sha256 校验后自替换
   （tar.gz / zip 双布局）；发版三源（GitHub / Gitee / AtomGit）同步。
 

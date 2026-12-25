@@ -734,9 +734,9 @@
         <span class="fl">多 agent 并行，取舍你拍板</span>
         <p>复杂问题拆成几路，派默认只读的调查员一起查（写能力按次申请），报告在回合边界批量送到；布局、方案对比这类取舍，候选并排摆进浏览器画布，你点一个才算数——agent 不替你拍板。</p>
       </div>
-      <div class="feat-item reveal" data-en="&lt;span class=&quot;fl&quot;&gt;Plugin model: everything is a plugin&lt;/span&gt;&lt;p&gt;MCP servers, user scripts and wasm packs all plug in behind the same contract (WIT + Component Model), so adding capability never means touching the core. &lt;code&gt;/tools&lt;/code&gt; lists every tool's source and permission tier, with one-key disable.&lt;/p&gt;">
+      <div class="feat-item reveal" data-en="&lt;span class=&quot;fl&quot;&gt;Plugin model: everything is a plugin&lt;/span&gt;&lt;p&gt;Three forms under one ledger: wasm packs call in-process through a typed WIT + Component Model gate, while MCP servers and user scripts run out-of-process on their own channels — what all three share is the manifest and permission bookkeeping, not the call path. Adding capability never means touching the core. &lt;code&gt;/tools&lt;/code&gt; lists every tool's source and permission tier, with one-key disable.&lt;/p&gt;">
         <span class="fl">插件模式，一切皆插件</span>
-        <p>MCP 服务、用户脚本、wasm 插件包走同一套契约（WIT + Component Model）接入，加能力不用动主程序；<code>/tools</code> 列出每个工具的来源和权限档，一键关闭。</p>
+        <p>三形态一本账：wasm 插件包走 WIT + Component Model（WebAssembly 组件的类型化接口）进程内直调，MCP 服务、用户脚本走进程外各自通道——三种形态共用的是清单与权限记账，不是调用通道。加能力不用动主程序；<code>/tools</code> 列出每个工具的来源和权限档，一键关闭。</p>
       </div>
       <div class="feat-item reveal" data-en="&lt;span class=&quot;fl&quot;&gt;You set the cost and the boundaries&lt;/span&gt;&lt;p&gt;Advanced for hard problems, main for the day-to-day, lite for trivia — each tier can point at its own provider, so cheap work never burns the expensive model. Three permission modes (auto / ask / deny) switch at a keypress and sub-agents inherit them; shell commands are risk-graded and secrets land on disk only as &lt;code&gt;${ENV:VAR}&lt;/code&gt; references.&lt;/p&gt;">
         <span class="fl">成本自己拿捏，边界写清楚</span>
