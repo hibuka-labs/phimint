@@ -179,6 +179,10 @@ async fn run() -> Result<()> {
         }
     };
 
+    // The theme section of the same config.json, stashed now — `loaded_from`
+    // moves into the model store below, and the palette resolves much later.
+    let theme_overrides = phimint::model::theme_config::load(loaded_from.as_deref());
+
     // Apply CLI overrides. `--model` is a session-scoped selection: it writes
     // the `model` pointer slot (CLI > file pointer > configured `main`) and is
     // never persisted — the file keeps its own pointer for the next boot, and
@@ -467,7 +471,7 @@ async fn run() -> Result<()> {
     // `--color-scheme light` or `dark` to override when COLORFGBG is absent.
     let color_fgbg = std::env::var("COLORFGBG").ok();
     let scheme = banner::resolve_scheme(&cli.color_scheme, color_fgbg.as_deref(), None);
-    let theme = phi_agent_tui::Theme::for_scheme(scheme);
+    let theme = theme_overrides.apply(phi_agent_tui::Theme::for_scheme(scheme));
 
     // The resume seam's data face (product rows + the workspace verdict),
     // built once: the startup picker and the shell's `/resume` share it.

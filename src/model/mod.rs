@@ -17,4 +17,5 @@ pub mod router;
 mod scan;
 pub mod store;
 pub mod switch;
+pub mod theme_config;
 pub mod title;
