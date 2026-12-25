@@ -388,7 +388,7 @@ fn resume_hint_names_the_session_id_on_one_quiet_line() {
     );
     assert_eq!(
         hint,
-        "↩ resumed session 20261225_86b3eaca — main model: MiniMax-M3.1-Flash — Logs: /tmp/sessions/20261225_86b3eaca/session.log"
+        "↩ resumed session 20261225_86b3eaca - main model: MiniMax-M3.1-Flash - Logs: /tmp/sessions/20261225_86b3eaca/session.log"
     );
     assert!(
         !hint.starts_with('!'),

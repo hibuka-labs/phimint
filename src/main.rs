@@ -356,6 +356,9 @@ async fn run() -> Result<()> {
     );
     let tips_config = model_config.ui.tips.clone();
     let exit_dump_mode = model_config.ui.exit_dump;
+    // The resume replay's head + tail budget per end (`ui.resume_replay_limit`,
+    // default 256; 0 = replay everything).
+    let resume_replay_limit = model_config.ui.resume_replay_limit;
     // The clipboard fallback for machines with no local clipboard (headless
     // box, SSH session): `ui.osc52` decides whether the terminal's own
     // clipboard may take the text.
@@ -783,6 +786,7 @@ async fn run() -> Result<()> {
         on_submit: Some(wire.on_submit()),
         on_reopen: Some(wire.on_reopen()),
         exit_dump: exit_dump_mode,
+        resume_replay_limit,
         // Screen-integrity forensics: on by default (`--screen-probe off`
         // disarms). The trio's file log is separate; this one writes
         // cursor-drift findings to the session log at warn level.

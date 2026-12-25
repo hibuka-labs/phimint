@@ -389,6 +389,19 @@ fn ui_popup_defaults_to_the_widget_default_style() {
     );
 }
 
+/// `ui.resume_replay_limit` — how many messages the resume replay keeps at
+/// EACH end (head + tail; the hidden middle stands behind one marker row).
+/// Default 256; `0` is the escape hatch that replays everything.
+/// fails_when: the default drifts, or the override does not land.
+#[test]
+fn ui_resume_replay_limit_defaults_to_256_and_takes_the_override() {
+    let cfg: ModelConfig = json5::from_str(r#"{"main": "gpt-4"}"#).unwrap();
+    assert_eq!(cfg.ui.resume_replay_limit, 256);
+    let cfg: ModelConfig =
+        json5::from_str(r#"{"main":"gpt-4","ui":{"resume_replay_limit":0}}"#).unwrap();
+    assert_eq!(cfg.ui.resume_replay_limit, 0);
+}
+
 #[test]
 fn ui_popup_parses_fill_and_fixed_width() {
     let fill: ModelConfig =

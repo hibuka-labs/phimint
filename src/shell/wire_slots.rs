@@ -257,7 +257,7 @@ pub fn boot_hint(model: &str, log_path: &Path) -> String {
 /// question a resume raises, and the id must not hide inside the log path.
 pub fn resume_hint(session_id: &str, model: &str, log_path: &Path) -> String {
     format!(
-        "↩ resumed session {session_id} — main model: {model} — Logs: {}",
+        "↩ resumed session {session_id} - main model: {model} - Logs: {}",
         crate::banner::shorten_home(log_path)
     )
 }
