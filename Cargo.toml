@@ -58,13 +58,13 @@ agent-base = { version = "0.16.4" }
 llm-unified = { version = "0.3.3" }
 # Chat-style TUI components (lines/transcript/stream/markdown/completion/…),
 # extracted from src/ui/ — the product keeps only the shell (app/render/handlers).
-phi-tui = { version = "0.7.1" }
+phi-tui = { version = "0.8.0" }
 # The product shell (app/render/handlers/run + the ShellSpec/ShellHandles
 # wire-up vocabulary). `version` is mandatory for publishing (a bare path dep
 # is rejected by `cargo publish`); `path` keeps local development resolving to
 # the sibling checkout. The release script strips `path` and resolves the
 # crate from crates.io.
-phi-agent-tui = { version = "0.7.2" }
+phi-agent-tui = { version = "0.8.0" }
 # Language intelligence (lsp/lang/repomap/ripgrep/diagnostics cores), extracted
 # from src/lsp.rs + src/lang.rs + src/tools cores — the product keeps the Tool
 # shells. Features declared explicitly per the distillation plan.
