@@ -617,13 +617,17 @@ async fn run() -> Result<()> {
     };
     // One quiet boot hint: the main model currently in force (the tier table
     // already resolves the `model` pointer / `--model` / `main`) and where this
-    // session's log lives.
+    // session's log lives. A resumed session names its session id outright —
+    // "which session am I in" is the first question a resume raises.
     let startup_hints = {
         let store = model_store.lock().await;
-        vec![wire::boot_hint(
-            store.tier_model("main"),
-            &session_ctx.log_path(),
-        )]
+        let model = store.tier_model("main");
+        let log_path = session_ctx.log_path();
+        if cli.resume {
+            vec![wire::resume_hint(&session_ctx.session_id, model, &log_path)]
+        } else {
+            vec![wire::boot_hint(model, &log_path)]
+        }
     };
     // `ToolRegister`: the human-review entry point for tools the agent writes on
     // the user's behalf. **post-build registration = root-only** — a

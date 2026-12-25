@@ -252,6 +252,16 @@ pub fn boot_hint(model: &str, log_path: &Path) -> String {
     )
 }
 
+/// The boot hint for a RESUMED session: same quiet grey chrome, but the
+/// session id is named outright — "which session am I in" is the first
+/// question a resume raises, and the id must not hide inside the log path.
+pub fn resume_hint(session_id: &str, model: &str, log_path: &Path) -> String {
+    format!(
+        "↩ resumed session {session_id} — main model: {model} — Logs: {}",
+        crate::banner::shorten_home(log_path)
+    )
+}
+
 /// One-shot startup notices, aggregated product-side before `run()` (the
 /// shell prints each as `! {notice}` on the first frame): the token-budget
 /// clamp, the socket-board load errors, and the code road degrade. A session

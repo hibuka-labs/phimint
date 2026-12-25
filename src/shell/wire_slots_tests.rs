@@ -373,6 +373,30 @@ fn boot_hint_names_the_main_model_and_log_path_on_one_line() {
     assert!(!hint.contains("overrides"));
 }
 
+/// protects: a resumed session's boot hint names the session id outright —
+/// "which session am I in" is the first question a resume raises, and the id
+/// must not hide inside the log path. Same quiet grey chrome as the fresh
+/// boot hint: one line, the model and log tail kept, no `!`.
+/// fails_when: the id is missing from the hint, the model/log tail drops, or
+/// the hint splits into two lines.
+#[test]
+fn resume_hint_names_the_session_id_on_one_quiet_line() {
+    let hint = resume_hint(
+        "20261225_86b3eaca",
+        "MiniMax-M3.1-Flash",
+        std::path::Path::new("/tmp/sessions/20261225_86b3eaca/session.log"),
+    );
+    assert_eq!(
+        hint,
+        "↩ resumed session 20261225_86b3eaca — main model: MiniMax-M3.1-Flash — Logs: /tmp/sessions/20261225_86b3eaca/session.log"
+    );
+    assert!(
+        !hint.starts_with('!'),
+        "hint must have no exclamation: {hint}"
+    );
+    assert!(!hint.contains('\n'), "hint must stay one line: {hint}");
+}
+
 // ── The consent probe ────────────────────────────────────────────────────
 
 /// protects: the consent probe separates a canvas-launch consent from a
