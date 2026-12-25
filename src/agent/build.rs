@@ -149,10 +149,10 @@ pub async fn build_with_code_exec(
     let code_road: super::code_road::RoadPlan = code_road.into();
 
     // Prompt style: chosen ONCE at engine build from the effective main model
-    // and `agent.prompt_style` (overrides → patterns → balanced). Tests with
-    // no model store keep the balanced default. A mid-session `/model` pick
-    // keeps this prompt; a restart builds a fresh engine and resolves again
-    // for the then-current main model.
+    // and `agent.prompt_style` (overrides → patterns → fallback). Tests with
+    // no model store keep the balanced fixture fallback. A mid-session `/model`
+    // pick keeps this prompt; a restart builds a fresh engine and resolves
+    // again for the then-current main model.
     let prompt_style = match model_store.as_ref() {
         Some(store) => {
             let guard = store.lock().await;
@@ -619,15 +619,6 @@ pub async fn build_with_code_exec(
             code_engine_live,
             crate::shell::file_face::code_owns_file_tools(),
         ))
-        // Reply-language anchor (agent::language): re-derive the user's
-        // language from the conversation before every LLM call and append one
-        // `<reply-language>` block at the request tail (ephemeral, request-
-        // local) — the system prompt is never rewritten, so a long session
-        // drowning in English tool output cannot pull the reply away from the
-        // user's own words without costing the cached prefix on a language
-        // switch. Stateless (derived from messages) — resume, rotation and a
-        // baked skill prompt all heal on the next call.
-        .middleware(crate::agent::language::LanguageAnchorMiddleware)
         // verify gate, policy half (design §5.4): refuse to hand back code that
         // has no *fresh* green light behind it. `max_nudges = 1` is deliberate
         // (D1) — one interception per user message at most, then a visible
