@@ -126,7 +126,15 @@ jobs:
         # release, and a different one from the `check (windows)` job
         # (windows-2022). Testing on the image that ships the binary is the
         # point of the matrix.
-        os: [ubuntu-latest, macos-latest, windows-2022]
+        # `macos-15-intel`, not `macos-latest`: `macos-latest` now resolves to
+        # the macOS arm64 runner (3 cores / 7 GB), whose pool is capacity
+        # constrained on public repos — on 2026-12-24/25 four reruns of the
+        # macos test job sat in queue for 15 min each, never got a runner, and
+        # were cancelled ("The job was not acquired by Runner of type hosted
+        # even after multiple attempts"), reddening the run while every other
+        # job was green. The Intel image (4 cores / 14 GB) is its own pool.
+        # Release still builds both darwin targets from macos-latest.
+        os: [ubuntu-latest, macos-15-intel, windows-2022]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
