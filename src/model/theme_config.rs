@@ -76,6 +76,9 @@ impl ThemeConfig {
             selection_fg: pick(&self.selection_fg, base.selection_fg),
             lifted: pick(&self.lifted, base.lifted),
             error: pick(&self.error, base.error),
+            // Syntax-token palette: the config section has no keys for it yet,
+            // so it rides the base scheme (same "unset keeps the base" rule).
+            syntax: base.syntax,
         }
     }
 }
