@@ -112,6 +112,50 @@ fn face_lite_is_the_5_8_3_batch_face() {
     );
 }
 
+/// Value: protects=the `--no-ask-user` seam — stripping a tool off a loaded
+/// face removes it from every bucket and every trigger mount, leaving the
+/// rest of the face's decision record untouched (the flag must change only
+/// the picker). fails_when=the name survives anywhere on the copy, or an
+/// unrelated name/mount moves with it. why_new=the seam is new.
+/// seam=`FaceProfile::without_tool`; no_claim=what the run does with the
+/// stripped face (tool_face.rs pins the wire).
+#[test]
+fn the_no_ask_strip_removes_one_name_and_nothing_else() {
+    let stripped = FaceProfile::face_default().without_tool("AskUser");
+    assert!(
+        !stripped.has("AskUser"),
+        "the picker must leave every bucket"
+    );
+    assert_eq!(
+        stripped.resident().collect::<Vec<_>>(),
+        vec!["ToolSearch", "Read", "Edit", "Shell", "Cell"],
+        "the resident set is face-default minus AskUser"
+    );
+    assert_eq!(
+        stripped.deferred().len(),
+        8,
+        "the named-only roster is intact"
+    );
+    assert_eq!(
+        stripped.triggered().count(),
+        3,
+        "the trigger bucket is intact"
+    );
+    assert_eq!(stripped.triggers().len(), 3, "no trigger row is left empty");
+    assert_eq!(
+        stripped.mounts_for_event(EventKind::WindowRotation),
+        vec!["History", "Notes"],
+        "trigger mounts keep their names"
+    );
+    assert_eq!(
+        stripped.behavior().wrap_up_nudge,
+        FaceProfile::face_default().behavior().wrap_up_nudge,
+        "behavior is not the flag's business"
+    );
+    // The source face is untouched: the strip is a copy, not a mutation.
+    assert!(FaceProfile::face_default().has("AskUser"));
+}
+
 /// Value: protects=loader disambiguation — an embedded name loads from the
 /// binary, anything else is a filesystem path with a named error.
 /// fails_when=the seam silently swallows a typo'd profile name.

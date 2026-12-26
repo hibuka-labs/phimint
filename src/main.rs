@@ -322,6 +322,14 @@ async fn run() -> Result<()> {
     model_config.agent.reject_removed_keys()?;
     let profile =
         crate::agent::faces::FaceProfile::load(cli.profile.as_deref().unwrap_or("face-default"))?;
+    // `--no-ask-user`: strip the human picker from whatever face loaded —
+    // a batch run (SWE harness) must never stall on `AskUser`. The prompt
+    // and roster teaching follow the tool away (the face seam owns both).
+    let profile = if cli.no_ask_user {
+        std::sync::Arc::new(profile.without_tool("AskUser"))
+    } else {
+        profile
+    };
     // The wrap-up nudge for this run: `--wrap-up-nudge` / `--autonomous` over
     // the profile's `behavior.wrap_up_nudge` over `config.json`'s
     // `agent.wrap_up_nudge` over the measured default (20) — resolved before
@@ -350,10 +358,18 @@ async fn run() -> Result<()> {
     // batch face (face-lite — unattended runs are the spiral habitat), off
     // for the product face but configurable on; flash-models gate and the
     // generic contract are the defaults, `agent.throttle` overrides knobs.
-    let throttle = phimint::model::config::ThrottleSettings::for_face(
+    // `--throttle` forces the mechanism on for this run (CLI > config >
+    // face): a batch run on the default face (SWE) keeps the rollback guard
+    // without switching faces.
+    let mut throttle = phimint::model::config::ThrottleSettings::for_face(
         profile.name() == "face-lite",
         model_config.agent.throttle.as_ref(),
     );
+    if cli.throttle
+        && let Some(settings) = throttle.as_mut()
+    {
+        settings.enabled = Some(true);
+    }
     let tips_config = model_config.ui.tips.clone();
     let exit_dump_mode = model_config.ui.exit_dump;
     // The resume replay's head + tail budget per end (`ui.resume_replay_limit`,
@@ -528,6 +544,7 @@ async fn run() -> Result<()> {
             ttfb_timeout,
             cli.max_turns,
             throttle,
+            cli.red_test_guard,
         )
         .await?;
     // Shared ownership from here on: the shell takes `Arc<PhiAgent>` (T5d —

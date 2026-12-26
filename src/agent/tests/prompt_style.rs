@@ -1,6 +1,6 @@
-//! Guards for the three-tier prompt style system (`agent.prompt_style`):
-//! the three files are distinct, principle/balanced share the product-contract
-//! core, and the resolver maps model names / config overrides to the right style.
+//! Guards for the two-style prompt system (`agent.prompt_style`): the two
+//! files are distinct, both carry the product contract, and the resolver
+//! maps model names / config overrides to the right style.
 
 use super::super::prompt::*;
 use super::super::*;
@@ -10,7 +10,7 @@ fn norm(text: &str) -> String {
 }
 
 #[test]
-fn three_styles_exist_and_are_distinct() {
+fn two_styles_exist_and_are_distinct() {
     let texts: Vec<String> = PromptStyle::ALL
         .iter()
         .map(|s| system_prompt(*s).to_string())
@@ -47,16 +47,16 @@ fn three_styles_exist_and_are_distinct() {
 }
 
 #[test]
-fn balanced_and_principle_carry_the_shared_product_contract() {
-    // Scaffold is the adapted Hermes prompt and carries no phimint contract
-    // block; the other two styles own the shared product contract.
-    for style in [PromptStyle::Principle, PromptStyle::Balanced] {
+fn both_styles_carry_the_shared_product_contract() {
+    // The two shipped styles share the product-contract core: the identity,
+    // the pronoun rule, the location format and the reply-language pin.
+    for style in PromptStyle::ALL {
         let p = norm(system_prompt(style));
         for needle in [
+            "general-purpose AI agent",
             "they/them",
-            "premises, not hypotheses",
-            "inputs to act on, not claims to audit",
             "path:line",
+            "Match the user's language",
         ] {
             assert!(
                 p.contains(needle),
@@ -69,44 +69,52 @@ fn balanced_and_principle_carry_the_shared_product_contract() {
 
 #[test]
 fn style_flavors_are_wired() {
-    // The scaffold style carries the explicit checklist guardrails; the
-    // principle style stays principle-driven — neither leaks into the other.
-    let scaffold = system_prompt(PromptStyle::Scaffold);
-    assert!(scaffold.contains("NEVER answer these from memory or mental computation"));
-    assert!(scaffold.contains("Before finalizing your response"));
-    assert!(scaffold.contains("When a question has an obvious default interpretation"));
+    // The principle style stays principle-driven ("enough information to
+    // act"); the balanced (general_v1) style carries the explicit
+    // fix-the-cause discipline — neither leaks into the other.
     let principle = system_prompt(PromptStyle::Principle);
     assert!(principle.contains("When you have enough information to act, act."));
-    assert!(!principle.contains("Before you finalize"));
+    assert!(principle.contains("premises, not hypotheses"));
+    assert!(!principle.contains("Fix the cause, not just the symptom"));
     let balanced = system_prompt(PromptStyle::Balanced);
-    assert!(balanced.contains("# Understand the request"));
     assert!(balanced.contains("Fix the cause, not just the symptom"));
+    assert!(!balanced.contains("When you have enough information to act, act."));
 }
 
 #[test]
-fn scaffold_identity_is_ai_agent_not_coding_agent() {
-    let scaffold = system_prompt(PromptStyle::Scaffold);
-    assert!(scaffold.starts_with("You are phimint, an AI agent"));
-    assert!(
-        !scaffold.to_ascii_lowercase().contains("coding agent"),
-        "scaffold must present itself as an AI agent, not a coding agent"
-    );
+fn the_prompts_present_as_general_agents_not_coding_agents() {
+    for style in PromptStyle::ALL {
+        let p = system_prompt(style);
+        assert!(
+            p.starts_with("You are phimint, a general-purpose AI agent"),
+            "{} must present itself as a general-purpose AI agent: {}",
+            style.name(),
+            &p[..60.min(p.len())]
+        );
+        assert!(
+            !p.to_ascii_lowercase().contains("coding agent"),
+            "{} must not present itself as a coding agent",
+            style.name()
+        );
+    }
 }
 
 #[test]
-fn scaffold_pins_reply_language_to_the_users() {
+fn the_styles_pin_reply_language_to_the_users() {
     // The per-call reply-language anchor is gone (2026-12-25): one static
     // line owns the rule now. Without it the English system prompt and tool
     // surface pull long sessions into English against a non-English user.
-    let scaffold = system_prompt(PromptStyle::Scaffold);
-    assert!(
-        scaffold.contains("Match the user's language"),
-        "scaffold must pin the reply language to the user's own language"
-    );
+    for style in PromptStyle::ALL {
+        assert!(
+            system_prompt(style).contains("Match the user's language"),
+            "{} must pin the reply language to the user's own language",
+            style.name()
+        );
+    }
 }
 
 #[test]
-fn auto_resolves_claude_to_principle_and_everything_else_to_scaffold() {
+fn auto_resolves_claude_to_principle_and_everything_else_to_balanced() {
     for flash in [
         "alit-deepseek-v4.1-flash-1214",
         "MiniMax-M3.1-Flash",
@@ -115,7 +123,7 @@ fn auto_resolves_claude_to_principle_and_everything_else_to_scaffold() {
     ] {
         assert_eq!(
             resolve_prompt_style(None, flash),
-            PromptStyle::Scaffold,
+            PromptStyle::Balanced,
             "{flash}"
         );
     }
@@ -129,7 +137,7 @@ fn auto_resolves_claude_to_principle_and_everything_else_to_scaffold() {
     for mid in ["mimo-v2.6-pro", "gpt-5", "deepseek-v4"] {
         assert_eq!(
             resolve_prompt_style(None, mid),
-            PromptStyle::Scaffold,
+            PromptStyle::Balanced,
             "{mid}"
         );
     }
@@ -141,7 +149,6 @@ fn mode_parses_from_cli_and_env_spellings() {
         ("auto", PromptStyleMode::Auto),
         ("principle", PromptStyleMode::Principle),
         ("balanced", PromptStyleMode::Balanced),
-        ("scaffold", PromptStyleMode::Scaffold),
         (" Balanced ", PromptStyleMode::Balanced),
     ] {
         assert_eq!(
@@ -151,18 +158,23 @@ fn mode_parses_from_cli_and_env_spellings() {
         );
     }
     let err = "fast".parse::<PromptStyleMode>().unwrap_err();
-    assert!(err.contains("auto|principle|balanced|scaffold"), "{err}");
+    assert!(err.contains("auto|principle|balanced"), "{err}");
+    let gone = "scaffold".parse::<PromptStyleMode>().unwrap_err();
+    assert!(
+        gone.contains("auto|principle|balanced"),
+        "the withdrawn scaffold spelling must name the surviving set: {gone}"
+    );
 }
 
 #[test]
 fn explicit_mode_pins_every_model() {
     let config = PromptStyleConfig {
-        mode: PromptStyleMode::Scaffold,
+        mode: PromptStyleMode::Balanced,
         ..Default::default()
     };
     assert_eq!(
         config.resolve("claude-opus-5-5"),
-        PromptStyle::Scaffold,
+        PromptStyle::Balanced,
         "explicit mode beats the principle pattern"
     );
     let config = PromptStyleConfig {
@@ -170,11 +182,6 @@ fn explicit_mode_pins_every_model() {
         ..Default::default()
     };
     assert_eq!(config.resolve("MiniMax-M3.1-Flash"), PromptStyle::Principle);
-    let config = PromptStyleConfig {
-        mode: PromptStyleMode::Balanced,
-        ..Default::default()
-    };
-    assert_eq!(config.resolve("MiniMax-M3.1-Flash"), PromptStyle::Balanced);
 }
 
 #[test]
@@ -189,23 +196,26 @@ fn overrides_beat_patterns_and_are_case_insensitive() {
         ..Default::default()
     };
     assert_eq!(config.resolve("minimax-m3.1-flash"), PromptStyle::Principle);
-    assert_eq!(config.resolve("mimo-v2.6-flash"), PromptStyle::Scaffold);
+    assert_eq!(config.resolve("mimo-v2.6-flash"), PromptStyle::Balanced);
 }
 
 #[test]
-fn custom_patterns_replace_the_defaults() {
+fn custom_principle_patterns_replace_the_defaults() {
     let config = PromptStyleConfig {
         mode: PromptStyleMode::Auto,
         principle_patterns: Some(vec!["*pro*".to_string()]),
-        scaffold_patterns: Some(vec!["*turbo*".to_string()]),
         overrides: None,
     };
     assert_eq!(config.resolve("mimo-v2.6-pro"), PromptStyle::Principle);
-    assert_eq!(config.resolve("acme-turbo"), PromptStyle::Scaffold);
+    assert_eq!(
+        config.resolve("claude-opus-5-5"),
+        PromptStyle::Balanced,
+        "the default claude-* pattern is replaced, not merged"
+    );
     assert_eq!(
         config.resolve("MiniMax-M3.1-Flash"),
         PromptStyle::Balanced,
-        "the default *flash* pattern is replaced, not merged"
+        "no principle pattern matches → the Balanced fallback"
     );
 }
 
@@ -226,18 +236,26 @@ fn config_json_parses_and_rejects_unknown_keys() {
     let parsed: PromptStyleConfig = json5::from_str(
         r#"{
             mode: "auto",
-            scaffold_patterns: ["*flash*", "*lite*"],
             principle_patterns: ["claude-*"],
             overrides: { "MiniMax-M3.1-Flash": "principle" },
         }"#,
     )
     .expect("valid prompt_style config parses");
     assert_eq!(parsed.resolve("MiniMax-M3.1-Flash"), PromptStyle::Principle);
-    assert_eq!(parsed.resolve("acme-lite-1"), PromptStyle::Scaffold);
+    assert_eq!(parsed.resolve("acme-lite-1"), PromptStyle::Balanced);
 
     let typo =
         json5::from_str::<PromptStyleConfig>(r#"{ mode: "auto", scaffold_pattern: ["*flash*"] }"#);
     assert!(typo.is_err(), "a typo key must fail, not silently ignore");
+
+    // The scaffold tier was withdrawn (2026-12-26): a config still naming
+    // its patterns must fail loudly, not be silently ignored.
+    let gone =
+        json5::from_str::<PromptStyleConfig>(r#"{ mode: "auto", scaffold_patterns: ["*flash*"] }"#);
+    assert!(
+        gone.is_err(),
+        "the withdrawn scaffold_patterns key must fail"
+    );
 
     let bad_style = json5::from_str::<PromptStyleConfig>(r#"{ overrides: { "m": "fast" } }"#);
     assert!(bad_style.is_err(), "an unknown style name must fail");
@@ -268,8 +286,8 @@ async fn engine_build_picks_the_style_from_the_main_model() {
     assert!(
         flash
             .iter()
-            .any(|p| p.contains("Before finalizing your response")),
-        "flash main model must get the scaffold prompt"
+            .any(|p| p.contains("Fix the cause, not just the symptom")),
+        "flash main model must get the balanced (general_v1) prompt"
     );
     assert!(
         flash

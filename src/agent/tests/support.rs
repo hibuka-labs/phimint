@@ -141,6 +141,7 @@ pub(super) async fn system_prompts_received_in(
         crate::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                             // ttfb_timeout: the shipped default
         None,                                             // throttle (off in tests)
+        false,                                            // red_test_guard (off in tests)
     )
     .await
     .unwrap();
@@ -226,6 +227,7 @@ pub(super) async fn system_prompts_received_for_model(
         crate::agent::faces::FaceProfile::face_default(),
         None,
         None,
+        false, // red_test_guard (off in tests)
     )
     .await
     .unwrap();

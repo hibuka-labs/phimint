@@ -53,10 +53,10 @@ pub struct Cli {
     pub protocol: Option<String>,
 
     /// System prompt style: `auto` (default, model-based selection),
-    /// `principle`, `balanced`, or `scaffold`. Overrides
-    /// `agent.prompt_style.mode` for this process only; `PHIMINT_PROMPT_STYLE`
-    /// provides the same override for headless harnesses.
-    #[arg(long, value_name = "auto|principle|balanced|scaffold")]
+    /// `principle`, or `balanced`. Overrides `agent.prompt_style.mode` for
+    /// this process only; `PHIMINT_PROMPT_STYLE` provides the same override
+    /// for headless harnesses.
+    #[arg(long, value_name = "auto|principle|balanced")]
     pub prompt_style: Option<PromptStyleMode>,
 
     /// Model config file path (overrides default locations)
@@ -175,6 +175,28 @@ pub struct Cli {
     /// not a user left hanging. An explicit `--wrap-up-nudge` still wins.
     #[arg(long)]
     pub autonomous: bool,
+
+    /// Drop the `AskUser` picker from this run's tool face (default keeps
+    /// it): an unattended batch run (SWE harness) must never stall on a
+    /// human picker. Same effect as a face without `AskUser` — the prompt
+    /// and roster teaching follow the tool away.
+    #[arg(long)]
+    pub no_ask_user: bool,
+
+    /// Force the red-test guard on for this run: a shell result that reports
+    /// failing tests gets one machine-written hint line appended (hint only,
+    /// never blocks). On by default only on `face-lite`;
+    /// `PHIMINT_RED_TEST_GUARD=1` is the env twin. A batch run on the
+    /// default face (SWE) passes this to keep the closing discipline.
+    #[arg(long)]
+    pub red_test_guard: bool,
+
+    /// Force the spiral throttle on for this run (burn-detection history
+    /// rollback against runaway loops). On by default only on `face-lite`;
+    /// `agent.throttle` config sets the knobs. A batch run on the default
+    /// face (SWE) passes this to keep the rollback guard.
+    #[arg(long)]
+    pub throttle: bool,
 
     /// Skip the automatic update check on startup.
     #[arg(long)]
@@ -572,7 +594,7 @@ mod tests {
         );
     }
 
-    /// protects: `--prompt-style` selects one of the four prompt modes
+    /// protects: `--prompt-style` selects one of the three prompt modes
     /// (`auto` included) and rejects unknown spellings at parse time.
     /// fails_when: the flag is dropped, `auto` is not accepted, or garbage
     /// slips through to boot. no_claim: how the mode resolves a model
@@ -589,8 +611,7 @@ mod tests {
             ("auto", PromptStyleMode::Auto),
             ("principle", PromptStyleMode::Principle),
             ("balanced", PromptStyleMode::Balanced),
-            ("scaffold", PromptStyleMode::Scaffold),
-            ("SCAFFOLD", PromptStyleMode::Scaffold),
+            (" Balanced ", PromptStyleMode::Balanced),
         ] {
             let cli = Cli::try_parse_from(["phimint", "--prompt-style", value]).unwrap();
             assert_eq!(cli.prompt_style, Some(want), "--prompt-style {value}");
@@ -601,9 +622,34 @@ mod tests {
             "an unknown prompt style must fail at parse, not at boot"
         );
         assert!(
+            Cli::try_parse_from(["phimint", "--prompt-style", "scaffold"]).is_err(),
+            "the withdrawn scaffold style must fail at parse"
+        );
+        assert!(
             Cli::try_parse_from(["phimint", "--prompt-style"]).is_err(),
             "the flag takes a value"
         );
+    }
+
+    /// protects: the three batch-run switches parse and default off —
+    /// `--no-ask-user`, `--red-test-guard` and `--throttle` only change a
+    /// run that asks for them, so the interactive default face keeps its
+    /// tools and guards exactly as shipped. fails_when: a flag is silently
+    /// dropped or defaults on. no_claim: what the run does with them
+    /// (faces/build wiring owns that).
+    #[test]
+    fn the_batch_run_switches_parse_and_default_off() {
+        let cli = Cli::try_parse_from(["phimint"]).unwrap();
+        assert!(!cli.no_ask_user, "AskUser stays on the default face");
+        assert!(!cli.red_test_guard, "the red-test guard stays face-gated");
+        assert!(!cli.throttle, "the spiral throttle stays face-gated");
+
+        let cli =
+            Cli::try_parse_from(["phimint", "--no-ask-user", "--red-test-guard", "--throttle"])
+                .unwrap();
+        assert!(cli.no_ask_user);
+        assert!(cli.red_test_guard);
+        assert!(cli.throttle);
     }
 
     /// protects: the tool-face selector parses as documented — an embedded

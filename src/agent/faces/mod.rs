@@ -361,6 +361,29 @@ impl FaceProfile {
 
     // ── Post-build enforcement ─────────────────────────────────────────
 
+    /// A copy of this face without `name` — the `--no-ask-user` seam (a run
+    /// that must never stall on a human picker strips `AskUser` from
+    /// whatever face it loaded). The name leaves every bucket and every
+    /// trigger row's mount list, so registration, prompt teaching and the
+    /// roster all see a face that never carried it; a trigger row left with
+    /// no mounts goes with it. Removal cannot violate the validation rules
+    /// (they constrain presence, not absence), so the copy is not
+    /// re-validated.
+    pub fn without_tool(&self, name: &str) -> Self {
+        let mut face = self.clone();
+        face.resident.retain(|n| n != name);
+        face.deferred.retain(|e| e.name != name);
+        face.triggered.retain(|n| n != name);
+        face.triggers.retain_mut(|row| {
+            let mounts = match row {
+                TriggerRow::Tool { mount, .. } | TriggerRow::Event { mount, .. } => mount,
+            };
+            mounts.retain(|n| n != name);
+            !mounts.is_empty()
+        });
+        face
+    }
+
     /// "profile 含则注册" 的兜底：trim the registry to this face.
     /// phi-agent's base builder registers `UpdatePlan` and `ViewImage`
     /// unconditionally inside `PhiAgent::build` (no opt-out), so a name

@@ -251,6 +251,7 @@ pub(super) fn install_tool_policy(
     activation: phi_agent::ToolActivation,
     profile: Arc<crate::agent::faces::FaceProfile>,
     face_state: &Arc<crate::agent::trigger::FaceState>,
+    red_test_guard: bool,
 ) -> Arc<dyn ToolPolicy> {
     let mut chain = agent_base::PolicyChain::new();
     if let Some(approval_policy) = policy {
@@ -279,17 +280,19 @@ pub(super) fn install_tool_policy(
     // Red-test guard (agent::guard::red_test): a shell result that reports
     // failing tests gets one machine-written line appended — the 2026-12-20
     // G1 fastlane draw read "9 examples, 6 failures" and still declared done
-    // on a hidden-test bet. Hint only; never blocks. face-lite only (the
+    // on a hidden-test bet. Hint only; never blocks. On for face-lite (the
     // unattended batch face) — the interactive face leaves verification
     // wording to the user-visible flow (the SWE-350 ruling: 收尾纪律只进
-    // face-lite).
+    // face-lite). `--red-test-guard` (CLI) and `PHIMINT_RED_TEST_GUARD`
+    // force it on for any face: a batch run on the default face (SWE) asks
+    // for the closing discipline with a startup parameter.
     let red_test_guard_forced = std::env::var("PHIMINT_RED_TEST_GUARD").is_ok_and(|v| {
         matches!(
             v.trim().to_ascii_lowercase().as_str(),
             "1" | "on" | "true" | "yes"
         )
     });
-    if profile.name() == "face-lite" || red_test_guard_forced {
+    if profile.name() == "face-lite" || red_test_guard || red_test_guard_forced {
         chain = chain.push(
             40,
             Arc::new(crate::agent::guard::red_test::RedTestGuardPolicy::new(None)),

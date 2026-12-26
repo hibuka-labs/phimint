@@ -28,18 +28,34 @@ fn pnorm_style(style: PromptStyle) -> String {
 /// hold on Claude and not on every model.
 #[test]
 fn live_prompt_treats_user_facts_as_premises() {
-    for style in [PromptStyle::Principle, PromptStyle::Balanced] {
+    // Wording is per-style (the two files phrase the rule differently); the
+    // rule itself must ride both.
+    for (style, needles) in [
+        (
+            PromptStyle::Principle,
+            [
+                "premises, not hypotheses",
+                "inputs to act on, not claims to audit",
+            ]
+            .as_slice(),
+        ),
+        (
+            PromptStyle::Balanced,
+            [
+                "working premises, not claims to routinely audit",
+                "Preserve supplied identifiers",
+            ]
+            .as_slice(),
+        ),
+    ] {
         let p = pnorm_style(style);
-        assert!(
-            p.contains("premises, not hypotheses"),
-            "{}: a fact the user hands over must be an input to act on, not a claim to audit",
-            style.name()
-        );
-        assert!(
-            p.contains("inputs to act on, not claims to audit"),
-            "{}: and the wording must cover what the user *states*, not only what the conversation established",
-            style.name()
-        );
+        for needle in needles {
+            assert!(
+                p.contains(needle),
+                "{}: a fact the user hands over must be an input to act on, not a claim to audit — missing {needle}",
+                style.name()
+            );
+        }
     }
 }
 
@@ -346,6 +362,7 @@ async fn every_wire_tool_name_matches_llm_pattern() {
         crate::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                             // ttfb_timeout: the shipped default
         None,                                             // throttle (off in tests)
+        false,                                            // red_test_guard (off in tests)
     )
     .await
     .unwrap();
@@ -811,29 +828,42 @@ fn the_context_note_does_not_waive_the_handoff() {
 /// tool execution, not task acceptance. fails_when=a prompt realignment drops
 /// it again the way the phimint-own rules were dropped once before.
 /// seam=system prompt; no_claim=that wording is the only good one — the
-/// three clauses (assist / refuse / dual-use) are the pin. Scaffold is the
-/// adapted Hermes prompt (no phimint contract block); the product styles
-/// carry the safety floor.
+/// three clauses (assist / refuse / dual-use) are the pin. Both shipped
+/// styles carry the safety floor (the scaffold tier was withdrawn
+/// 2026-12-26).
 #[test]
 fn the_safety_floor_rides_the_product_system_prompts() {
-    for style in [PromptStyle::Principle, PromptStyle::Balanced] {
+    // The floor's wording is per-style (the two files phrase it
+    // differently); the three clauses — assist / refuse / dual-use — must
+    // ride both.
+    for (style, needles) in [
+        (
+            PromptStyle::Principle,
+            [
+                "Assist with authorized security testing",
+                "Refuse requests for destructive techniques",
+                "require clear authorization context",
+            ]
+            .as_slice(),
+        ),
+        (
+            PromptStyle::Balanced,
+            [
+                "Support defensive security",
+                "Decline destructive attacks",
+                "Require clear authorization for dual-use",
+            ]
+            .as_slice(),
+        ),
+    ] {
         let p = pnorm_style(style);
-        assert!(
-            p.contains("Assist with authorized security testing"),
-            "{}: the assist clause must reach the model",
-            style.name()
-        );
-        assert!(
-            p.contains("Refuse requests for destructive techniques"),
-            "{}: the refusal clause must reach the model — it is the task-layer \
-             gate the approval layer cannot substitute for",
-            style.name()
-        );
-        assert!(
-            p.contains("require clear authorization context"),
-            "{}: the dual-use clause must reach the model",
-            style.name()
-        );
+        for needle in needles {
+            assert!(
+                p.contains(needle),
+                "{}: the safety clause must reach the model — missing {needle}",
+                style.name()
+            );
+        }
     }
 }
 
@@ -886,9 +916,10 @@ fn a_partial_face_composes_an_honest_prompt() {
         assert!(!prompt.contains(gone), "absent teaching leaked: {gone}");
     }
     // Purpose/reports teaching moved to schema + event layers — the prompt
-    // carries neither; what must survive is the methodology spine.
+    // carries neither; what must survive is the methodology spine (the
+    // premise rule — wording is per-style, the rule rides both).
     assert!(
-        prompt.contains("premises, not hypotheses"),
+        prompt.contains("premises"),
         "the methodology spine survives every face: {prompt}"
     );
 }

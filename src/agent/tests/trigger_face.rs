@@ -145,6 +145,7 @@ async fn an_edit_does_not_grow_the_tool_face() {
             None,                                             // ttfb_timeout: the shipped default
             None,                                             // max_turns: the shipped backstop
             None,                                             // throttle (off in tests)
+            false,                                            // red_test_guard (off in tests)
         )
         .await
         .unwrap();

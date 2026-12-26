@@ -46,6 +46,7 @@ async fn the_three_purpose_columns_land_on_the_wire() {
             None,                                             // ttfb_timeout: the shipped default
             None,                                             // max_turns: the shipped backstop
             None,                                             // throttle (off in tests)
+            false,                                            // red_test_guard (off in tests)
         )
         .await
         .unwrap();

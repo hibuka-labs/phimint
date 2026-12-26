@@ -66,6 +66,9 @@ pub async fn build(
     // The spiral throttle's product settings (`agent.throttle`, face-gated
     // by `ThrottleSettings::for_face` in `main`): `None`/off = passthrough.
     throttle: Option<crate::model::config::ThrottleSettings>,
+    // `--red-test-guard`: force the red-test guard on for this run (CLI >
+    // `PHIMINT_RED_TEST_GUARD` > face — see `install_tool_policy`).
+    red_test_guard: bool,
 ) -> Result<BuildOutput> {
     build_with_code_exec(
         CodeExecMode::Tool,
@@ -87,6 +90,7 @@ pub async fn build(
         ttfb_timeout,
         None,
         throttle,
+        red_test_guard,
     )
     .await
 }
@@ -143,6 +147,8 @@ pub async fn build_with_code_exec(
     // The spiral throttle's product settings (see `build()`); mapped to the
     // mechanism's knobs by `build_support::throttle_config`.
     throttle: Option<crate::model::config::ThrottleSettings>,
+    // `--red-test-guard` (see `build()`).
+    red_test_guard: bool,
 ) -> Result<BuildOutput> {
     // The backend rides along with the mode; a bare `CodeExecMode` (tests,
     // `build()`) converts to the plan its mode implies.
@@ -745,6 +751,7 @@ pub async fn build_with_code_exec(
         activation.clone(),
         profile.clone(),
         &face_state,
+        red_test_guard,
     );
 
     // Spawn model-route seam (multi-model routing decision 1): with the live

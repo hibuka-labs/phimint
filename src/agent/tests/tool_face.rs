@@ -105,6 +105,7 @@ async fn capture_init_wire(
             None,            // ttfb_timeout: the shipped default
             None,            // max_turns: the shipped backstop
             None,            // throttle (off in tests)
+            false,           // red_test_guard (off in tests)
         )
         .await
         .unwrap();
@@ -251,7 +252,11 @@ fn the_face_buckets_are_pinned() {
 /// machine-shaped, so the pin could only hold on the machine that wrote it
 /// (CI measured 12190 and went red for a reason that said nothing about
 /// the product). The normalized count is the same on every machine.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 17117;
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 14749;
+// 2026-12-26: re-pinned 17117 → 14749 (−2368 chars) — the scaffold tier was
+// withdrawn and the Balanced style now rides `system_prompt_general_v1.txt`
+// (auto resolves non-Claude models to Balanced), so the default captured
+// prompt is the general_v1 prompt.
 // 2026-12-25: re-pinned 17022 → 17117 (+95 chars) — the scaffold's
 // `mandatory_tool_use` map gained one RepoMap orientation line ("What lives
 // where … `RepoMap` first …"); `face_replacements` drops the whole line on

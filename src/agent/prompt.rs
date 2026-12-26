@@ -1,19 +1,19 @@
 use super::*;
 
-/// Coding-oriented system prompts, one per style (prompt/): harness, safety,
-/// reading, rotation. Stable blocks — byte-locked; dynamic context (workspace,
-/// profile) appends at compose time and never edits these strings (cache
-/// discipline).
+/// The stable system prompts, one per style (prompt/). Two ship:
+/// `system_prompt_principle.txt` (Principle) and
+/// `system_prompt_general_v1.txt` (the Balanced style's text — the third
+/// tier folded into it, 2026-12-26). Stable blocks — byte-locked; dynamic
+/// context (workspace, profile) appends at compose time and never edits
+/// these strings (cache discipline).
 const PRINCIPLE_PROMPT: &str = include_str!("prompt/system_prompt_principle.txt");
-const BALANCED_PROMPT: &str = include_str!("prompt/system_prompt_balanced.txt");
-const SCAFFOLD_PROMPT: &str = include_str!("prompt/system_prompt_scaffold.txt");
+const BALANCED_PROMPT: &str = include_str!("prompt/system_prompt_general_v1.txt");
 
 /// Which system-prompt style this session runs on.
 ///
-/// Three independent files ship (`system_prompt_<style>.txt`):
+/// Two independent files ship (see the constants above):
 /// - `Principle` — the lean, principle-driven style for strong models.
-/// - `Balanced` — explicit hybrid style (not selected by the auto defaults).
-/// - `Scaffold` — the adapted Hermes-style prompt, default for low/mid models.
+/// - `Balanced` — the general-purpose style, the default for everything else.
 ///
 /// The style is resolved once when the engine is built, from the effective
 /// main model and `agent.prompt_style` config. A mid-session `/model` pick
@@ -25,17 +25,15 @@ pub enum PromptStyle {
     Principle,
     #[default]
     Balanced,
-    Scaffold,
 }
 
 impl PromptStyle {
-    pub const ALL: [Self; 3] = [Self::Principle, Self::Balanced, Self::Scaffold];
+    pub const ALL: [Self; 2] = [Self::Principle, Self::Balanced];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Principle => "principle",
             Self::Balanced => "balanced",
-            Self::Scaffold => "scaffold",
         }
     }
 }
@@ -50,7 +48,6 @@ pub enum PromptStyleMode {
     Auto,
     Principle,
     Balanced,
-    Scaffold,
 }
 
 impl std::str::FromStr for PromptStyleMode {
@@ -61,19 +58,17 @@ impl std::str::FromStr for PromptStyleMode {
             "auto" => Ok(Self::Auto),
             "principle" => Ok(Self::Principle),
             "balanced" => Ok(Self::Balanced),
-            "scaffold" => Ok(Self::Scaffold),
             other => Err(format!(
-                "expected one of auto|principle|balanced|scaffold, got `{other}`"
+                "expected one of auto|principle|balanced, got `{other}`"
             )),
         }
     }
 }
 
 /// Default model patterns for `auto` resolution (glob `*` wildcards,
-/// case-insensitive). Claude models get the principle style; every other model
-/// gets the Hermes-style scaffold default. `agent.prompt_style` replaces either
-/// list or pins a style/override.
-pub const DEFAULT_SCAFFOLD_PATTERNS: &[&str] = &["*"];
+/// case-insensitive). Claude models get the principle style; every other
+/// model gets Balanced. `agent.prompt_style` replaces the list or pins a
+/// style/override.
 pub const DEFAULT_PRINCIPLE_PATTERNS: &[&str] = &["claude-*"];
 
 /// `agent.prompt_style` — model → prompt-style selection configuration.
@@ -81,8 +76,7 @@ pub const DEFAULT_PRINCIPLE_PATTERNS: &[&str] = &["claude-*"];
 /// ```json5
 /// "agent": {
 ///   "prompt_style": {
-///     "mode": "auto",                         // "auto" | "principle" | "balanced" | "scaffold"
-///     "scaffold_patterns": ["*"],             // auto: matched (in order) → scaffold
+///     "mode": "auto",                         // "auto" | "principle" | "balanced"
 ///     "principle_patterns": ["claude-*"],     // auto: matched → principle
 ///     "overrides": { "MiniMax-M3.1-Flash": "principle" }  // per-model pin, wins over patterns
 ///   }
@@ -90,9 +84,7 @@ pub const DEFAULT_PRINCIPLE_PATTERNS: &[&str] = &["claude-*"];
 /// ```
 ///
 /// Resolution order under `auto`: explicit `overrides` (case-insensitive exact
-/// model name) → `principle_patterns` → `scaffold_patterns` → `Balanced`.
-/// The shipped scaffold pattern is `*`, so non-Claude models default to scaffold;
-/// `Balanced` remains available through an override or an explicit mode.
+/// model name) → `principle_patterns` → `Balanced`.
 /// `mode` set to a concrete style skips all matching and pins that style.
 #[derive(Debug, Clone, serde::Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -101,8 +93,6 @@ pub struct PromptStyleConfig {
     pub mode: PromptStyleMode,
     #[serde(default)]
     pub principle_patterns: Option<Vec<String>>,
-    #[serde(default)]
-    pub scaffold_patterns: Option<Vec<String>>,
     #[serde(default)]
     pub overrides: Option<std::collections::HashMap<String, PromptStyle>>,
 }
@@ -113,7 +103,6 @@ impl PromptStyleConfig {
         match self.mode {
             PromptStyleMode::Principle => return PromptStyle::Principle,
             PromptStyleMode::Balanced => return PromptStyle::Balanced,
-            PromptStyleMode::Scaffold => return PromptStyle::Scaffold,
             PromptStyleMode::Auto => {}
         }
         if let Some(overrides) = &self.overrides
@@ -129,13 +118,6 @@ impl PromptStyleConfig {
             model,
         ) {
             return PromptStyle::Principle;
-        }
-        if patterns_match(
-            self.scaffold_patterns.as_deref(),
-            DEFAULT_SCAFFOLD_PATTERNS,
-            model,
-        ) {
-            return PromptStyle::Scaffold;
         }
         PromptStyle::Balanced
     }
@@ -178,7 +160,7 @@ pub fn pattern_matches(pattern: &str, name: &str) -> bool {
 
 /// Resolve the prompt style from config + the effective main model name.
 /// Absent config still applies the auto defaults (Claude → principle,
-/// everything else → scaffold/Hermes).
+/// everything else → Balanced).
 pub fn resolve_prompt_style(config: Option<&PromptStyleConfig>, main_model: &str) -> PromptStyle {
     let defaults = PromptStyleConfig::default();
     config.unwrap_or(&defaults).resolve(main_model)
@@ -189,7 +171,6 @@ pub(super) fn system_prompt(style: PromptStyle) -> &'static str {
     match style {
         PromptStyle::Principle => PRINCIPLE_PROMPT,
         PromptStyle::Balanced => BALANCED_PROMPT,
-        PromptStyle::Scaffold => SCAFFOLD_PROMPT,
     }
 }
 

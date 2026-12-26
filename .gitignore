@@ -63,3 +63,9 @@ evals/out/
 
 # superpowers workflow docs (specs, plans, notes) — local working material, never committed
 docs/superpowers/
+
+# local prompt copies (not shipped): only system_prompt_principle.txt and
+# system_prompt_general_v1.txt ride the repo
+src/agent/prompt/system_prompt_balanced.txt
+src/agent/prompt/system_prompt_operator_v1.txt
+src/agent/prompt/system_prompt_scaffold.txt

@@ -166,7 +166,8 @@ async fn boot(
         FaceProfile::face_lite(),
         None,
         max_turns,
-        None, // throttle (off in tests)
+        None,  // throttle (off in tests)
+        false, // red_test_guard (off in tests)
     )
     .await
     .expect("agent build");

@@ -177,6 +177,7 @@ async fn the_model_steps_code_cells_and_the_session_survives_between_them() {
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
         None,                                               // throttle (off in tests)
+        false,                                              // red_test_guard (off in tests)
     )
     .await
     .unwrap();

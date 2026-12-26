@@ -228,11 +228,11 @@ pub struct AgentConfig {
     pub llm_ttfb_timeout_secs: Option<u64>,
 
     /// System-prompt style selection (`agent.prompt_style`): which of the
-    /// three prompt files this session runs on. Absent → auto: the effective
+    /// two prompt files this session runs on. Absent → auto: the effective
     /// main model name is matched against overrides, then patterns (Claude →
-    /// principle, all other models → scaffold/Hermes). Balanced remains an
-    /// explicit override. Chosen once at engine build; a mid-session `/model`
-    /// pick keeps the prompt until the process restarts.
+    /// principle, all other models → Balanced). Chosen once at engine build;
+    /// a mid-session `/model` pick keeps the prompt until the process
+    /// restarts.
     #[serde(default)]
     pub prompt_style: Option<crate::agent::PromptStyleConfig>,
 
