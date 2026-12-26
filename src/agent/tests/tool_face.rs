@@ -23,13 +23,17 @@ use std::sync::{Arc, Mutex};
 /// carried into `face-default.json` verbatim). To mount one more tool,
 /// change this number **on purpose** and update
 /// notes/tool-adjustment-design.md.
-const INIT_MOUNTED_TOOLS: usize = 6;
+// 2026-12-26: re-pinned 6 → 7 — RepoMap rejoins the resident face (it was
+// dead behind ToolSearch: 7/454 sessions used it vs. 118/344 when it rode
+// the face).
+const INIT_MOUNTED_TOOLS: usize = 7;
 
 /// The named-only roster (face-default's `deferred` bucket), 2026-12-21:
 /// 8 entries after `CurrentModel` was withdrawn (identity is stamped
 /// directly). The count is the decision record — same discipline as the
 /// mounted pin.
-const NAMED_ONLY_TOOLS: usize = 8;
+// 2026-12-26: re-pinned 8 → 7 — RepoMap moved from deferred to resident.
+const NAMED_ONLY_TOOLS: usize = 7;
 
 /// The trigger bucket (face-default's `triggered` bucket): mounted by
 /// events, never by init. Same decision-record discipline. **Re-pinned
@@ -252,7 +256,9 @@ fn the_face_buckets_are_pinned() {
 /// machine-shaped, so the pin could only hold on the machine that wrote it
 /// (CI measured 12190 and went red for a reason that said nothing about
 /// the product). The normalized count is the same on every machine.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 14749;
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 14693;
+// 2026-12-26: re-pinned 14749 → 14693 (−56 chars) — RepoMap left the
+// named-only roster, so the deferred roster line the prompt renders lost it.
 // 2026-12-26: re-pinned 17117 → 14749 (−2368 chars) — the scaffold tier was
 // withdrawn and the Balanced style now rides `system_prompt_general_v1.txt`
 // (auto resolves non-Claude models to Balanced), so the default captured
@@ -293,7 +299,9 @@ const WIRE_SYSTEM_PROMPT_CHARS: usize = 14749;
 // is the GPT review prompt and the scaffold prompt is the adapted Hermes
 // prompt; the dead finishing switch and the stale `## In the codebase`
 // heading were removed.
-const WIRE_TOOLS_SCHEMA_BYTES: usize = 11399;
+// 2026-12-26: re-pinned 11399 → 12827 (+1428 bytes) — RepoMap rejoined the
+// resident wire on every face (schema + description bytes now counted).
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 12827;
 
 /// Value: protects=the §3.7 budget table's wire totals (system prompt +
 /// tool schema bytes); fails_when=the captured totals drift without this
@@ -424,14 +432,13 @@ async fn the_face_lite_face_is_pinned() {
         .collect();
     names.sort();
 
-    // Exactly the 6 resident tools (`read_file`/`write_file`/`edit_file`/
-    // `search`/`execute_command`/`code_cell`); `ListFiles`/`RepoMap` left
-    // the batch face (menu-tax sweep, 2026-12-18). A change is a decision
+    // Exactly the 6 resident tools; RepoMap rejoined 2026-12-26, `ListFiles`
+    // is still gone (menu-tax sweep, 2026-12-18). A change is a decision
     // (update this pin and the face JSON together).
     let mut expected: Vec<String> = face.resident().map(|s| s.to_string()).collect();
     expected.sort();
-    assert_eq!(names, expected, "face-lite is its resident set (5 tools)");
-    assert_eq!(names.len(), 5, "face-lite is 5 mounted tools");
+    assert_eq!(names, expected, "face-lite is its resident set (6 tools)");
+    assert_eq!(names.len(), 6, "face-lite is 6 mounted tools");
 
     // The prompt teaches the face it has: no absent name anywhere (tool
     // teaching is always `backticked` — sweep every name off the face), the

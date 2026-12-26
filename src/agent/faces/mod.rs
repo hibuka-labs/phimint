@@ -3,9 +3,9 @@
 //! per face, compiled into the binary (`include_str!`, parse cost is
 //! microseconds). See `docs/superpowers/specs/2026-12-10-tool-face-profiles-design.md`.
 //!
-//! Two faces ship: `face-default` is the product face (6 resident / 8
+//! Two faces ship: `face-default` is the product face (7 resident / 7
 //! named-only / 3 event-mounted), and `face-lite` is the unattended batch
-//! face (5/8/3, wrap-up nudge off, the default catalog minus `AskUser`),
+//! face (6/7/3, wrap-up nudge off, the default catalog minus `AskUser`),
 //! replacing the SWE harness's
 //! `agent.tool_face.deny` long list). A face file may also be loaded from
 //! disk for debugging (`--profile <path>`).

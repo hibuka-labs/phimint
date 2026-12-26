@@ -1,13 +1,12 @@
 {
   "name": "face-default",
   "tools": {
-    "resident": ["ToolSearch", "AskUser", "Read", "Edit", "Shell", "Cell"],
+    "resident": ["ToolSearch", "AskUser", "Read", "Edit", "Shell", "Cell", "RepoMap"],
     "deferred": [
       {"name": "ViewImage", "capability": "read a picture's contents"},
       {"name": "Agent", "capability": "delegate independent work to a sub-agent"},
       {"name": "ToolRegister", "capability": "mount a script as a callable tool"},
       {"name": "Skill", "capability": "load and run a skill from the catalog"},
-      {"name": "RepoMap", "capability": "map the repository's structure and symbols"},
       {"name": "UpdatePlan", "capability": "track plan steps and progress"},
       {"name": "Memory", "capability": "remember across sessions"},
       {"name": "WebFetch", "capability": "fetch a web page as text"}

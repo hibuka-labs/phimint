@@ -7,24 +7,26 @@ use serde_json::json;
 
 use crate::agent::faces::{EventKind, FaceProfile, TriggerRow};
 
-/// Value: protects=the shipped face's identity — face-default is 6 resident
-/// / 8 named-only / 3 event-mounted; CurrentModel and Diagnostics withdrawn
+/// Value: protects=the shipped face's identity — face-default is 7 resident
+/// / 7 named-only / 3 event-mounted; RepoMap rejoins the resident face
+/// 2026-12-26 (it was dead behind ToolSearch: 7/454 sessions used it vs.
+/// 118/344 when it rode the face), CurrentModel and Diagnostics withdrawn
 /// 2026-12-21 (identity is stamped directly, code checks are a hidden push
 /// layer). fails_when=any name, capability or trigger mapping drifts.
 /// why_new=the profile is new. seam=embedded JSON; no_claim=optimality.
 #[test]
-fn face_default_is_the_shipped_6_8_3_verbatim() {
+fn face_default_is_the_shipped_7_7_3_verbatim() {
     let face = FaceProfile::face_default();
     assert_eq!(face.name(), "face-default");
     let resident: Vec<&str> = face.resident().collect();
     assert_eq!(
         resident,
-        vec!["ToolSearch", "AskUser", "Read", "Edit", "Shell", "Cell",],
-        "6 resident tools: the four organs + the two face mechanics (menu-tax cut, 2026-12-18; four-organ merge, 2026-12-20)"
+        vec!["ToolSearch", "AskUser", "Read", "Edit", "Shell", "Cell", "RepoMap",],
+        "7 resident tools: the four organs + the two face mechanics + RepoMap (re-pinned 2026-12-26)"
     );
     assert_eq!(
         face.deferred().len(),
-        8,
+        7,
         "round 2: agent 4->1, notes 2->1 (triggered), task 3->1 (triggered); CurrentModel withdrawn"
     );
     assert_eq!(face.deferred()[0].name, "ViewImage");
@@ -34,8 +36,8 @@ fn face_default_is_the_shipped_6_8_3_verbatim() {
         face.deferred()[1].capability,
         "delegate independent work to a sub-agent"
     );
-    assert_eq!(face.deferred()[7].name, "WebFetch");
-    assert_eq!(face.deferred()[7].capability, "fetch a web page as text");
+    assert_eq!(face.deferred()[6].name, "WebFetch");
+    assert_eq!(face.deferred()[6].capability, "fetch a web page as text");
     let triggered: Vec<&str> = face.triggered().collect();
     assert_eq!(
         triggered,
@@ -73,24 +75,24 @@ fn face_default_is_the_shipped_6_8_3_verbatim() {
     );
 }
 
-/// Value: protects=the batch face — face-lite pins 5/8/3 + wrap-up nudge
+/// Value: protects=the batch face — face-lite pins 6/7/3 + wrap-up nudge
 /// off (the SWE 跑批 face, replacing the harness's `tool_face.deny` long
 /// list); it now mirrors face-default's tool catalog minus `AskUser` (the
 /// one unattended-stall hazard). fails_when=buckets, triggers or behavior
 /// drift. why_new=the profile is new. seam=embedded JSON.
 #[test]
-// 5 resident / 8 deferred / 3 triggered — `AskUser` stays off the unattended
+// 6 resident / 7 deferred / 3 triggered — `AskUser` stays off the unattended
 // face (a human picker would stall a batch); `ListFiles` is gone for every
-// face.
-fn face_lite_is_the_5_8_3_batch_face() {
+// face; RepoMap rejoins the resident face 2026-12-26.
+fn face_lite_is_the_6_7_3_batch_face() {
     let face = FaceProfile::face_lite();
     assert_eq!(face.name(), "face-lite");
     let resident: Vec<&str> = face.resident().collect();
     assert_eq!(
         resident,
-        vec!["ToolSearch", "Read", "Edit", "Shell", "Cell"]
+        vec!["ToolSearch", "Read", "Edit", "Shell", "Cell", "RepoMap"]
     );
-    assert_eq!(face.deferred().len(), 8, "8 named-only (mirrors default)");
+    assert_eq!(face.deferred().len(), 7, "7 named-only (mirrors default)");
     assert_eq!(face.triggered().count(), 3);
     assert_eq!(
         face.behavior().wrap_up_nudge,
@@ -128,12 +130,12 @@ fn the_no_ask_strip_removes_one_name_and_nothing_else() {
     );
     assert_eq!(
         stripped.resident().collect::<Vec<_>>(),
-        vec!["ToolSearch", "Read", "Edit", "Shell", "Cell"],
+        vec!["ToolSearch", "Read", "Edit", "Shell", "Cell", "RepoMap"],
         "the resident set is face-default minus AskUser"
     );
     assert_eq!(
         stripped.deferred().len(),
-        8,
+        7,
         "the named-only roster is intact"
     );
     assert_eq!(

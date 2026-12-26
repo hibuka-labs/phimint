@@ -32,10 +32,10 @@ impl Tool for RepoMapTool {
         your way around a repository — where the entry point is, which modules \
         touch a thing, what a directory holds — one call here replaces a dozen \
         reads, and it tells you which files are worth opening at all.\n\n\
-        Do NOT use it to find specific text — `search` answers \"where \
+        Do NOT use it to find specific text — `Shell` (`grep`/`rg`) answers \"where \
         does this string appear\" in one call. Do NOT use it to read: a symbol \
         list tells you a function exists and where it starts, never what it \
-        does. Once you know which file matters, `read_file` that file.\n\n\
+        does. Once you know which file matters, `Read` that file.\n\n\
         A map is not the territory. Symbols are names and line ranges, not \
         behaviour; a shape you inferred from the map is a hypothesis to check in \
         the file, not something to report as fact.\n\n\
