@@ -79,6 +79,9 @@ test_cmd() {
     django__django-12273)
       echo "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 model_inheritance_regress"
       ;;
+    django__django-12325)
+      echo "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 invalid_models_tests migrations.test_state"
+      ;;
     django__django-12406)
       echo "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 model_forms"
       ;;
@@ -87,6 +90,9 @@ test_cmd() {
       ;;
     sphinx-doc__sphinx-8638)
       echo "tox --current-env -epy39 -v -- tests/test_domain_py.py"
+      ;;
+    sphinx-doc__sphinx-9461)
+      echo "tox --current-env -epy39 -v -- tests/test_domain_py.py tests/test_ext_autodoc_autoclass.py tests/test_ext_autodoc_autoproperty.py"
       ;;
     facebook__docusaurus-10309)
       echo "yarn test packages/docusaurus-plugin-content-docs/src/client/__tests__/docsClientUtils.test.ts --verbose"

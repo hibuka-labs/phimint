@@ -10,11 +10,11 @@ pk_env() {
   local iid="$1"
   local env_dir="$HOME/swe-envs/$iid"
   case "$iid" in
-    django__django-12273|django__django-12406)
+    django__django-12273|django__django-12325|django__django-12406)
       export PATH="$env_dir/venv/bin:$PATH"
       export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 PYTHONIOENCODING=utf8 LANGUAGE=en_US:en
       ;;
-    sphinx-doc__sphinx-8638)
+    sphinx-doc__sphinx-8638|sphinx-doc__sphinx-9461)
       export PATH="$env_dir/venv/bin:$PATH"
       export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:--rA}"
       export PYTHONWARNINGS='all,ignore::ImportWarning:importlib._bootstrap_external,ignore::DeprecationWarning:site,ignore::DeprecationWarning:distutils,ignore::DeprecationWarning:pip._vendor.packaging.version'
