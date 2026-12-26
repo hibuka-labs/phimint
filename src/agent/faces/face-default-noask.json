@@ -1,0 +1,26 @@
+{
+  "name": "face-default-noask",
+  "tools": {
+    "resident": ["ToolSearch", "Read", "Edit", "Shell", "Cell"],
+    "deferred": [
+      {"name": "ViewImage", "capability": "read a picture's contents"},
+      {"name": "Agent", "capability": "delegate independent work to a sub-agent"},
+      {"name": "ToolRegister", "capability": "mount a script as a callable tool"},
+      {"name": "Skill", "capability": "load and run a skill from the catalog"},
+      {"name": "RepoMap", "capability": "map the repository's structure and symbols"},
+      {"name": "UpdatePlan", "capability": "track plan steps and progress"},
+      {"name": "Memory", "capability": "remember across sessions"},
+      {"name": "WebFetch", "capability": "fetch a web page as text"}
+    ],
+    "triggered": ["History", "Notes", "Task"]
+  },
+  "triggers": [
+    {"tool": "Shell", "when": {"pty": true},
+      "mount": ["Task"]},
+    {"tool": "Shell", "when": {"background": true},
+      "mount": ["Task"]},
+    {"on": "window_rotation",
+      "mount": ["History", "Notes"]}
+  ],
+  "behavior": { "wrap_up_nudge": "off" }
+}
