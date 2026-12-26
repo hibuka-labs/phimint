@@ -114,31 +114,71 @@ fn the_styles_pin_reply_language_to_the_users() {
 }
 
 #[test]
-fn auto_resolves_claude_to_principle_and_everything_else_to_balanced() {
-    for flash in [
-        "alit-deepseek-v4.1-flash-1214",
+fn auto_routes_advanced_models_to_principle_by_family_and_suffix() {
+    // Rule 1 — family position (Claude): the high tiers ride principle and
+    // haiku (a $0.10/M model) does NOT ride a claude-* blanket with them.
+    for advanced in [
+        "claude-opus-5-5",
+        "claude-fable-5-2",
+        "claude-mythos-5-2",
+        "claude-sonnet-5-6",
+    ] {
+        assert_eq!(
+            resolve_prompt_style(None, advanced),
+            PromptStyle::Principle,
+            "{advanced}"
+        );
+    }
+    for cheap in ["claude-haiku-5-5", "claude-haiku-4-5"] {
+        assert_eq!(
+            resolve_prompt_style(None, cheap),
+            PromptStyle::Balanced,
+            "{cheap}"
+        );
+    }
+    // Rule 2 — bare flagship spellings are listed by name: gpt-5-mini is a
+    // different model from gpt-5 and must not inherit its tier.
+    for advanced in ["gpt-5", "gpt-5.1", "o1", "o3", "o4"] {
+        assert_eq!(
+            resolve_prompt_style(None, advanced),
+            PromptStyle::Principle,
+            "{advanced}"
+        );
+    }
+    for cheap in ["gpt-5-mini", "gpt-5-nano", "o3-mini"] {
+        assert_eq!(
+            resolve_prompt_style(None, cheap),
+            PromptStyle::Balanced,
+            "{cheap}"
+        );
+    }
+    // Rule 3 — cross-vendor suffix signals: pro / max / ultra / opus / r1.
+    for advanced in [
+        "mimo-v2.6-pro",
+        "qwen3.8-max",
+        "MiniMax-M3.1-Pro",
+        "deepseek-r1",
+    ] {
+        assert_eq!(
+            resolve_prompt_style(None, advanced),
+            PromptStyle::Principle,
+            "{advanced}"
+        );
+    }
+    // Cheap suffixes never match — including MiniMax, whose vendor name
+    // contains "max" without the `-max` signal.
+    for cheap in [
         "MiniMax-M3.1-Flash",
         "mimo-v2.6-flash",
         "qwen3.8-FLASH",
+        "gemini-3-flash",
+        "gpt-4o-mini",
+        "deepseek-v4",
     ] {
         assert_eq!(
-            resolve_prompt_style(None, flash),
+            resolve_prompt_style(None, cheap),
             PromptStyle::Balanced,
-            "{flash}"
-        );
-    }
-    for strong in ["claude-opus-5-5", "claude-sonnet-5-5", "CLAUDE-HAIKU-5-5"] {
-        assert_eq!(
-            resolve_prompt_style(None, strong),
-            PromptStyle::Principle,
-            "{strong}"
-        );
-    }
-    for mid in ["mimo-v2.6-pro", "gpt-5", "deepseek-v4"] {
-        assert_eq!(
-            resolve_prompt_style(None, mid),
-            PromptStyle::Balanced,
-            "{mid}"
+            "{cheap}"
         );
     }
 }

@@ -66,10 +66,38 @@ impl std::str::FromStr for PromptStyleMode {
 }
 
 /// Default model patterns for `auto` resolution (glob `*` wildcards,
-/// case-insensitive). Claude models get the principle style; every other
-/// model gets Balanced. `agent.prompt_style` replaces the list or pins a
-/// style/override.
-pub const DEFAULT_PRINCIPLE_PATTERNS: &[&str] = &["claude-*"];
+/// case-insensitive): the advanced-model list — hit → principle, miss →
+/// Balanced. Two rules fill it (2026-12-26): family position (Claude's
+/// opus/fable/mythos/sonnet — the `claude-*` blanket is deliberately gone:
+/// haiku is a cheap model) and cross-vendor suffix signals (`-pro`/`-max`/
+/// `-ultra`/`-opus`, reasoning `-r1`). Cheap suffixes (`-flash`/`-lite`/
+/// `-mini`/`-nano`) never match because the suffix patterns anchor on the
+/// expensive ones, and bare flagship spellings (`gpt-5`, `o1`, `o3`, `o4`)
+/// are listed by name — `gpt-5-mini` is a different model from `gpt-5`.
+/// Extend or replace via `agent.prompt_style.principle_patterns`.
+pub const DEFAULT_PRINCIPLE_PATTERNS: &[&str] = &[
+    // Anthropic — family position decides: the high tiers, not haiku.
+    "claude-opus-*",
+    "claude-fable-*",
+    "claude-mythos-*",
+    "claude-sonnet-*",
+    // OpenAI — bare flagship spellings only (mini/nano carry their own
+    // suffix and must not match).
+    "o1",
+    "o3",
+    "o4",
+    "gpt-5",
+    "gpt-5.*",
+    // Google — pro / ultra; flash / lite never match.
+    "gemini-*-pro*",
+    "gemini-*-ultra*",
+    // Cross-vendor suffix signals (any vendor).
+    "*-pro*",
+    "*-max*",
+    "*-ultra*",
+    "*-opus*",
+    "*-r1*",
+];
 
 /// `agent.prompt_style` — model → prompt-style selection configuration.
 ///
@@ -159,8 +187,8 @@ pub fn pattern_matches(pattern: &str, name: &str) -> bool {
 }
 
 /// Resolve the prompt style from config + the effective main model name.
-/// Absent config still applies the auto defaults (Claude → principle,
-/// everything else → Balanced).
+/// Absent config still applies the auto defaults (advanced models →
+/// principle, everything else → Balanced).
 pub fn resolve_prompt_style(config: Option<&PromptStyleConfig>, main_model: &str) -> PromptStyle {
     let defaults = PromptStyleConfig::default();
     config.unwrap_or(&defaults).resolve(main_model)
