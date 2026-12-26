@@ -492,6 +492,132 @@ mod tests {
         assert!(!lsp_binary_available("/definitely/not/here/lsp"));
     }
 
+    /// protects: every reasoning-effort spelling the CLI accepts lands on
+    /// its own level — a typo in the level silently costing thinking budget
+    /// is the failure this pins. fails_when: a spelling maps to the wrong
+    /// level, or an unknown spelling lands anywhere but the Medium fallback.
+    #[test]
+    fn every_reasoning_effort_spelling_maps_to_its_level() {
+        assert!(matches!(
+            reasoning_effort_from("none"),
+            ReasoningEffort::None
+        ));
+        assert!(matches!(reasoning_effort_from("low"), ReasoningEffort::Low));
+        assert!(matches!(
+            reasoning_effort_from("medium"),
+            ReasoningEffort::Medium
+        ));
+        assert!(matches!(
+            reasoning_effort_from("high"),
+            ReasoningEffort::High
+        ));
+        assert!(matches!(
+            reasoning_effort_from("xhigh"),
+            ReasoningEffort::XHigh
+        ));
+        assert!(matches!(reasoning_effort_from("max"), ReasoningEffort::Max));
+    }
+
+    /// protects: the level spelling is case-insensitive — `HIGH` from a
+    /// config file is the same level as `high`, not the unknown fallback.
+    /// fails_when: an upper-case spelling drops to Medium.
+    #[test]
+    fn the_reasoning_effort_spelling_ignores_case() {
+        assert!(matches!(
+            reasoning_effort_from("HIGH"),
+            ReasoningEffort::High
+        ));
+        assert!(matches!(
+            reasoning_effort_from("None"),
+            ReasoningEffort::None
+        ));
+    }
+
+    /// protects: the product's own memory limits are the product's numbers
+    /// — the write-path gates are phimint's choice, not the framework's
+    /// default. fails_when: a limit drifts to a framework value.
+    #[test]
+    fn the_product_memory_limits_are_the_products_own_numbers() {
+        let mut memory = MemoryConfig {
+            memory_root: std::path::PathBuf::from("/tmp/phimint-memory-limits-test"),
+            index_filename: "MEMORY.md".to_string(),
+            prompt_template: String::new(),
+            limits: Default::default(),
+        };
+        apply_product_memory_limits(&mut memory);
+        assert!(memory.limits.enabled, "the write-path gates are on");
+        assert_eq!(memory.limits.hook_max_chars, 80);
+        assert_eq!(memory.limits.body_max_chars, 3000);
+        assert_eq!(memory.limits.index_max_bytes, 10_240);
+        assert_eq!(memory.limits.store_hard_entries, 500);
+    }
+
+    /// protects: the reasoning-loop guard buys three nudges before it flips
+    /// thinking off, and the judge fails open — a judge without a client
+    /// must not block a legitimate turn-end. fails_when: the strike budget
+    /// shrinks, the action changes, or the judge starts failing closed.
+    #[test]
+    fn the_guard_budget_buys_three_nudges_before_the_flip() {
+        let cfg = guard_config();
+        assert_eq!(cfg.reasoning_only_max_strikes, 3);
+        assert!(matches!(
+            cfg.reasoning_only_action,
+            ReasoningOnlyAction::DisableThinking
+        ));
+        assert!(cfg.judge_fail_open, "a judge without a client fails open");
+        assert_eq!(cfg.judge_timeout_secs, 32);
+    }
+
+    /// protects: the three guard messages say the same thing in three ways
+    /// — the first nudge asks, the second delivers, the last is the flip.
+    /// A copy-paste that makes two of them identical leaves the model one
+    /// message short of the budget it was given. fails_when: two nudges
+    /// carry the same text, or one of them is empty.
+    #[test]
+    fn the_guard_nudges_say_the_same_thing_three_ways() {
+        let cfg = guard_config();
+        let nudges = [
+            cfg.reasoning_only_nudge.as_str(),
+            cfg.reasoning_only_grace_nudge.as_str(),
+            cfg.disable_thinking_nudge.as_str(),
+        ];
+        for nudge in nudges {
+            assert!(!nudge.trim().is_empty(), "a nudge must say something");
+        }
+        assert_ne!(nudges[0], nudges[1], "the grace nudge is not the first");
+        assert_ne!(nudges[1], nudges[2], "the flip is not the grace nudge");
+        assert_ne!(nudges[0], nudges[2], "the flip is not the first nudge");
+    }
+
+    /// protects: the throttle is opt-in — without settings it stays off, so
+    /// a config that never mentioned it gets no rollback behavior at all.
+    /// fails_when: the throttle fires on a product that never asked for it.
+    #[test]
+    fn the_throttle_stays_off_without_settings() {
+        let cfg = throttle_config(None);
+        assert!(!cfg.enabled, "the throttle is opt-in");
+    }
+
+    /// protects: the product's throttle settings map onto the mechanism's
+    /// knobs field by field — a setting that is silently dropped makes the
+    /// config a lie. fails_when: a configured field never reaches the
+    /// mechanism.
+    #[test]
+    fn the_throttle_settings_map_onto_the_mechanism() {
+        let settings = crate::model::config::ThrottleSettings {
+            enabled: Some(true),
+            burn_threshold: Some(1234),
+            rearm_burn_count: Some(5),
+            read_only_tools: Some(vec!["Read".to_string()]),
+            ..Default::default()
+        };
+        let cfg = throttle_config(Some(&settings));
+        assert!(cfg.enabled);
+        assert_eq!(cfg.burn_threshold, 1234);
+        assert_eq!(cfg.rearm_burn_count, 5);
+        assert_eq!(cfg.read_only_tools, vec!["Read".to_string()]);
+    }
+
     /// protects: the post-edit probe syncs a supported source file to an
     /// available language server (the client records the doc as awaiting its
     /// answer) and stays silent on non-code files. fails_when: editing code

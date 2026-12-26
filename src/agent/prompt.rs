@@ -492,3 +492,72 @@ fn apply_replacements(mut text: String, replacements: &[(&str, &str)]) -> String
     }
     text
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// protects: the style glob is a glob, not a prefix or a substring —
+    /// `gpt-5*` has to catch `gpt-5-mini` while `gpt-5` must not, and the
+    /// match ignores case. fails_when: a cheap model inherits the
+    /// advanced-model prompt (or an advanced one loses it).
+    #[test]
+    fn the_style_glob_handles_the_edges() {
+        assert!(pattern_matches("*", "anything"));
+        assert!(pattern_matches("gpt-5*", "gpt-5-mini"));
+        assert!(pattern_matches("gpt-5*", "gpt-5"));
+        assert!(!pattern_matches("gpt-5", "gpt-5-mini"));
+        assert!(pattern_matches("*mini", "gpt-5-mini"));
+        assert!(!pattern_matches("*mini", "gpt-5-nano"));
+        assert!(pattern_matches("GPT-5", "gpt-5"), "the match ignores case");
+        assert!(!pattern_matches("gpt-5", "claude-opus"));
+    }
+
+    /// protects: the two styles ship two different prompts — a style switch
+    /// that renders the same text is a switch that does nothing.
+    /// fails_when: one style's body is the other's.
+    #[test]
+    fn the_two_styles_ship_two_different_prompts() {
+        let principle = system_prompt(PromptStyle::Principle);
+        let balanced = system_prompt(PromptStyle::Balanced);
+        assert!(!principle.trim().is_empty());
+        assert!(!balanced.trim().is_empty());
+        assert_ne!(principle, balanced, "the styles are two prompts");
+    }
+
+    /// protects: the token-budget suffix rides every face — it names the
+    /// internal mechanisms once, for every face, so a face-specific copy
+    /// cannot drift. fails_when: one face's suffix differs from another's.
+    #[test]
+    fn the_token_budget_suffix_is_the_same_for_every_face() {
+        let default = token_budget_suffix(&super::super::faces::FaceProfile::face_default());
+        let lite = token_budget_suffix(&super::super::faces::FaceProfile::face_lite());
+        assert_eq!(default, lite, "the suffix is face-independent");
+        assert!(!default.trim().is_empty(), "the suffix says something");
+        assert!(
+            default.contains("Context Management"),
+            "the suffix teaches the context-management rules"
+        );
+    }
+
+    /// protects: the act road swaps in the code protocol section — the
+    /// prompt and the assembly must teach the road the session is on.
+    /// fails_when: the act road teaches no code protocol, or the off road
+    /// still teaches one.
+    #[test]
+    fn the_code_road_splices_the_prompt_per_mode() {
+        let tool = code_road_prompt_for(PromptStyle::Balanced, CodeExecMode::Tool, "");
+        let off = code_road_prompt_for(PromptStyle::Balanced, CodeExecMode::Off, "");
+        let act = code_road_prompt_for(PromptStyle::Balanced, CodeExecMode::Act, "seed-face");
+        assert_ne!(tool, act, "the act road swaps in the code protocol");
+        assert_ne!(off, act, "the off road carries no code protocol");
+        assert!(
+            act.contains(CODE_ACT_SECTION),
+            "the act road carries its section"
+        );
+        assert!(
+            !off.contains(CODE_ACT_SECTION),
+            "the off road teaches no act protocol"
+        );
+    }
+}

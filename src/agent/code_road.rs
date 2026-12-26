@@ -271,6 +271,54 @@ impl From<(CodeExecMode, Option<crate::shell::file_face::CodeBackend>)> for Road
     }
 }
 
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+
+    /// protects: a bare mode carries the road it names — the plan and the
+    /// mode agree on whether there is a road at all, so the prompt and the
+    /// assembly never teach a road the binary cannot deliver.
+    /// fails_when: the plan claims a backend for the off road.
+    #[test]
+    fn the_bare_mode_carries_the_road_it_names() {
+        for mode in [CodeExecMode::Tool, CodeExecMode::Act, CodeExecMode::Off] {
+            let plan = RoadPlan::from(mode);
+            let expected = mode.resolved() != CodeExecMode::Off;
+            assert_eq!(
+                plan.backend_or_default().is_some(),
+                expected,
+                "mode {mode:?} and its plan must agree on the road"
+            );
+        }
+    }
+
+    /// protects: the probed backend survives the plan — the probe is the
+    /// only thing that knows whether Python or the JS fallback answered, and
+    /// the plan must not second-guess it. fails_when: the plan drops a
+    /// probed backend.
+    #[test]
+    fn the_pinned_backend_survives_the_plan() {
+        let plan = RoadPlan::from((
+            CodeExecMode::Tool,
+            Some(crate::shell::file_face::CodeBackend::Js),
+        ));
+        assert_eq!(
+            plan.backend_or_default(),
+            Some(crate::shell::file_face::CodeBackend::Js)
+        );
+        assert_eq!(plan.mode, CodeExecMode::Tool);
+    }
+
+    /// protects: a probe that found nothing stays nothing — the plan does
+    /// not fill in a default backend the probe deliberately did not find.
+    /// fails_when: an absent backend turns into a road that was never probed.
+    #[test]
+    fn the_pinned_absent_backend_survives_the_plan() {
+        let plan = RoadPlan::from((CodeExecMode::Tool, None));
+        assert_eq!(plan.backend_or_default(), None);
+    }
+}
+
 /// The code road's engine, assembled before the prompt so its face can seed
 /// the act section (提示面同源), attached to the agent builder once that
 /// exists. One pack list serves both faces — `prompt_face()` and `build()`
