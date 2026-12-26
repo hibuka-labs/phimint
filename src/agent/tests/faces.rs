@@ -21,7 +21,15 @@ fn face_default_is_the_shipped_7_7_3_verbatim() {
     let resident: Vec<&str> = face.resident().collect();
     assert_eq!(
         resident,
-        vec!["ToolSearch", "AskUser", "Read", "Edit", "Shell", "Cell", "RepoMap",],
+        vec![
+            "ToolSearch",
+            "AskUser",
+            "Read",
+            "Edit",
+            "Shell",
+            "Cell",
+            "RepoMap",
+        ],
         "7 resident tools: the four organs + the two face mechanics + RepoMap (re-pinned 2026-12-26)"
     );
     assert_eq!(

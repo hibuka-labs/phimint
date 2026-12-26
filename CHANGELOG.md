@@ -7,6 +7,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-26
+
+### Added
+
+- **Three batch switches, so an unattended run keeps the closing
+  discipline.** `--no-ask-user` strips the AskUser picker from the loaded
+  face; `--red-test-guard` and `--throttle` force the two face-lite-gated
+  guards on for one run. Nothing changes by default — the switches only
+  remove what an unattended run cannot answer, and add back what it
+  cannot do without.
+
+- **A face without the AskUser picker.** `face-default-noask` is the
+  default face minus AskUser, with the nudge off: the same resident set
+  (`ToolSearch` / `Read` / `Edit` / `Shell` / `Cell` / `RepoMap`) without
+  the question tool and without the nudge that asks for it.
+
+- **`ui.resume_replay_limit` — the resume replay has a budget.** 256
+  messages at each end by default (head + tail; the hidden middle stands
+  behind one quiet marker row). `0` replays everything. The default is
+  hand-written, so the budget cannot fall back to "replay everything" by
+  accident.
+
+### Changed
+
+- **The system prompt ships in two styles, and the advanced-model list
+  routes the principle one.** `principle` and `balanced` (the
+  `general_v1` file) remain; the `scaffold` tier is withdrawn, so
+  `--prompt-style` / `PHIMINT_PROMPT_STYLE` now take
+  `auto|principle|balanced` and an unknown value fails at parse time.
+  `auto` resolves by tier instead of by vendor: Claude's high tiers
+  (`opus` / `fable` / `mythos` / `sonnet`) take the principle prompt,
+  cross-vendor suffix signals do too (`-pro` / `-max` / `-ultra` /
+  `-opus`, reasoning `-r1`), and everything else falls to `balanced`.
+  Cheap suffixes (`-flash` / `-lite` / `-mini` / `-nano`) match nothing
+  — the suffix patterns anchor on the expensive ones — and the bare
+  flagship spellings (`gpt-5`, `o1`, `o3`, `o4`) are listed by name, so
+  `gpt-5-mini` never inherits `gpt-5`'s tier. `agent.prompt_style` keeps
+  `principle_patterns` and the per-model `overrides`.
+
+- **The reply language rides the prompt style, not a per-request
+  anchor.** The `<reply-language>` anchor (agent/language) is gone: the
+  prompt style routing owns the reply language now.
+
+- **RepoMap is a resident tool again.** It had sat behind ToolSearch and
+  was effectively dead — 7 of 454 sessions used it since 2026-12-16,
+  against 118 of 344 when it rode the face as `repo_map`. It is resident
+  on `face-default`, `face-default-noask` and `face-lite`, and its
+  description names the tools that exist (`Shell` / `Read`) instead of
+  the retired `search` / `read_file`.
+
+- **The theme config carries the syntax palette.** The config's theme
+  section has no syntax keys yet, so the palette rides the base scheme
+  like any unset key.
+
+- **The resume boot hint names the session outright.** `↩ resumed session
+  <id> — main model: … — Logs: …` answers "which session am I in" on the
+  line itself instead of hiding the id inside the log path. A fresh boot
+  keeps the plain hint.
+
+- **The dependency floors moved with the family release.** `phi-agent`
+  0.26.2 → 0.27.0, `phi-kernel-tools` 0.17.3 → 0.18.0, `phi-tui` 0.8.0 →
+  0.9.0, `code-intel` 0.3.1 → 0.4.0, `phi-telemetry` 0.10.1 → 0.10.2,
+  `agent-base` 0.16.4 → 0.16.5. The old floors no longer satisfy the new
+  requirements, so adopting this release means a `cargo update` — the
+  lockfile has to move with the family.
+
+### Docs
+
+- **The one-contract claim splits in two.** WIT + the Component Model
+  are the in-process call gate for wasm only; MCP runs its own
+  out-of-process JSON-RPC and scripts spawn subprocesses. What the three
+  plugin forms actually share is the bookkeeping: one manifest, one
+  namespace, the capability declarations and the approval ledger.
+
 ## [0.18.0] - 2026-12-24
 
 ### Added

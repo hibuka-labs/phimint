@@ -860,14 +860,14 @@ mod tests {
         face.note_mounts();
         face.bump_turn();
         face.note_use("ViewImage"); // ViewImage is hot, WebFetch is stale
-        activation.activate("RepoMap"); // pushes over the cap
+        activation.activate("Memory"); // pushes over the cap
         assert_eq!(face.enforce_open_cap(), 1, "exactly one eviction");
         assert!(!activation.is_active("WebFetch"), "LRU evicted");
         assert!(activation.is_active("ViewImage"));
-        assert!(activation.is_active("RepoMap"));
+        assert!(activation.is_active("Memory"));
         assert_eq!(
             activation.snapshot(),
-            vec!["ViewImage".to_string(), "RepoMap".to_string()],
+            vec!["ViewImage".to_string(), "Memory".to_string()],
             "survivors keep their wire order"
         );
     }
@@ -884,12 +884,12 @@ mod tests {
         face.set_max_open_deferred(1);
         activation.activate("Agent");
         activation.activate("Skill");
-        activation.activate("RepoMap");
+        activation.activate("UpdatePlan");
         face.note_mounts();
         let dropped = face.enforce_open_cap();
         assert_eq!(dropped, 1, "one non-exempt tool drops to fit the cap");
         assert!(activation.is_active("Agent"), "open handle survives");
         assert!(!activation.is_active("Skill"), "oldest non-exempt drops");
-        assert!(activation.is_active("RepoMap"));
+        assert!(activation.is_active("UpdatePlan"));
     }
 }

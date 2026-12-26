@@ -172,7 +172,6 @@ mod tests {
         ) + "- delegate independent work to a sub-agent: `Agent`\n"
             + "- fetch a web page as text: `WebFetch`\n"
             + "- load and run a skill from the catalog: `Skill`\n"
-            + "- map the repository's structure and symbols: `RepoMap`\n"
             + "- mount a script as a callable tool: `ToolRegister`\n"
             + "- read a picture's contents: `ViewImage`\n"
             + "- remember across sessions: `Memory`\n"

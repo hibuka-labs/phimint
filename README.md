@@ -43,13 +43,12 @@ Windows (PowerShell): `irm https://github.com/hibuka-labs/phimint/releases/lates
 Uninstall: `phimint uninstall` — removes the binary and `~/.phimint/` in one command.
 
 > [!NOTE]
-> **What's new in v0.18.0** — the system prompt comes in three styles
-> (`principle` / `balanced` / `scaffold`), chosen from the main model by
-> default and pinnable with `--prompt-style` or `PHIMINT_PROMPT_STYLE`; the
-> tool face is four organs (`Read` / `Edit` / `Shell` / `Cell`), with
-> `face-lite` covering the default directories; the wrap-up checklist protocol
-> is retired (checklists invite deliberation, action invites progress), and
-> the prompt ships as plain text with the binary. Full notes:
+> **What's new in v0.19.0** — the system prompt ships in two styles
+> (`principle` / `balanced`), and the advanced-model list routes the
+> principle one by tier instead of by vendor; three batch switches
+> (`--no-ask-user` / `--red-test-guard` / `--throttle`) let an unattended
+> run keep the closing discipline; `RepoMap` is a resident tool again, and
+> a `face-default-noask` profile drops the AskUser picker. Full notes:
 > [CHANGELOG.md](CHANGELOG.md).
 
 ## By the numbers
@@ -308,7 +307,7 @@ are released as their own crates:
 
 phimint is on **0.x**: every released version installs, runs, and self-updates, but the **public API is not
 guaranteed to be backward compatible**. If you use it as a library, pin the exact version
-(`phimint = "=0.18.0"`); API stability is promised from 1.0 onwards.
+(`phimint = "=0.19.0"`); API stability is promised from 1.0 onwards.
 
 Details: [docs/versioning-policy.md](docs/versioning-policy.md).
 
