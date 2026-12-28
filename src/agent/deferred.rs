@@ -51,7 +51,7 @@ pub fn roster(profile: &FaceProfile) -> String {
              tool's name to load it — it arrives on your next turn and stays until the \
              next window rotation (a tool with an open handle keeps its slot until the \
              handle closes; an idle tool drops back to this list after a while). Reopening \
-             is cheap.\n\n",
+             is cheap. Tools already in your list never drop and never need reopening.\n\n",
         );
         for (capability, names) in by_capability {
             out.push_str(&format!("- {capability}: `{}`\n", names.join("`, `")));
@@ -168,7 +168,7 @@ mod tests {
         // The shipped rendering, as literals: capability groups in
         // `BTreeMap` key order, names within a group in table order.
         let golden = String::from(
-            "\nSome tools are available but their schemas are not loaded. They are named below; calling one before loading it fails. Use `ToolSearch` with the tool's name to load it — it arrives on your next turn and stays until the next window rotation (a tool with an open handle keeps its slot until the handle closes; an idle tool drops back to this list after a while). Reopening is cheap.\n\n",
+            "\nSome tools are available but their schemas are not loaded. They are named below; calling one before loading it fails. Use `ToolSearch` with the tool's name to load it — it arrives on your next turn and stays until the next window rotation (a tool with an open handle keeps its slot until the handle closes; an idle tool drops back to this list after a while). Reopening is cheap. Tools already in your list never drop and never need reopening.\n\n",
         ) + "- delegate independent work to a sub-agent: `Agent`\n"
             + "- fetch a web page as text: `WebFetch`\n"
             + "- load and run a skill from the catalog: `Skill`\n"
@@ -216,6 +216,22 @@ mod tests {
         assert!(
             text.contains("calling one before loading it fails"),
             "say what happens if it does not load first, or the failure reads as a bug"
+        );
+    }
+
+    /// Value: protects=the tools already on the list from a phantom drop —
+    /// the rotation story above is about tools opened from THIS list; without
+    /// the caveat the model generalizes it to everything it has (session
+    /// 20261226_d7fc5a74: it tried to reopen a resident tool, believed a
+    /// "not mountable" answer, and worked around the tool for the rest of the
+    /// session). fails_when=the caveat is missing and rotation reads as a
+    /// global reset. why_new=the conflation was observed in production.
+    #[test]
+    fn the_roster_says_resident_tools_never_drop() {
+        let text = roster(&FaceProfile::face_default());
+        assert!(
+            text.contains("never drop"),
+            "the rotation story must exempt the tools already on the list: {text}"
         );
     }
 

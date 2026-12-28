@@ -407,8 +407,8 @@ impl FaceProfile {
             }
         }
         {
-            let catalog = registry.read().await.deferred_defs();
-            let mut guard = catalog.write().expect("deferred-defs lock poisoned");
+            let catalog = registry.read().await.tool_defs();
+            let mut guard = catalog.write().expect("tool-defs lock poisoned");
             for name in KNOWN_TOOLS {
                 if !self.has(name) {
                     guard.remove(*name);

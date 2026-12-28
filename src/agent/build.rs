@@ -813,32 +813,28 @@ pub async fn build_with_code_exec(
 
     // Tool face (tool-adjustment-design §1.3): the init face is fixed — mount
     // what this shape of work reaches for, name the rest, and let events mount
-    // the trigger-bucket tools. The candidates are rendered here because
-    // this is the only place that holds the tool instances. Growing the
-    // mounted set takes an explicit decision: the pinned count lives in
-    // `src/agent/tests/tool_face.rs`. Everything the profile puts outside
-    // `resident` gets its Deferred mark and joins the opener's catalog.
-    let mut candidates = Vec::new();
+    // the trigger-bucket tools. Growing the mounted set takes an explicit
+    // decision: the pinned count lives in `src/agent/tests/tool_face.rs`.
+    // Everything the profile puts outside `resident` gets its Deferred mark;
+    // the opener reads the registry's shared catalog — every name with its
+    // exposure, resident tools included — instead of a hand-fed candidate
+    // list. A hand-fed list is how `Edit` once read as "not mountable" while
+    // it was mounted the whole session (20261226_d7fc5a74).
     for name in profile
         .deferred()
         .iter()
         .map(|entry| entry.name.as_str())
         .chain(profile.triggered())
     {
-        match builder.defer_tool(name) {
-            Some(definition) => candidates.push((
-                name.to_string(),
-                phi_agent::ToolExposure::Deferred,
-                definition,
-            )),
+        if builder.defer_tool(name).is_none() {
             // Not registered *yet* is fine — the mark holds and the shared
-            // catalog below fills in when a late registration lands (the
-            // memory tools register inside `PhiAgent::build`). A roster entry
-            // that never registers is a lie the pin tests catch, not this warn.
-            None => tracing::debug!(tool = name, "deferred tool not registered yet"),
+            // catalog fills in when a late registration lands (the memory
+            // tools register inside `PhiAgent::build`). A roster entry that
+            // never registers is a lie the pin tests catch, not this warn.
+            tracing::debug!(tool = name, "deferred tool not registered yet");
         }
     }
-    let tool_search = phi_agent::ToolSearch::new(activation.clone(), candidates);
+    let tool_search = phi_agent::ToolSearch::new(activation.clone());
     let mut builder = builder
         .with_tool_activation(activation)
         // The rename batch's migration story (tool-adjustment-design §3.8):
@@ -970,13 +966,15 @@ pub async fn build_with_code_exec(
     profile.trim_to_face(&agent.runtime().tools_mut()).await;
 
     // Late-registered tools (the multi-agent tools register inside
-    // `PhiAgent::build`; `ToolRegister` and the canvas trio mount even later) were
-    // not among the candidates the opener was built with. Hand it the
-    // registry's shared deferred-definition catalog so every roster name stays
-    // openable — session 20261121_f984398e had `CloseAgent` come back
-    // "not mountable". The catalog keeps filling as later registrations land.
+    // `PhiAgent::build`; `ToolRegister` and the canvas trio mount even later)
+    // land in the registry's shared wire catalog the moment they appear —
+    // hand the opener that catalog so every name gets a truthful answer
+    // (resident tools say "already mounted", never "not mountable" — session
+    // 20261226_d7fc5a74; `CloseAgent` came back "not mountable" in session
+    // 20261121_f984398e before the catalog existed). It keeps filling as
+    // later registrations land.
     if profile.has("ToolSearch") {
-        tool_search.set_deferred_defs(agent.runtime().tools_mut().read().await.deferred_defs());
+        tool_search.set_defs(agent.runtime().tools_mut().read().await.tool_defs());
     }
 
     Ok((

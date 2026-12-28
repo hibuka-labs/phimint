@@ -256,7 +256,10 @@ fn the_face_buckets_are_pinned() {
 /// machine-shaped, so the pin could only hold on the machine that wrote it
 /// (CI measured 12190 and went red for a reason that said nothing about
 /// the product). The normalized count is the same on every machine.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 14693;
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 14757;
+// 2026-12-28: re-pinned 14693 → 14757 (+64 chars) — the deferred roster now
+// says resident tools never drop and never need reopening (the
+// 20261226_d7fc5a74 reopen-conflation fix).
 // 2026-12-26: re-pinned 14749 → 14693 (−56 chars) — RepoMap left the
 // named-only roster, so the deferred roster line the prompt renders lost it.
 // 2026-12-26: re-pinned 17117 → 14749 (−2368 chars) — the scaffold tier was
@@ -301,7 +304,10 @@ const WIRE_SYSTEM_PROMPT_CHARS: usize = 14693;
 // heading were removed.
 // 2026-12-26: re-pinned 11399 → 12827 (+1428 bytes) — RepoMap rejoined the
 // resident wire on every face (schema + description bytes now counted).
-const WIRE_TOOLS_SCHEMA_BYTES: usize = 12827;
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 12847;
+// 2026-12-28: re-pinned 12827 → 12847 (+20 bytes) — ToolSearch's description
+// now says resident tools never drop and that an unknown name lists the real
+// tools (the 20261226_d7fc5a74 honesty fix).
 
 /// Value: protects=the §3.7 budget table's wire totals (system prompt +
 /// tool schema bytes); fails_when=the captured totals drift without this
