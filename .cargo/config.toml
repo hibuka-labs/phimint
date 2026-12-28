@@ -1,0 +1,10 @@
+# Windows: link the CRT statically.
+#
+# A clean Windows (Server, LTSC, a fresh client image) ships no
+# vcruntime140.dll / vcruntime140_1.dll / msvcp140.dll, and the default
+# dynamic CRT build dies with 0xC0000135 (STATUS_DLL_NOT_FOUND) before
+# main() — hit on real machines 2026-12-28, both the standalone exe and
+# the npm wrapper. Static CRT is self-contained; the cost is a slightly
+# larger exe. Do not remove without re-testing on a redist-free machine.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.20.0] - 2026-12-28
 
+### Added
+
+- **Tool dispatch aliases: hidden names resolve at dispatch.** Models
+  trained on other agents' rosters habitually call `Bash` / `Write` /
+  `Workdir` against a face that spells them `Shell` / `Edit` — a 350-task
+  benchmark run logged 8 such calls, every one dead on `Tool 'X' not
+  registered`. The aliases live in the registry but never in the tool
+  schema, so the model-visible roster is unchanged; a stray call resolves
+  to the real tool instead of failing. Argument adaptation is part of the
+  mapping (`Write` omits `Edit`'s required `mode`, `Workdir` carries
+  nothing), so the target tool's contract still holds.
+
+### Changed
+
+- **One install entry, region-agnostic.** The READMEs, the landing page
+  and both installers agree on a single command per platform, served from
+  a CDN in front of the release bucket. The installers race GitHub and
+  Gitee for the release index and take whichever answers first — a
+  mainland user no longer waits through GitHub's timeout, an overseas
+  user never pays for Gitee's — and the loser stays a download fallback.
+  `PHIMINT_MIRROR` pins one mirror and fails fast when it is down.
+
+### Fixed
+
+- **Windows: the binary runs on a clean machine.** The build links the
+  CRT statically now: on a Windows without the VC++ redistributable
+  (Server, LTSC, a fresh client image) the exe used to die with
+  `0xC0000135` before `main()` — the installer succeeded and the binary
+  still would not start.
+
+- **The `/tools` panel knows dispatch aliases** — an alias is a row on
+  its target tool (`alias → Shell`, ALIAS column), never a tool of its
+  own, hidden and not resident.
+
+- **Resident tools never drop from the face.** The roster caveat no
+  longer lets a resident tool fall out when faces overlap; the opener is
+  wired to the registry catalog.
+
 ## [0.19.0] - 2026-12-26
 
 ### Added

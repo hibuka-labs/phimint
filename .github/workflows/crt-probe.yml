@@ -1,0 +1,22 @@
+# One-off verification for the static-CRT fix (`.cargo/config.toml`):
+# builds the real Windows binary and uploads it, so it can be run on a
+# clean machine (no VC++ redistributable) before the release ships it.
+# Trigger by hand only (`gh workflow run windows-crt-probe`); delete once
+# the release has carried the fix and the check lives in the release flow.
+name: windows-crt-probe
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - run: cargo build --release --target x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phimint-win-crt-probe
+          path: target/x86_64-pc-windows-msvc/release/phimint.exe
+          if-no-files-found: error
