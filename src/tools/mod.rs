@@ -24,6 +24,7 @@
 //! groups are I/O, and `code-intel` stays synchronous and framework-free.
 //! Parsing is the only shared part and lives in `code_intel::verify`.
 
+pub mod alias;
 pub mod ask_user;
 pub mod browser;
 pub mod canvas;

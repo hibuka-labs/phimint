@@ -965,6 +965,13 @@ pub async fn build_with_code_exec(
     // boot in `shell::wire`, `ToolRegister` in `main`).
     profile.trim_to_face(&agent.runtime().tools_mut()).await;
 
+    // Dispatch aliases (tool names other agents' habits produce — `Bash`,
+    // `Write`, `Workdir`): hidden from the schema, resolved at dispatch. They
+    // mount after the trim so the face policy never sees them (they are not
+    // roster names), and each wraps the live target `Arc` — same instance the
+    // model-facing name resolves to.
+    crate::tools::alias::register_dispatch_aliases(&agent.runtime().tools_mut()).await;
+
     // Late-registered tools (the multi-agent tools register inside
     // `PhiAgent::build`; `ToolRegister` and the canvas trio mount even later)
     // land in the registry's shared wire catalog the moment they appear —
