@@ -592,7 +592,7 @@
   "isAccessibleForFree": true,
   "license": "MIT OR Apache-2.0",
   "codeRepository": "https://github.com/hibuka-labs/phimint",
-  "downloadUrl": "https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh",
+  "downloadUrl": "https://get.phimint.hibuka.com/install.sh",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
 }
 </script>
@@ -666,7 +666,7 @@
         <button data-cmd="cargo" role="tab" aria-selected="false">cargo</button>
       </div>
       <div class="install-cmd">
-        <code id="cmd-text"><span class="p">$ </span><span class="hl">curl -fsSL https://gitee.com/chenkangzeng_admin/phimint/releases/download/latest/install.sh | PHIMINT_MIRROR=gitee bash</span></code>
+        <code id="cmd-text"><span class="p">$ </span><span class="hl">curl -fsSL https://get.phimint.hibuka.com/install.sh | bash</span></code>
         <button class="copy" id="copy-btn" aria-label="复制安装命令" data-en="Copy" data-en-aria="Copy install command">复制</button>
       </div>
     </div>
@@ -823,7 +823,7 @@
     <h2 class="reveal" data-en="Install it. Give it a task.">装上它，交给它一个任务</h2>
     <p class="lede reveal" data-en="Thirty seconds to install. Your next all-green delivery starts here.">三十秒安装。下一个编译测试全绿的交付，就从这里开始。</p>
 
-    <p class="lede reveal"><code>curl -fsSL https://gitee.com/chenkangzeng_admin/phimint/releases/download/latest/install.sh | PHIMINT_MIRROR=gitee bash</code></p>
+    <p class="lede reveal"><code>curl -fsSL https://get.phimint.hibuka.com/install.sh | bash</code></p>
 
     <div class="final-actions reveal">
       <a class="btn btn-ghost" href="https://github.com/hibuka-labs/phimint" target="_blank" rel="noopener">★ GitHub</a>
@@ -929,18 +929,16 @@ window.Pretext = {walkLineRanges:$1,setLocale:D1,profilePrepare:V1,prepareWithSe
      platform. A command may be platform-specific (the PowerShell installer
      only exists on Windows), so it is a function of the platform, not a
      plain string. */
+  /* One entry point for every region: get.phimint.hibuka.com is a CDN in front
+     of the OSS bucket that holds install.sh / install.ps1, so the edge nearest
+     the visitor serves the file. The region no longer appears in the command —
+     the installer probes GitHub and Gitee itself and takes whichever answers
+     first. Keep this URL in sync with README.md and the two install scripts. */
+  var INSTALL_SH = "curl -fsSL https://get.phimint.hibuka.com/install.sh | bash";
+  var INSTALL_PS = "irm https://get.phimint.hibuka.com/install.ps1 | iex";
   var COMMANDS = {
     curl: function (platform) {
-      if (platform === "windows") {
-        return L(
-          "$env:PHIMINT_MIRROR='gitee'; irm https://gitee.com/chenkangzeng_admin/phimint/releases/download/latest/install.ps1 | iex",
-          "irm https://github.com/hibuka-labs/phimint/releases/latest/download/install.ps1 | iex"
-        );
-      }
-      return L(
-        "curl -fsSL https://gitee.com/chenkangzeng_admin/phimint/releases/download/latest/install.sh | PHIMINT_MIRROR=gitee bash",
-        "curl -fsSL https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh | bash"
-      );
+      return platform === "windows" ? INSTALL_PS : INSTALL_SH;
     },
     brew:  "brew install hibuka-labs/phimint/phimint",
     // winget: the manifest is ready but the package is not merged into

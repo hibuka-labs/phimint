@@ -35,10 +35,10 @@ Built on [phi-agent](https://docs.phiagent.dev/) — the agent runtime ships as 
 **Install** — one line, no Rust required:
 
 ```bash
-curl -fsSL https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh | bash
+curl -fsSL https://get.phimint.hibuka.com/install.sh | bash
 ```
 
-Windows (PowerShell): `irm https://github.com/hibuka-labs/phimint/releases/latest/download/install.ps1 | iex`
+Windows (PowerShell): `irm https://get.phimint.hibuka.com/install.ps1 | iex`
 
 Uninstall: `phimint uninstall` — removes the binary and `~/.phimint/` in one command.
 
@@ -113,13 +113,13 @@ Prebuilt binaries ship with every release (macOS / Linux / Windows, arm64 + x64)
 One-liner:
 
 ```bash
-curl -fsSL https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh | bash
+curl -fsSL https://get.phimint.hibuka.com/install.sh | bash
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://github.com/hibuka-labs/phimint/releases/latest/download/install.ps1 | iex
+irm https://get.phimint.hibuka.com/install.ps1 | iex
 ```
 
 The installer does the whole job: binary into `~/.local/bin` (PATH handled for

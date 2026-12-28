@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # install.sh — phimint installer (macOS / Linux)
 #
-#   curl -fsSL https://github.com/hibuka-labs/phimint/releases/latest/download/install.sh | bash
-#   curl -fsSL https://gitee.com/chenkangzeng_admin/phimint/releases/download/latest/install.sh | PHIMINT_MIRROR=gitee bash   # mainland China
+#   curl -fsSL https://get.phimint.hibuka.com/install.sh | bash
+#   (the CDN in front of the OSS bucket picks the nearest edge; the script then
+#    races GitHub and Gitee for the release index and takes whichever answers
+#    first — no region flag needed)
 #
 # Env:
-#   PHIMINT_MIRROR=gitee|github   force a download mirror (default: try both)
+#   PHIMINT_MIRROR=gitee|github   pin one download mirror (default: race both)
 #   PHIMINT_INSTALL_DIR=<dir>     install location (default: the first writable
 #                                  directory on PATH, else ~/.local/bin)
 #   PHIMINT_NO_PATH_EDIT=1        do not touch the shell rc file
@@ -53,10 +55,16 @@ KEY="${OS}-${ARCH}"
 
 command -v tar >/dev/null 2>&1 || fail "tar is required."
 
-# ── 2. Index fetch: both mirrors are probed at once ────────────────────────
+# ── 2. Index fetch: whichever mirror answers first wins ─────────────────────
+# Both mirrors are probed at once and the race is decided by arrival time, not
+# by a fixed order: the mirror that is actually fast on this network is the
+# one that gets used, and an unreachable one cannot hold the install up.
+#
+# PHIMINT_MIRROR pins one mirror — only that one is probed at all, so forcing
+# a mirror never pays for the other's timeout.
 case "${PHIMINT_MIRROR:-auto}" in
-    gitee)  INDEX_URLS="$GITEE_INDEX $GITHUB_INDEX" ;;
-    github) INDEX_URLS="$GITHUB_INDEX $GITEE_INDEX" ;;
+    gitee)  INDEX_URLS="$GITEE_INDEX" ;;
+    github) INDEX_URLS="$GITHUB_INDEX" ;;
     *)      INDEX_URLS="$GITHUB_INDEX $GITEE_INDEX" ;;
 esac
 [ -n "${PHIMINT_INDEX_URL:-}" ] && INDEX_URLS="$PHIMINT_INDEX_URL"
@@ -69,60 +77,127 @@ VERSION=""
 ASSET_URL=""
 ASSET_SHA256=""
 
-# Every index is fetched at the same time. An unreachable mirror must not
-# delay the reachable one by a full connect timeout — that is the whole
-# difference between a 12-second install and a 30-second one on a
-# mainland-China network.
+# Every index is fetched at the same time, and the first mirror to answer
+# decides the install. `wait` (all jobs) used to make a mainland user sit
+# through GitHub's 20s timeout even when Gitee had answered in 200ms — the
+# winner's speed is the whole difference between a 12-second install and a
+# 30-second one.
 #
 # Each fetch writes its index into a file and touches a `.ok` marker when it
-# succeeds. Waiting for all of them costs max(their deadlines), not the sum:
-# an unreachable mirror is bounded by curl's 5s connect timeout.
+# succeeds, so a marker's mtime is its arrival time: `ls -tr` below yields the
+# candidates fastest-first, and ties break on the name (GitHub before Gitee).
 INDEX_DIR="$TMP_DIR/index"
 mkdir -p "$INDEX_DIR"
-n=0
+
+ok_count() {
+    c=0
+    for f in "$INDEX_DIR"/*.ok; do
+        [ -e "$f" ] && c=$((c + 1))
+    done
+    echo "$c"
+}
+# Probes that have settled (answered, or given up) — a mirror that already
+# failed must not be waited for.
+settled_count() {
+    c=0
+    for f in "$INDEX_DIR"/*.ok "$INDEX_DIR"/*.fail; do
+        [ -e "$f" ] && c=$((c + 1))
+    done
+    echo "$c"
+}
+# Wait until a mirror answers, giving up after $1 seconds. macOS ships bash
+# 3.2 — no `wait -n`, and `date` has no sub-second format, so the wait is a
+# 0.2s poll against whole-second deadlines.
+wait_for_first_ok() {
+    local budget=$1 deadline
+    deadline=$(( $(date +%s) + budget ))
+    while :; do
+        [ "$(ok_count)" -gt 0 ] && return 0
+        [ "$(settled_count)" -lt "$N" ] || return 1
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 0.2
+    done
+}
+# Wait until every probe has settled, giving up after $1 seconds. Used only on
+# the fallback path: a mirror whose index is still in flight may yet be the one
+# that serves the asset.
+wait_settled() {
+    local deadline=$(( $(date +%s) + $1 ))
+    while [ "$(settled_count)" -lt "$N" ]; do
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 0.2
+    done
+}
+
+N=0
+PROBE_PIDS=""
 for index_url in $INDEX_URLS; do
-    n=$((n + 1))
+    N=$((N + 1))
+    printf '%s\n' "$index_url" > "$INDEX_DIR/$N.url"
     (
-        if curl -fsSL --connect-timeout 5 --max-time 20 "$index_url" \
-            > "$INDEX_DIR/$n.txt" 2>/dev/null; then
-            : > "$INDEX_DIR/$n.ok"
+        # 4s connect: a blackholed mirror loses the race quickly instead of
+        # holding the winner to a longer deadline.
+        if curl -fsSL --connect-timeout 4 --max-time 15 "$index_url" \
+            > "$INDEX_DIR/$N.txt" 2>/dev/null; then
+            : > "$INDEX_DIR/$N.ok"
+        else
+            : > "$INDEX_DIR/$N.fail"
         fi
     ) &
+    PROBE_PIDS="$PROBE_PIDS $!"
 done
-wait
 
-# Parse every index that answered, in the order the URLs were given, so a
-# pinned mirror (PHIMINT_MIRROR) is still preferred.
+# Race round: whoever answers first decides the install. The losers are not
+# awaited — their probes keep running, and any index that lands while the
+# download is being attempted is picked up as a fallback candidate below, so a
+# slow mirror costs nothing until it is actually needed.
+wait_for_first_ok 10 || true
+
+# Parse every index that has answered, fastest first, so a mirror that lost
+# the probe by a hair is still the fallback for the asset download.
 #
-# The three lists are parallel: entry N of each belongs to the same mirror.
-# They are built as positional parameters, so the Nth value is read with
-# `eval` rather than by splitting a space-joined string (an empty field
-# would shift every later index).
-set --
-n=0
-for index_url in $INDEX_URLS; do
-    n=$((n + 1))
-    [ -f "$INDEX_DIR/$n.ok" ] || continue
-    INDEX="$(cat "$INDEX_DIR/$n.txt")"
-    [ -n "$INDEX" ] || continue
-    index_version="$(printf '%s\n' "$INDEX" | awk '$1 == "version" { print $2; exit }')"
-    index_url_asset="$(printf '%s\n' "$INDEX" | awk -v k="$KEY" '$1 == k { print $2; exit }')"
-    index_sha="$(printf '%s\n' "$INDEX" | awk -v k="$KEY" '$1 == k { print $3; exit }')"
-    [ -n "$index_url_asset" ] || { info "no entry for ${KEY} in ${index_url}"; continue; }
-    info "fetching index: $index_url"
-    set -- "$@" "$index_version" "$index_url_asset" "$index_sha"
-done
-[ "$#" -gt 0 ] || fail "could not fetch a prebuilt binary for ${KEY}."
+# Three parallel candidate lists: entry N of each belongs to the same mirror.
+# The lists are indexed explicitly (bash 3.2 errors on `${#arr[@]}` of an
+# empty array under `set -u`), and each mirror is parsed exactly once.
+SEEN=""
+CAND_COUNT=0
+CAND_VERSIONS=()
+CAND_URLS=()
+CAND_SHAS=()
+collect_candidates() {
+    local ok n index_url INDEX index_version index_url_asset index_sha
+    for ok in $(ls -1tr "$INDEX_DIR"/*.ok 2>/dev/null || true); do
+        n="${ok##*/}"
+        n="${n%.ok}"
+        case "$SEEN" in *" $n "*) continue ;; esac
+        SEEN="$SEEN $n "
+        index_url="$(cat "$INDEX_DIR/$n.url" 2>/dev/null)"
+        INDEX="$(cat "$INDEX_DIR/$n.txt")"
+        [ -n "$INDEX" ] || continue
+        index_version="$(printf '%s\n' "$INDEX" | awk '$1 == "version" { print $2; exit }')"
+        index_url_asset="$(printf '%s\n' "$INDEX" | awk -v k="$KEY" '$1 == k { print $2; exit }')"
+        index_sha="$(printf '%s\n' "$INDEX" | awk -v k="$KEY" '$1 == k { print $3; exit }')"
+        [ -n "$index_url_asset" ] || { info "no entry for ${KEY} in ${index_url}"; continue; }
+        info "fetching index: $index_url"
+        CAND_VERSIONS[$CAND_COUNT]="$index_version"
+        CAND_URLS[$CAND_COUNT]="$index_url_asset"
+        CAND_SHAS[$CAND_COUNT]="$index_sha"
+        CAND_COUNT=$((CAND_COUNT + 1))
+    done
+}
+
+collect_candidates
+[ "$CAND_COUNT" -gt 0 ] || fail "could not fetch a prebuilt binary for ${KEY}."
 
 # Download the asset. Each mirror's index carries its own asset URL, so a
 # mirror that answers the probe but then stalls on the download falls back to
-# the other mirror's URL — the same failure the updater hit.
+# the next candidate — the same failure the updater hit.
 attempt=0
-while [ "$attempt" -lt "$#" ]; do
+while [ "$attempt" -lt "$CAND_COUNT" ]; do
+    index_version="${CAND_VERSIONS[$attempt]}"
+    index_url_asset="${CAND_URLS[$attempt]}"
+    index_sha="${CAND_SHAS[$attempt]}"
     attempt=$((attempt + 1))
-    eval "index_version=\${$((attempt * 3 - 2))}"
-    eval "index_url_asset=\${$((attempt * 3 - 1))}"
-    eval "index_sha=\${$((attempt * 3))}"
     info "phimint ${index_version} for ${KEY}"
     if curl -fSL --connect-timeout 5 --max-time 300 -o "$TMP_DIR/phimint.tar.gz" "$index_url_asset" 2>/dev/null; then
         VERSION="$index_version"
@@ -131,8 +206,15 @@ while [ "$attempt" -lt "$#" ]; do
         break
     fi
     info "download failed: $index_url_asset"
+    # The other mirror's probe may still be in flight — let it settle (bounded)
+    # and take its index as the next candidate rather than failing with an
+    # unused answer about to land on disk.
+    wait_settled 10 || true
+    collect_candidates
 done
 [ -n "$ASSET_URL" ] || fail "could not fetch a prebuilt binary for ${KEY}."
+# Nothing below needs the probes any more.
+kill $PROBE_PIDS 2>/dev/null || true
 
 # ── 4. Checksum ────────────────────────────────────────────────────────────
 if [ -n "$ASSET_SHA256" ]; then
