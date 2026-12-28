@@ -429,7 +429,7 @@ async fn filter_prefix_matches_source() {
 }
 
 #[tokio::test]
-async fn output_parses_as_seven_column_table() {
+async fn output_parses_as_eight_column_table() {
     let state = state();
     let host = Host::new();
     host.register(Arc::new(Probe("Read", ToolExposure::Direct)))
@@ -441,7 +441,7 @@ async fn output_parses_as_seven_column_table() {
         .find(|l| l.starts_with("| TOOL |"))
         .expect("table header");
     let cols = line.matches('|').count() - 1;
-    assert_eq!(cols, 7, "the table must have 7 columns: {line}");
+    assert_eq!(cols, 8, "the table must have 8 columns: {line}");
 }
 
 #[tokio::test]
@@ -505,37 +505,78 @@ async fn renders_as_a_box_at_eighty_columns() {
     }
 }
 
-/// Value: protects=the operator's read of a dispatch alias — a hidden alias
-/// the binary registers over its own tools must not read as a stranger
-/// (`⚠ unknown`, the anti-forgery anchor) nor as a resident tool (it is
-/// `Hidden` and never on the wire); fails_when=the alias row claims
-/// "unknown" or "resident". why_new=session 20261228_6918fe0c showed
-/// Bash/Workdir/Write as `⚠ unknown · resident · dormant`. seam=Source::of
-/// + the mode fallback; no_claim=about who registers the aliases.
+/// Value: protects=the operator's reading of what a tool IS — a dispatch
+/// alias is not an independent tool (the LLM never sees it; it only catches
+/// hallucinated calls to another agent's name), so it must fold into its
+/// target's row behind an ALIAS column and stop counting as a tool;
+/// fails_when=aliases get their own rows or inflate the tool count.
+/// why_new=the alias family read as three scary extra tools in session
+/// 20261228_6918fe0c. seam=row collection; no_claim=about the dispatch.
 #[tokio::test]
-async fn a_dispatch_alias_reads_as_its_target_and_hidden() {
+async fn aliases_fold_into_their_target_row() {
     let state = state();
     let host = Host::new();
-    host.register(Arc::new(Probe("Bash", ToolExposure::Hidden)))
-        .await;
-    host.register(Arc::new(Probe("Workdir", ToolExposure::Hidden)))
-        .await;
-    host.register(Arc::new(Probe("Write", ToolExposure::Hidden)))
-        .await;
+    for name in ["Shell", "Edit"] {
+        host.register(Arc::new(Probe(name, ToolExposure::Direct)))
+            .await;
+    }
+    for name in ["Bash", "Workdir", "Write"] {
+        host.register(Arc::new(Probe(name, ToolExposure::Hidden)))
+            .await;
+    }
 
     let panel = render(&state, &host, ToolsView::default()).await;
     assert!(
-        panel.contains("| Bash | alias → Shell | hidden | dormant |"),
-        "{panel}"
+        panel.starts_with("tool face · face-default · 2 tools"),
+        "aliases are not tools and must not inflate the count: {panel}"
     );
+    for alias in ["Bash", "Workdir", "Write"] {
+        assert!(
+            !panel.lines().any(|l| l.starts_with(&format!("| {alias} |"))),
+            "`{alias}` must not get its own row: {panel}"
+        );
+    }
+    let shell = panel
+        .lines()
+        .find(|l| l.starts_with("| Shell |"))
+        .expect("Shell row");
+    assert!(shell.ends_with("| Bash, Workdir |"), "{shell}");
+    let edit = panel
+        .lines()
+        .find(|l| l.starts_with("| Edit |"))
+        .expect("Edit row");
+    assert!(edit.ends_with("| Write |"), "{edit}");
+}
+
+/// Value: protects=the hallucination signal the aliases exist to measure —
+/// a caught stray call must surface on its target's row (count rolled up
+/// into CALLS, the catch counted in the ALIAS cell) instead of vanishing
+/// with its row; fails_when=alias calls disappear from the panel.
+/// why_new=fold must not lose usage facts. seam=metrics -> row.
+#[tokio::test]
+async fn caught_alias_calls_surface_on_the_target_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut metrics = phi_telemetry::SessionMetrics::new("s".into(), "n".into(), "m".into());
+    metrics.tool_breakdown.insert("Shell".into(), 1);
+    metrics.tool_breakdown.insert("Bash".into(), 2);
+    phi_telemetry::save_metrics(&metrics, dir.path()).unwrap();
+    let state = state();
+    let host = Host::new().with_session_dir(dir.path().to_path_buf());
+    host.register(Arc::new(Probe("Shell", ToolExposure::Direct)))
+        .await;
+    host.register(Arc::new(Probe("Bash", ToolExposure::Hidden)))
+        .await;
+
+    let panel = render(&state, &host, ToolsView::default()).await;
+    let shell = panel
+        .lines()
+        .find(|l| l.starts_with("| Shell |"))
+        .expect("Shell row");
     assert!(
-        panel.contains("| Workdir | alias → Shell | hidden | dormant |"),
-        "{panel}"
+        shell.contains("| 3 |"),
+        "family calls roll up (1 own + 2 caught): {shell}"
     );
-    assert!(
-        panel.contains("| Write | alias → Edit | hidden | dormant |"),
-        "{panel}"
-    );
+    assert!(shell.ends_with("| Bash ×2 |"), "{shell}");
 }
 
 /// Value: protects=the anti-forgery anchor — a name the binary does not know

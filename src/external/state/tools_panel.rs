@@ -21,6 +21,11 @@
 //!   `Deferred`), `dormant` (a `Deferred`/`Hidden` tool in the registry that
 //!   is not on the wire). STATE must agree with `definitions_filtered` —
 //!   "can the model call it", not "is it registered".
+//! - **ALIAS** — dispatch aliases folded into the target's row. The model
+//!   never sees an alias (`Hidden`, off the schema); it only catches
+//!   hallucinated calls under another agent's name, and the catch count
+//!   rides the cell (`Bash ×2`). An alias is not a tool: no row, no count
+//!   in the header.
 //!
 //! Rendering is markdown source; the TUI's table renderer draws the box. We
 //! never hand-align spaces (a 7-column table is 86–88 cols raw and shreds on
@@ -98,6 +103,9 @@ struct Row {
     failed: bool,
     /// The `LAST USED` cell.
     last_used: String,
+    /// The `ALIAS` cell: dispatch aliases folded into this row, each with
+    /// its caught-call count, empty when the tool has none.
+    alias: String,
 }
 
 impl Row {
@@ -144,6 +152,29 @@ pub(crate) async fn render(state: &ExternalState, host: &dyn ToolHost, view: &To
         metrics.as_ref().map(|m| m.tool_breakdown.clone());
     let failed_tools = failed_tool_set(metrics.as_ref());
 
+    // ── Dispatch aliases fold into their target's row ────────────────────
+    // A dispatch alias is not an independent tool: the model never sees it
+    // (`Hidden`, off the schema) — it only catches hallucinated calls under
+    // another agent's name. So it gets no row and no tool count; it rides
+    // its target's ALIAS cell. An alias whose target is not present (a
+    // third-party registration) keeps its own row.
+    let alias_target: HashMap<&str, &str> = crate::external::state::DISPATCH_ALIASES
+        .iter()
+        .map(|(alias, target)| (*alias, *target))
+        .collect();
+    let present: std::collections::HashSet<String> = names.iter().cloned().collect();
+    let mut folded: HashMap<String, Vec<String>> = HashMap::new();
+    names.retain(|name| match alias_target.get(name.as_str()) {
+        Some(&target) if present.contains(target) => {
+            folded.entry(target.to_string()).or_default().push(name.clone());
+            false
+        }
+        _ => true,
+    });
+    for list in folded.values_mut() {
+        list.sort();
+    }
+
     // ── Build rows ──────────────────────────────────────────────────────
     let mut rows: Vec<Row> = Vec::with_capacity(names.len() + disabled.len());
     for name in names.drain(..) {
@@ -158,6 +189,7 @@ pub(crate) async fn render(state: &ExternalState, host: &dyn ToolHost, view: &To
             now,
             &breakdown,
             &failed_tools,
+            &folded,
         ));
     }
     for name in disabled.drain(..) {
@@ -172,6 +204,7 @@ pub(crate) async fn render(state: &ExternalState, host: &dyn ToolHost, view: &To
             now,
             &breakdown,
             &failed_tools,
+            &folded,
         ));
     }
 
@@ -210,11 +243,11 @@ pub(crate) async fn render(state: &ExternalState, host: &dyn ToolHost, view: &To
     out.push_str("\n\n");
 
     // ── Table ───────────────────────────────────────────────────────────
-    out.push_str("| TOOL | SOURCE | MODE | STATE | CALLS | FAIL | LAST USED |\n");
-    out.push_str("|---|---|---|---|---|---|---|\n");
+    out.push_str("| TOOL | SOURCE | MODE | STATE | CALLS | FAIL | LAST USED | ALIAS |\n");
+    out.push_str("|---|---|---|---|---|---|---|---|\n");
     for row in &page_rows {
         out.push_str(&format!(
-            "| {name} | {source} | {mode} | {state} | {calls} | {fail} | {last} |\n",
+            "| {name} | {source} | {mode} | {state} | {calls} | {fail} | {last} | {alias} |\n",
             name = row.name,
             source = row.source,
             mode = row.mode_word(),
@@ -225,6 +258,7 @@ pub(crate) async fn render(state: &ExternalState, host: &dyn ToolHost, view: &To
                 .unwrap_or_else(|| "-".into()),
             fail = "-",
             last = row.last_used,
+            alias = row.alias,
         ));
     }
 
@@ -253,6 +287,7 @@ fn build_row(
     now: usize,
     breakdown: &Option<HashMap<String, u32>>,
     failed_tools: &HashSet<String>,
+    folded: &HashMap<String, Vec<String>>,
 ) -> Row {
     let source = Source::of(&name).label();
     let mode = match profile.bucket(&name) {
@@ -285,15 +320,46 @@ fn build_row(
         }
     };
 
-    let calls = breakdown
-        .as_ref()
-        .map(|b| b.get(&name).copied().unwrap_or(0));
-    let failed = failed_tools.contains(&name_key(&name));
+    // A dispatch alias folds into its target's row: the ALIAS cell carries
+    // the caught names (each with its catch count), CALLS rolls the family
+    // up, and LAST USED is the family's most recent.
+    let aliases = folded.get(&name);
+    let alias_cell = aliases
+        .map(|list| {
+            list.iter()
+                .map(|a| match breakdown.as_ref().and_then(|b| b.get(a).copied()) {
+                    Some(n) if n > 0 => format!("{a} ×{n}"),
+                    _ => a.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default();
 
-    let last_used = match seen.get(&name) {
-        Some(&at) if at >= now => "this turn".to_string(),
-        Some(&at) => format!("{} turns ago", now - at),
-        None => "never".to_string(),
+    let calls = breakdown.as_ref().map(|b| {
+        let own = b.get(&name).copied().unwrap_or(0);
+        let caught = aliases.map_or(0, |list| {
+            list.iter().map(|a| b.get(a).copied().unwrap_or(0)).sum::<u32>()
+        });
+        own + caught
+    });
+    let failed = failed_tools.contains(&name_key(&name))
+        || aliases.is_some_and(|list| list.iter().any(|a| failed_tools.contains(&name_key(a))));
+
+    let last_used = {
+        let mut best = seen.get(&name).copied();
+        if let Some(list) = aliases {
+            for a in list {
+                if let Some(at) = seen.get(a).copied() {
+                    best = Some(best.map_or(at, |b| b.max(at)));
+                }
+            }
+        }
+        match best {
+            Some(at) if at >= now => "this turn".to_string(),
+            Some(at) => format!("{} turns ago", now - at),
+            None => "never".to_string(),
+        }
     };
 
     Row {
@@ -304,6 +370,7 @@ fn build_row(
         calls,
         failed,
         last_used,
+        alias: alias_cell,
     }
 }
 
@@ -450,6 +517,7 @@ mod tests {
             calls: None,
             failed: false,
             last_used: "never".to_string(),
+            alias: String::new(),
         }
     }
 
