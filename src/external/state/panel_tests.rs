@@ -504,3 +504,61 @@ async fn renders_as_a_box_at_eighty_columns() {
         }
     }
 }
+
+/// Value: protects=the operator's read of a dispatch alias — a hidden alias
+/// the binary registers over its own tools must not read as a stranger
+/// (`⚠ unknown`, the anti-forgery anchor) nor as a resident tool (it is
+/// `Hidden` and never on the wire); fails_when=the alias row claims
+/// "unknown" or "resident". why_new=session 20261228_6918fe0c showed
+/// Bash/Workdir/Write as `⚠ unknown · resident · dormant`. seam=Source::of
+/// + the mode fallback; no_claim=about who registers the aliases.
+#[tokio::test]
+async fn a_dispatch_alias_reads_as_its_target_and_hidden() {
+    let state = state();
+    let host = Host::new();
+    host.register(Arc::new(Probe("Bash", ToolExposure::Hidden)))
+        .await;
+    host.register(Arc::new(Probe("Workdir", ToolExposure::Hidden)))
+        .await;
+    host.register(Arc::new(Probe("Write", ToolExposure::Hidden)))
+        .await;
+
+    let panel = render(&state, &host, ToolsView::default()).await;
+    assert!(
+        panel.contains("| Bash | alias → Shell | hidden | dormant |"),
+        "{panel}"
+    );
+    assert!(
+        panel.contains("| Workdir | alias → Shell | hidden | dormant |"),
+        "{panel}"
+    );
+    assert!(
+        panel.contains("| Write | alias → Edit | hidden | dormant |"),
+        "{panel}"
+    );
+}
+
+/// Value: protects=the anti-forgery anchor — a name the binary does not know
+/// must keep reading `⚠ unknown` whatever its exposure, or the friendly
+/// alias label becomes a costume any registration can wear; fails_when=
+/// unknown names get the alias label or a "builtin" fallback.
+/// why_new=the alias label must not weaken `Source::of`'s trust model.
+#[tokio::test]
+async fn an_unrecognized_name_stays_unknown_however_it_registers() {
+    let state = state();
+    let host = Host::new();
+    host.register(Arc::new(Probe("deploy", ToolExposure::Hidden)))
+        .await;
+    host.register(Arc::new(Probe("publish", ToolExposure::Direct)))
+        .await;
+
+    let panel = render(&state, &host, ToolsView::default()).await;
+    assert!(
+        panel.contains("| deploy | ⚠ unknown | hidden | dormant |"),
+        "{panel}"
+    );
+    assert!(
+        panel.contains("| publish | ⚠ unknown | resident | live |"),
+        "an external Direct tool still reads resident: {panel}"
+    );
+}

@@ -91,6 +91,17 @@ impl Confirm for LiveApprovalGate {
     }
 }
 
+/// Dispatch aliases — foreign names the binary registers over its own tools
+/// (`Bash`/`Workdir` → `Shell`, `Write` → `Edit`): models trained on other
+/// agents' rosters call these, and a stray call resolves at dispatch instead
+/// of failing. A compile-time table for the same reason as
+/// [`KNOWN_TOOLS`](crate::agent::faces::KNOWN_TOOLS): a config, MCP server or
+/// plugin registration must not be able to borrow the label. Keep in step
+/// with the family registered in `src/tools/alias.rs` (its tests pin the two
+/// together).
+pub const DISPATCH_ALIASES: [(&str, &str); 3] =
+    [("Bash", "Shell"), ("Workdir", "Shell"), ("Write", "Edit")];
+
 /// The source of a tool row (the `/tools` panel's "source/namespace" column).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -103,6 +114,10 @@ pub enum Source {
     Script { name: String },
     /// Plugin (`plugin.{plugin}.*`).
     Plugin { name: String },
+    /// A dispatch alias the binary registers over its own tool (foreign name,
+    /// builtin target): the label shows the target so the operator knows what
+    /// a stray call will run.
+    DispatchAlias { target: &'static str },
     /// Anything else: no known prefix and not a member of
     /// [`KNOWN_TOOLS`](crate::agent::faces::KNOWN_TOOLS).
     /// The old fall-through claimed `Builtin` for every unrecognized name,
@@ -130,7 +145,12 @@ impl Source {
             // `KNOWN_TOOLS` is a compile-time array baked into the binary, so
             // tools.json / MCP config / a plugin pack cannot forge membership.
             _ if crate::agent::faces::KNOWN_TOOLS.contains(&identity) => Self::Builtin,
-            _ => Self::Unknown,
+            // The alias table is the same kind of anchor: only the binary's
+            // own dispatch aliases earn the label.
+            _ => match DISPATCH_ALIASES.iter().find(|(alias, _)| *alias == identity) {
+                Some(&(_, target)) => Self::DispatchAlias { target },
+                None => Self::Unknown,
+            },
         }
     }
 
@@ -140,6 +160,7 @@ impl Source {
             Self::Connection { name } => format!("mcp.{name}.*"),
             Self::Script { name } => format!("script.{name}"),
             Self::Plugin { name } => format!("plugin.{name}.*"),
+            Self::DispatchAlias { target } => format!("alias → {target}"),
             Self::Unknown => "⚠ unknown".into(),
         }
     }

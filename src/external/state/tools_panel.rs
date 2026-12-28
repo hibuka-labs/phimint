@@ -6,13 +6,16 @@
 //!
 //! Three orthogonal axes plus the observability columns:
 //! - **SOURCE** — [`super::Source`] (builtin / mcp.* / script.* / plugin.* /
-//!   `⚠ unknown`). `unknown` is the truthful anchor: a bare name that is not
-//!   in the compile-time [`KNOWN_TOOLS`](crate::agent::faces::KNOWN_TOOLS)
-//!   array is not a builtin, whatever a config file claims.
+//!   `alias → <target>` / `⚠ unknown`). `unknown` is the truthful anchor: a
+//!   bare name that is not in the compile-time
+//!   [`KNOWN_TOOLS`](crate::agent::faces::KNOWN_TOOLS) array or the
+//!   `DISPATCH_ALIASES` table is not a builtin, whatever a config file
+//!   claims.
 //! - **MODE** — the face declaration
 //!   ([`FaceProfile::bucket`](crate::agent::faces::FaceProfile::bucket)):
 //!   `resident` / `on demand` / `triggered`. External tools are `Direct`, so
-//!   they read `resident`.
+//!   they read `resident`; a `Hidden` registry entry (a dispatch alias) reads
+//!   `hidden`.
 //! - **STATE** — what the engine will put on the wire this turn: `off`
 //!   (removed from the registry), `live` (`Direct`, or an activated
 //!   `Deferred`), `dormant` (a `Deferred`/`Hidden` tool in the registry that
@@ -253,9 +256,16 @@ fn build_row(
 ) -> Row {
     let source = Source::of(&name).label();
     let mode = match profile.bucket(&name) {
-        Some(crate::agent::faces::Bucket::Resident) | None => "resident",
+        Some(crate::agent::faces::Bucket::Resident) => "resident",
         Some(crate::agent::faces::Bucket::Deferred) => "on demand",
         Some(crate::agent::faces::Bucket::Triggered) => "triggered",
+        // Not on the face. An external `Direct` tool rides every request, so
+        // it reads `resident`; a `Hidden` registry entry (a dispatch alias) is
+        // registered but never on the wire — say so, never claim residency.
+        None => match exposure.get(&name) {
+            Some(ToolExposure::Hidden) => "hidden",
+            _ => "resident",
+        },
     };
 
     let state = if is_disabled {
