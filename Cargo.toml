@@ -49,7 +49,7 @@ phi-kernel-tools = { version = "0.19.0", features = ["context", "shell"] }
 # `GuardDecision`, the engine's notice/provider handles) — named directly by
 # `src/model/lite_pin.rs` to pin the judge to its tier without a framework
 # change. Same minor as the phi family's agent-works/phi-kernel-tools.
-agent-base = { version = "0.17.0" }
+agent-base = { version = "0.17.1" }
 # The endpoint preset catalog (`llm_unified::endpoint_presets`) — the
 # "name → endpoint" half-table the `/model` picker renders. Named directly
 # (same documented-exception posture as agent-base above): the catalog is
@@ -58,13 +58,13 @@ agent-base = { version = "0.17.0" }
 llm-unified = { version = "0.3.3" }
 # Chat-style TUI components (lines/transcript/stream/markdown/completion/…),
 # extracted from src/ui/ — the product keeps only the shell (app/render/handlers).
-phi-tui = { version = "0.10.0" }
+phi-tui = { version = "0.10.1" }
 # The product shell (app/render/handlers/run + the ShellSpec/ShellHandles
 # wire-up vocabulary). `version` is mandatory for publishing (a bare path dep
 # is rejected by `cargo publish`); `path` keeps local development resolving to
 # the sibling checkout. The release script strips `path` and resolves the
 # crate from crates.io.
-phi-agent-tui = { version = "0.9.0" }
+phi-agent-tui = { version = "0.9.1" }
 # Language intelligence (lsp/lang/repomap/ripgrep/diagnostics cores), extracted
 # from src/lsp.rs + src/lang.rs + src/tools cores — the product keeps the Tool
 # shells. Features declared explicitly per the distillation plan.
