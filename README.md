@@ -24,7 +24,7 @@ Built on [phi-agent](https://docs.phiagent.dev/) — the agent runtime ships as 
 [![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](https://github.com/hibuka-labs/phimint/releases)
 [![GitHub downloads](https://img.shields.io/github/downloads/hibuka-labs/phimint/total)](https://github.com/hibuka-labs/phimint/releases)
 [![GitHub stars](https://img.shields.io/github/stars/hibuka-labs/phimint)](https://github.com/hibuka-labs/phimint/stargazers)
-[![Feishu group](https://img.shields.io/badge/Feishu%20group-join-blue)](https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=2f0u8290-e767-40bb-b37c-5eae9efeea10)
+[![Feishu group](https://img.shields.io/badge/Feishu%20group-join-blue)](https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=950nb604-f4e8-41cf-a2d5-c0498bfd9b73&qr_code=true)
 
 <a href="https://github.com/hibuka-labs/phimint/releases/download/readme-assets/phimint-demo-30s.mp4"><img src="https://github.com/hibuka-labs/phimint/releases/download/readme-assets/phimint-demo-30s.webp" alt="phimint demo — a real 30-second session at 1x speed: install, ask, learn what broke, auto-fix, tests green"></a>
 
