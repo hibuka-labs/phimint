@@ -108,6 +108,7 @@ settled_count() {
 # Wait until a mirror answers, giving up after $1 seconds. macOS ships bash
 # 3.2 — no `wait -n`, and `date` has no sub-second format, so the wait is a
 # 0.2s poll against whole-second deadlines.
+_nap() { command -v sleep >/dev/null 2>&1 && sleep "$1" || { local e=$((SECONDS + 1)); while [ "$SECONDS" -lt "$e" ]; do :; done; }; }
 wait_for_first_ok() {
     local budget=$1 deadline
     deadline=$(( SECONDS + budget ))
@@ -115,7 +116,7 @@ wait_for_first_ok() {
         [ "$(ok_count)" -gt 0 ] && return 0
         [ "$(settled_count)" -lt "$N" ] || return 1
         [ "$SECONDS" -lt "$deadline" ] || return 1
-        sleep 0.2
+        _nap 0.2
     done
 }
 # Wait until every probe has settled, giving up after $1 seconds. Used only on
@@ -125,7 +126,7 @@ wait_settled() {
     local deadline=$(( SECONDS + $1 ))
     while [ "$(settled_count)" -lt "$N" ]; do
         [ "$SECONDS" -lt "$deadline" ] || return 1
-        sleep 0.2
+        _nap 0.2
     done
 }
 
