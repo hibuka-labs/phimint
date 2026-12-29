@@ -9,32 +9,32 @@
 class Phimint < Formula
   desc "Terminal AI coding agent built on phi-agent"
   homepage "https://github.com/hibuka-labs/phimint"
-  version "0.20.1"
+  version "0.20.2"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/hibuka-labs/phimint/releases/download/v0.20.1/phimint-0.20.1-darwin-aarch64.tar.gz"
-      mirror "https://gitee.com/chenkangzeng_admin/phimint/releases/download/v0.20.1/phimint-0.20.1-darwin-aarch64.tar.gz"
-      sha256 "0d9db003954b8399b546ae42d2a68d27b872c73c549aff2446896b8d370a2129"
+      url "https://github.com/hibuka-labs/phimint/releases/download/v0.20.2/phimint-0.20.2-darwin-aarch64.tar.gz"
+      mirror "https://gitee.com/chenkangzeng_admin/phimint/releases/download/v0.20.2/phimint-0.20.2-darwin-aarch64.tar.gz"
+      sha256 "a6fe6de9f126c532641c24c7dbc5e8d63b77b083415a12873ef413f0750d4e88"
     end
     on_intel do
-      url "https://github.com/hibuka-labs/phimint/releases/download/v0.20.1/phimint-0.20.1-darwin-x86_64.tar.gz"
-      mirror "https://gitee.com/chenkangzeng_admin/phimint/releases/download/v0.20.1/phimint-0.20.1-darwin-x86_64.tar.gz"
-      sha256 "9bd22011dde747adc718cad3af9748f0fde1e6b7f646c5ab7c1f016aa00eee28"
+      url "https://github.com/hibuka-labs/phimint/releases/download/v0.20.2/phimint-0.20.2-darwin-x86_64.tar.gz"
+      mirror "https://gitee.com/chenkangzeng_admin/phimint/releases/download/v0.20.2/phimint-0.20.2-darwin-x86_64.tar.gz"
+      sha256 "66375c495d62b82ef78d103ce4520e252b566f7e79c98a67d0f28704b79b21ee"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/hibuka-labs/phimint/releases/download/v0.20.1/phimint-0.20.1-linux-aarch64.tar.gz"
-      mirror "https://gitee.com/chenkangzeng_admin/phimint/releases/download/v0.20.1/phimint-0.20.1-linux-aarch64.tar.gz"
-      sha256 "7360ce7998fcaa5d57e08a4ba486a2e699cdce151ccf110c31a553368b8fef7e"
+      url "https://github.com/hibuka-labs/phimint/releases/download/v0.20.2/phimint-0.20.2-linux-aarch64.tar.gz"
+      mirror "https://gitee.com/chenkangzeng_admin/phimint/releases/download/v0.20.2/phimint-0.20.2-linux-aarch64.tar.gz"
+      sha256 "74ba728e808c19d5f524d6fffdf89ce09df70c2607c9ba0478995f4f8d96fbb1"
     end
     on_intel do
-      url "https://github.com/hibuka-labs/phimint/releases/download/v0.20.1/phimint-0.20.1-linux-x86_64.tar.gz"
-      mirror "https://gitee.com/chenkangzeng_admin/phimint/releases/download/v0.20.1/phimint-0.20.1-linux-x86_64.tar.gz"
-      sha256 "ad4b4734aa5e84749ac46f37e41f2dde1ba1254e4903887affa58ca3d8c20471"
+      url "https://github.com/hibuka-labs/phimint/releases/download/v0.20.2/phimint-0.20.2-linux-x86_64.tar.gz"
+      mirror "https://gitee.com/chenkangzeng_admin/phimint/releases/download/v0.20.2/phimint-0.20.2-linux-x86_64.tar.gz"
+      sha256 "3aee874b359e1dfba5a5a7ac6e35bed77d139548b6adbda123c49baadac60441"
     end
   end
 
