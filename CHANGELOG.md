@@ -5,6 +5,19 @@ All notable changes to phimint.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.1] - 2026-12-29
+
+### Fixed
+
+- **OpenRouter dialect: reasoning is no longer silently dropped.** The provider
+  layer (llm-unified 0.3.4) now parses `reasoning` / `reasoning_details` alongside
+  DeepSeek's `reasoning_content` in both streaming and non-streaming paths.
+- **Vendor-prefixed model IDs resolve their brand profile.** OpenRouter IDs like
+  `deepseek/deepseek-v4.1-flash` now get the right reasoning-effort handling,
+  thinking flags and output ceiling instead of the capability-blind default.
+- **DeepSeek cache-token usage is recognized** (`prompt_cache_hit_tokens` as a
+  cache-read fallback).
+
 ## [0.20.0] - 2026-12-28
 
 ### Added
