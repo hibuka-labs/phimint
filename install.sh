@@ -110,11 +110,11 @@ settled_count() {
 # 0.2s poll against whole-second deadlines.
 wait_for_first_ok() {
     local budget=$1 deadline
-    deadline=$(( $(date +%s) + budget ))
+    deadline=$(( SECONDS + budget ))
     while :; do
         [ "$(ok_count)" -gt 0 ] && return 0
         [ "$(settled_count)" -lt "$N" ] || return 1
-        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        [ "$SECONDS" -lt "$deadline" ] || return 1
         sleep 0.2
     done
 }
@@ -122,9 +122,9 @@ wait_for_first_ok() {
 # the fallback path: a mirror whose index is still in flight may yet be the one
 # that serves the asset.
 wait_settled() {
-    local deadline=$(( $(date +%s) + $1 ))
+    local deadline=$(( SECONDS + $1 ))
     while [ "$(settled_count)" -lt "$N" ]; do
-        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        [ "$SECONDS" -lt "$deadline" ] || return 1
         sleep 0.2
     done
 }
