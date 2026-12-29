@@ -532,7 +532,9 @@ async fn aliases_fold_into_their_target_row() {
     );
     for alias in ["Bash", "Workdir", "Write"] {
         assert!(
-            !panel.lines().any(|l| l.starts_with(&format!("| {alias} |"))),
+            !panel
+                .lines()
+                .any(|l| l.starts_with(&format!("| {alias} |"))),
             "`{alias}` must not get its own row: {panel}"
         );
     }

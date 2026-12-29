@@ -166,7 +166,10 @@ pub(crate) async fn render(state: &ExternalState, host: &dyn ToolHost, view: &To
     let mut folded: HashMap<String, Vec<String>> = HashMap::new();
     names.retain(|name| match alias_target.get(name.as_str()) {
         Some(&target) if present.contains(target) => {
-            folded.entry(target.to_string()).or_default().push(name.clone());
+            folded
+                .entry(target.to_string())
+                .or_default()
+                .push(name.clone());
             false
         }
         _ => true,
@@ -327,10 +330,12 @@ fn build_row(
     let alias_cell = aliases
         .map(|list| {
             list.iter()
-                .map(|a| match breakdown.as_ref().and_then(|b| b.get(a).copied()) {
-                    Some(n) if n > 0 => format!("{a} ×{n}"),
-                    _ => a.clone(),
-                })
+                .map(
+                    |a| match breakdown.as_ref().and_then(|b| b.get(a).copied()) {
+                        Some(n) if n > 0 => format!("{a} ×{n}"),
+                        _ => a.clone(),
+                    },
+                )
                 .collect::<Vec<_>>()
                 .join(", ")
         })
@@ -339,7 +344,9 @@ fn build_row(
     let calls = breakdown.as_ref().map(|b| {
         let own = b.get(&name).copied().unwrap_or(0);
         let caught = aliases.map_or(0, |list| {
-            list.iter().map(|a| b.get(a).copied().unwrap_or(0)).sum::<u32>()
+            list.iter()
+                .map(|a| b.get(a).copied().unwrap_or(0))
+                .sum::<u32>()
         });
         own + caught
     });

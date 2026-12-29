@@ -147,7 +147,10 @@ impl Source {
             _ if crate::agent::faces::KNOWN_TOOLS.contains(&identity) => Self::Builtin,
             // The alias table is the same kind of anchor: only the binary's
             // own dispatch aliases earn the label.
-            _ => match DISPATCH_ALIASES.iter().find(|(alias, _)| *alias == identity) {
+            _ => match DISPATCH_ALIASES
+                .iter()
+                .find(|(alias, _)| *alias == identity)
+            {
                 Some(&(_, target)) => Self::DispatchAlias { target },
                 None => Self::Unknown,
             },

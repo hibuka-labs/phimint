@@ -70,9 +70,7 @@ impl AliasTool {
                     .get("command")
                     .and_then(Value::as_str)
                     .is_some_and(|c| !c.is_empty());
-                if !has_command
-                    && let Some(map) = args.as_object_mut()
-                {
+                if !has_command && let Some(map) = args.as_object_mut() {
                     map.insert("command".to_string(), Value::String("pwd".to_string()));
                 }
             }
@@ -135,11 +133,7 @@ pub async fn register_dispatch_aliases(registry: &Arc<RwLock<ToolRegistry>>) {
         )));
     }
     if let Some(edit) = guard.get("Edit") {
-        guard.register_arc(Arc::new(AliasTool::new(
-            "Write",
-            edit,
-            ArgAdapt::WriteMode,
-        )));
+        guard.register_arc(Arc::new(AliasTool::new("Write", edit, ArgAdapt::WriteMode)));
     }
 }
 
