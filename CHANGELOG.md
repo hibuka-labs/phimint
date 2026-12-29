@@ -5,6 +5,27 @@ All notable changes to phimint.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.2] - 2026-12-29
+
+### Fixed
+
+- **Windows: keys arrive as keys again.** Conhost delivers key and mouse
+  reports as records again (the ESC byte no longer goes missing), so arrow
+  history, picker filters and Esc work; stray mouse-report fragments are
+  filtered out, and a junk `/model` picker value closes the modal instead
+  of being written to `config.json` (phi-agent-tui 0.9.1).
+- **Screen refresh is no longer sluggish on slower machines.** The emission
+  ring's per-write front trim is amortized over 64 KiB of pushes and the
+  per-draw screen audit is sampled at 1 Hz — the capture semantics are
+  unchanged (phi-agent-tui 0.9.1).
+- **A blocked tool call is blamed on that call alone.** The turn's
+  failed-calls list names the blocked tool instead of every batch-mate;
+  batch results that ran still stand (agent-base 0.17.1).
+- **A wide markdown table no longer collapses its widest column to three
+  columns.** The column shrink now caps all wide columns at a common level
+  (water-filling) so the fold is shared, instead of grinding the widest
+  column down to one character per line (phi-tui 0.10.1).
+
 ## [0.20.1] - 2026-12-29
 
 ### Fixed
