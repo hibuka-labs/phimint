@@ -141,6 +141,7 @@ for index_url in $INDEX_URLS; do
         if curl -fsSL --connect-timeout 4 --max-time 15 "$index_url" \
             > "$INDEX_DIR/$N.txt" 2>/dev/null; then
             : > "$INDEX_DIR/$N.ok"
+            printf '%s\n' "$N" >> "$INDEX_DIR/order"
         else
             : > "$INDEX_DIR/$N.fail"
         fi
@@ -167,9 +168,9 @@ CAND_URLS=()
 CAND_SHAS=()
 collect_candidates() {
     local ok n index_url INDEX index_version index_url_asset index_sha
-    for ok in $(ls -1tr "$INDEX_DIR"/*.ok 2>/dev/null || true); do
-        n="${ok##*/}"
-        n="${n%.ok}"
+    for n in $(cat "$INDEX_DIR/order" 2>/dev/null || true); do
+        ok="$INDEX_DIR/$n.ok"
+        [ -e "$ok" ] || continue
         case "$SEEN" in *" $n "*) continue ;; esac
         SEEN="$SEEN $n "
         index_url="$(cat "$INDEX_DIR/$n.url" 2>/dev/null)"
