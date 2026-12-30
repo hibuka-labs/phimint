@@ -31,6 +31,10 @@ use phi_agent::{SessionContext, load_session_messages, resolve_session};
 const PROVIDER_LOG_ENV: &str = "MAI_UI_PROVIDER_LOG";
 
 fn main() -> Result<()> {
+    // Boot latency, logged on "logging initialized": the span this function
+    // spends before the first log line is otherwise invisible.
+    let boot_started = std::time::Instant::now();
+
     // A self-update on Windows renames the binary it replaces to `<exe>.old`
     // (the kernel refuses to overwrite a running image, but allows renaming
     // it). Delete that leftover now that it is no longer the running binary.
@@ -52,7 +56,7 @@ fn main() -> Result<()> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
-        .block_on(run())
+        .block_on(run(boot_started))
 }
 
 /// Name the file the sidecar transport puts its diagnostics in, and return
@@ -88,7 +92,7 @@ fn provider_log_path(base_dir: &Path) -> PathBuf {
 }
 
 /// The runtime body of [`main`] — everything that needs the async runtime.
-async fn run() -> Result<()> {
+async fn run(boot_started: std::time::Instant) -> Result<()> {
     let cli = Cli::parse();
 
     // Subcommands run without a workspace and without starting the TUI, so
@@ -466,20 +470,17 @@ async fn run() -> Result<()> {
         );
     }
 
-    // Process any pending title generation marker from a previous exit.
-    // Runs in the main tokio runtime — the LLM provider is healthy here.
-    {
+    // The pending-title backfill (the marker the last quit left) is one
+    // network round trip for a session that already ended: spawn it and let
+    // it run — never await it on the boot critical path. Only the `--resume`
+    // picker below waits, and only inside `RESUME_PICKER_TITLE_BUDGET`.
+    let title_backfill = {
         let pending_provider = {
             let mut store = model_store.lock().await;
             store.get_or_create_provider("lite").ok()
         };
-        if let Some(p) = pending_provider {
-            let sessions_dir = base_dir.join("sessions");
-            if let Err(e) = title::process_pending_title(p, &sessions_dir).await {
-                tracing::warn!(error = %e, "failed to process pending title");
-            }
-        }
-    }
+        title::spawn_pending_title_backfill(pending_provider, base_dir.join("sessions"))
+    };
 
     // Detect terminal color scheme once for the whole process: the `--resume`
     // picker below and the startup banner palette both resolve against it.
@@ -500,6 +501,11 @@ async fn run() -> Result<()> {
     // Session is resolved BEFORE agent::build so that token_budget_opts
     // (which needs session_id for history/notes stores) is available.
     let session_ctx = if cli.resume {
+        // Fresh names when the network is quick, never a stall when it is
+        // not: the budget stops waiting, never the backfill.
+        if let Some(backfill) = title_backfill {
+            title::await_backfill_within(backfill, title::RESUME_PICKER_TITLE_BUDGET).await;
+        }
         let picked_dir = phi_agent_tui::picker::show_picker(&base_dir, None, theme, &session_io)?
             .context("No session selected")?;
         let picked_id = picked_dir
@@ -511,7 +517,7 @@ async fn run() -> Result<()> {
     } else {
         resolve_session(cli.session.as_deref(), &base_dir)?
     };
-    let log_sinks = init_logging(&session_ctx, &cli.log_level).await?;
+    let log_sinks = init_logging(&session_ctx, &cli.log_level, boot_started).await?;
 
     // Token-budget context management is always on (window rotation +
     // history/notes tools instead of LLM summarization). `--token-budget`
@@ -926,6 +932,7 @@ fn cleanup_expired_data(base_dir: &Path, retention_days: i64) {
 async fn init_logging(
     session_ctx: &SessionContext,
     log_level: &str,
+    boot_started: std::time::Instant,
 ) -> Result<log_core::SinkHandle> {
     use log_core::{LogCoreLayer, LogLevel};
     use tracing_subscriber::prelude::*;
@@ -951,7 +958,11 @@ async fn init_logging(
         .with(layer)
         .init();
 
-    tracing::info!(path = %session_log_path.display(), "logging initialized");
+    tracing::info!(
+        path = %session_log_path.display(),
+        boot_ms = boot_started.elapsed().as_millis() as u64,
+        "logging initialized"
+    );
     // The code-road probe ran before logging existed — its audit line is
     // stashed in file_face and lands here (audit: did code_cell mount).
     if let Some(audit) = file_face::take_startup_audit() {
@@ -968,31 +979,5 @@ use phimint::ops::subcommands::{
 };
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The diagnostics file is base-level (next to `approvals.json`) and
-    /// named after the variable the transport reads — the two are a pair,
-    /// so they travel together.
-    #[test]
-    fn provider_log_path_pairs_with_the_env_var_name() {
-        assert_eq!(
-            provider_log_path(Path::new("/tmp/phimint-base")),
-            PathBuf::from("/tmp/phimint-base/provider.log")
-        );
-        assert_eq!(PROVIDER_LOG_ENV, "MAI_UI_PROVIDER_LOG");
-    }
-
-    /// The wiring the fix rests on: the transport's diagnostics need a file
-    /// named, and the name has to be the one the transport reads.
-    #[test]
-    fn installing_the_provider_log_names_the_file_for_the_transport() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = install_provider_log(dir.path());
-        assert_eq!(path, dir.path().join("provider.log"));
-        assert_eq!(
-            std::env::var(PROVIDER_LOG_ENV).unwrap(),
-            path.to_str().unwrap()
-        );
-    }
-}
+#[path = "main_tests.rs"]
+mod tests;

@@ -103,6 +103,67 @@ impl LlmProvider for RecordingProvider {
     }
 }
 
+/// A provider that stalls at the model call until the test releases it, and
+/// reports when the call has been entered. Both halves are optional.
+struct GatedProvider {
+    /// Fires once when `chat` is entered.
+    entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    /// `chat` waits on this until the test drops the sending half.
+    gate: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+}
+
+impl GatedProvider {
+    /// A provider that announces its first call and then stalls on `gate`.
+    fn new(
+        entered: Option<tokio::sync::oneshot::Sender<()>>,
+        gate: Option<tokio::sync::oneshot::Receiver<()>>,
+    ) -> Arc<GatedProvider> {
+        Arc::new(GatedProvider {
+            entered: Mutex::new(entered),
+            gate: Mutex::new(gate),
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl LlmProvider for GatedProvider {
+    async fn stream(&self, _request: ChatRequest) -> Result<ChatStream, LlmError> {
+        Err(LlmError::api(500, "title stub does not stream"))
+    }
+
+    async fn chat(&self, _request: ChatRequest) -> Result<ChatResponse, LlmError> {
+        let entered = self.entered.lock().unwrap().take();
+        let gate = self.gate.lock().unwrap().take();
+        if let Some(tx) = entered {
+            let _ = tx.send(());
+        }
+        if let Some(rx) = gate {
+            let _ = rx.await;
+        }
+        Ok(ChatResponse {
+            content: "Gated title".to_string(),
+            reasoning_content: None,
+            thinking_signature: None,
+            tool_calls: vec![],
+            usage: UsageInfo::default(),
+            finish_reason: FinishReason::Stop,
+            raw: None,
+        })
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+
+    fn info(&self) -> ProviderInfo {
+        ProviderInfo {
+            name: "title-gate".to_string(),
+            model: "title-gate".to_string(),
+            version: None,
+        }
+    }
+}
+
 /// A session directory whose `messages.jsonl` holds the given user texts.
 fn session_with_messages(dir: &Path, texts: &[&str]) {
     std::fs::create_dir_all(dir).unwrap();
@@ -118,6 +179,16 @@ fn read_meta(session_dir: &Path) -> serde_json::Value {
     let raw = std::fs::read_to_string(session_dir.join("session_meta.json"))
         .expect("session_meta.json must exist");
     serde_json::from_str(&raw).expect("session_meta.json must be valid JSON")
+}
+
+/// Whether `session_meta.json` says the title is generated (missing file =
+/// not generated).
+fn title_generated(session_dir: &Path) -> bool {
+    std::fs::read_to_string(session_dir.join("session_meta.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|meta| meta["title_generated"].as_bool())
+        .unwrap_or(false)
 }
 
 // ── generate_session_title ────────────────────────────────────────────
@@ -470,6 +541,163 @@ async fn a_valid_pending_marker_titles_the_session_and_is_removed() {
     let meta = read_meta(&session_dir);
     assert_eq!(meta["title"], "Ingest path parser");
     assert_eq!(meta["title_generated"], true);
+}
+
+/// protects: a generation that failed keeps the promise alive — the marker
+/// survives the failure so the next boot's backfill tries again; a title is
+/// spent only once the model has actually answered for it. fails_when: a
+/// transient provider error spends the marker and the session stays
+/// nameless forever.
+#[tokio::test]
+async fn a_failed_generation_keeps_the_marker_for_the_next_boot() {
+    let sessions = tempfile::tempdir().unwrap();
+    let session_dir = sessions.path().join("session-pending");
+    session_with_messages(&session_dir, &["fix the parser in the ingest path"]);
+    let marker = sessions.path().join(".pending_title.json");
+    std::fs::write(
+        &marker,
+        serde_json::to_string_pretty(&serde_json::json!({
+            "session_dir": session_dir.to_string_lossy(),
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let provider = RecordingProvider::failing();
+
+    let result = process_pending_title(provider.clone(), sessions.path()).await;
+
+    assert!(result.is_err(), "a dead endpoint is an error, not a title");
+    assert!(
+        marker.exists(),
+        "a failed generation must keep the marker for the next boot"
+    );
+}
+
+/// protects: the backfill can die mid-call (the process exits while it is
+/// still talking to the model) — an aborted call must not spend the marker,
+/// or the title dies with the process. fails_when: the marker is gone the
+/// moment the model call has merely started.
+#[tokio::test]
+async fn an_aborted_backfill_keeps_the_marker_for_the_next_boot() {
+    let sessions = tempfile::tempdir().unwrap();
+    let session_dir = sessions.path().join("session-pending");
+    session_with_messages(&session_dir, &["fix the parser in the ingest path"]);
+    let marker = sessions.path().join(".pending_title.json");
+    std::fs::write(
+        &marker,
+        serde_json::to_string_pretty(&serde_json::json!({
+            "session_dir": session_dir.to_string_lossy(),
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+    let (gate_tx, gate_rx) = tokio::sync::oneshot::channel();
+    let provider = GatedProvider::new(Some(entered_tx), Some(gate_rx));
+
+    let sessions_path = sessions.path().to_path_buf();
+    let handle = tokio::spawn(async move { process_pending_title(provider, &sessions_path).await });
+    entered_rx.await.expect("the model call must start");
+    handle.abort();
+    let _ = handle.await;
+
+    assert!(
+        marker.exists(),
+        "an aborted call must keep the marker for the next boot"
+    );
+    drop(gate_tx);
+}
+
+// ── spawn_pending_title_backfill / await_backfill_within ──────────────
+
+/// protects: the boot critical path never talks to the network for a title
+/// — spawning hands back a handle the moment the task is queued while the
+/// model call runs on its own. fails_when: spawning waits for the answer,
+/// which is the startup stall this seam exists to remove.
+#[tokio::test]
+async fn backfill_spawn_returns_before_the_model_answers() {
+    let sessions = tempfile::tempdir().unwrap();
+    let session_dir = sessions.path().join("session-pending");
+    session_with_messages(&session_dir, &["fix the parser in the ingest path"]);
+    let marker = sessions.path().join(".pending_title.json");
+    std::fs::write(
+        &marker,
+        serde_json::to_string_pretty(&serde_json::json!({
+            "session_dir": session_dir.to_string_lossy(),
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+    let (gate_tx, gate_rx) = tokio::sync::oneshot::channel();
+    let provider = GatedProvider::new(Some(entered_tx), Some(gate_rx));
+
+    let started = std::time::Instant::now();
+    let handle = spawn_pending_title_backfill(Some(provider), sessions.path().to_path_buf());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "spawning must not wait for the model"
+    );
+    let handle = handle.expect("a provider means a task");
+
+    // The work is deferred, not skipped: the call is in flight, the title
+    // is not written until the model answers.
+    entered_rx.await.expect("the model call must start");
+    assert!(
+        !title_generated(&session_dir),
+        "the title lands when the model answers, not when boot runs"
+    );
+
+    drop(gate_tx);
+    handle.await.expect("the backfill must finish");
+    let meta = read_meta(&session_dir);
+    assert_eq!(
+        meta["title"], "Gated title",
+        "the backfill titles the session"
+    );
+    assert!(!marker.exists(), "the marker is spent once the title is in");
+}
+
+/// protects: the `--resume` picker path waits for fresh names only inside
+/// its budget — a slow model must not stall a human at the picker, and the
+/// backfill must keep running after the budget is spent. fails_when: the
+/// budget call blocks until the model answers, or the title is lost.
+#[tokio::test]
+async fn the_picker_budget_never_stalls_on_a_slow_model() {
+    let sessions = tempfile::tempdir().unwrap();
+    let session_dir = sessions.path().join("session-pending");
+    session_with_messages(&session_dir, &["fix the parser in the ingest path"]);
+    let marker = sessions.path().join(".pending_title.json");
+    std::fs::write(
+        &marker,
+        serde_json::to_string_pretty(&serde_json::json!({
+            "session_dir": session_dir.to_string_lossy(),
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let (gate_tx, gate_rx) = tokio::sync::oneshot::channel();
+    let provider = GatedProvider::new(None, Some(gate_rx));
+
+    let handle = spawn_pending_title_backfill(Some(provider), sessions.path().to_path_buf())
+        .expect("a provider means a task");
+    let finished_in_time =
+        await_backfill_within(handle, std::time::Duration::from_millis(50)).await;
+    assert!(!finished_in_time, "a held gate must outlive a 50ms budget");
+
+    // The budget only stops waiting, never the work: release the gate and
+    // the title still lands.
+    drop(gate_tx);
+    let mut titled = false;
+    for _ in 0..400 {
+        if title_generated(&session_dir) {
+            titled = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(titled, "the backfill finishes its work after the budget");
+    assert!(!marker.exists(), "the marker is spent once the title is in");
 }
 
 // ── collect_user_texts ─────────────────────────────────────────────────

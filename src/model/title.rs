@@ -91,8 +91,11 @@ pub fn write_pending_title_marker(sessions_dir: &Path, session_dir: &Path) {
 /// Process a pending title generation marker left by a previous session exit.
 ///
 /// Called at startup (before the picker). If `.pending_title.json` exists in the
-/// sessions root, loads the session's messages and generates a title. The marker
-/// is deleted regardless of success.
+/// sessions root, loads the session's messages and generates a title.
+/// Structural problems spend the marker (nothing about them changes on a
+/// retry); a generation failure keeps it so the next boot tries again — the
+/// backfill runs off the boot critical path and may be aborted mid-call when
+/// the process exits.
 pub async fn process_pending_title(
     provider: Arc<dyn LlmProvider>,
     sessions_dir: &Path,
@@ -129,19 +132,65 @@ pub async fn process_pending_title(
         }
     };
 
-    // Always clean up the marker, even if generation fails.
-    let _ = std::fs::remove_file(&pending_path);
-
     if !session_dir.exists() {
+        let _ = std::fs::remove_file(&pending_path);
         return Ok(false);
     }
 
     let messages = load_session_messages(&session_dir)?;
     if messages.is_empty() {
+        let _ = std::fs::remove_file(&pending_path);
         return Ok(false);
     }
 
-    generate_session_title(provider, &messages, &session_dir).await
+    // The generation outcome spends the marker only on success: a failed
+    // call is retried by the next boot, and an aborted one (the process
+    // exited mid-call) leaves nothing behind to spend.
+    let result = generate_session_title(provider, &messages, &session_dir).await;
+    if result.is_ok() {
+        let _ = std::fs::remove_file(&pending_path);
+    }
+    result
+}
+
+/// How long the `--resume` picker may wait for the backfill before it shows
+/// the names it has: a title is metadata for a session that already ended,
+/// and a human is standing at the picker.
+pub const RESUME_PICKER_TITLE_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Spawn the pending-title backfill (the marker the last quit left) as a
+/// background task and return immediately.
+///
+/// The generation is one network round trip — it must never ride the boot
+/// critical path, where milliseconds are the product promise. The handle is
+/// for the resume picker, which may wait on it inside
+/// [`RESUME_PICKER_TITLE_BUDGET`]; every other caller lets it run.
+pub fn spawn_pending_title_backfill(
+    provider: Option<Arc<dyn LlmProvider>>,
+    sessions_dir: PathBuf,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let provider = provider?;
+    Some(tokio::spawn(async move {
+        let started = std::time::Instant::now();
+        match process_pending_title(provider, &sessions_dir).await {
+            Ok(true) => tracing::info!(
+                took_ms = started.elapsed().as_millis() as u64,
+                "pending title backfill: title written"
+            ),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = %e, "pending title backfill failed"),
+        }
+    }))
+}
+
+/// Wait for a backfill handle inside `budget`; `true` when it finished in
+/// time. A timeout stops waiting, never the work — the task keeps running
+/// and the title lands when the model answers.
+pub async fn await_backfill_within(
+    handle: tokio::task::JoinHandle<()>,
+    budget: std::time::Duration,
+) -> bool {
+    tokio::time::timeout(budget, handle).await.is_ok()
 }
 
 /// Collect the first N real user message texts. Synthetic rows (the window
