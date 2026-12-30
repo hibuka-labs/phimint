@@ -60,6 +60,7 @@ mod spill;
 mod subagents;
 pub mod tool_caps;
 pub mod trigger;
+pub mod watchdog;
 pub mod wrap_up;
 
 pub use budget::TokenBudgetOptions;

@@ -611,6 +611,7 @@ fn test_model_config() -> crate::model::config::ModelConfig {
         ui: Default::default(),
         code_exec: Default::default(),
         agent: Default::default(),
+        watchdog: Default::default(),
     }
 }
 

@@ -197,6 +197,95 @@ pub struct ModelConfig {
     /// Agent-runtime tuning (optional, defaults apply if absent).
     #[serde(default)]
     pub agent: AgentConfig,
+
+    /// Long-run background-command watchdog (optional; defaults apply —
+    /// mode `notes`, design thresholds).
+    #[serde(default)]
+    pub watchdog: WatchdogConfig,
+}
+
+/// `watchdog` — the long-run background-command watchdog's product knobs
+/// (watchdog-focus §10 P2): the delivery mode plus the threshold VALUES
+/// (the framework exposes the parameters, the product supplies the values).
+/// Every field optional: absent = the shipped design default.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct WatchdogConfig {
+    /// Delivery mode: `off` / `notes` / `wake`. Absent -> `notes` (the
+    /// shipped default — approved decision ①).
+    #[serde(default)]
+    pub mode: Option<WatchdogModeConfig>,
+    /// Long-run arm threshold in seconds (design 60).
+    #[serde(default)]
+    pub arm_secs: Option<u64>,
+    /// Candidate-batch silence window in seconds (design 15).
+    #[serde(default)]
+    pub batch_silence_secs: Option<u64>,
+    /// Judge rate limit per task in seconds (design 60).
+    #[serde(default)]
+    pub judge_min_interval_secs: Option<u64>,
+    /// Hard judge budget per task (design 8).
+    #[serde(default)]
+    pub judge_budget: Option<usize>,
+    /// Flood stop: lines per window (design 200).
+    #[serde(default)]
+    pub flood_lines: Option<usize>,
+    /// Flood window in seconds (design 10).
+    #[serde(default)]
+    pub flood_window_secs: Option<u64>,
+    /// Stuck rule: zero-output seconds on a bounded task (design 600).
+    #[serde(default)]
+    pub stuck_secs: Option<u64>,
+    /// Wake-strict gate: the minimum judge confidence for a wake verdict to
+    /// wake the agent (below it the verdict degrades to a note). Default 0.8.
+    #[serde(default)]
+    pub wake_min_confidence: Option<f64>,
+}
+
+/// `watchdog.mode` — what the watchdog may deliver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum WatchdogModeConfig {
+    /// Global kill switch: the eye never arms.
+    Off,
+    /// Comment lines only — the agent is never woken (shipped default).
+    #[default]
+    Notes,
+    /// Comment lines plus wake-strict agent wakes.
+    Wake,
+}
+
+impl WatchdogConfig {
+    /// The effective delivery mode (absent -> `notes`).
+    pub fn mode(&self) -> WatchdogModeConfig {
+        self.mode.unwrap_or_default()
+    }
+
+    /// The wake-strict confidence gate (absent -> 0.8).
+    pub fn wake_min_confidence(&self) -> f64 {
+        self.wake_min_confidence.unwrap_or(0.8)
+    }
+
+    /// The framework knob values this config stands for (watchdog-focus §7:
+    /// threshold VALUES live here, the knobs are the kernel's).
+    pub fn thresholds(&self) -> phi_kernel_tools::watchdog::WatchThresholds {
+        use phi_kernel_tools::watchdog::WatchThresholds;
+        let d = WatchThresholds::default();
+        WatchThresholds {
+            enabled: self.mode() != WatchdogModeConfig::Off,
+            arm_after: self.secs_or(self.arm_secs, d.arm_after),
+            batch_silence: self.secs_or(self.batch_silence_secs, d.batch_silence),
+            judge_min_interval: self.secs_or(self.judge_min_interval_secs, d.judge_min_interval),
+            judge_budget: self.judge_budget.unwrap_or(d.judge_budget),
+            flood_lines: self.flood_lines.unwrap_or(d.flood_lines),
+            flood_window: self.secs_or(self.flood_window_secs, d.flood_window),
+            stuck_after: self.secs_or(self.stuck_secs, d.stuck_after),
+            max_candidates: d.max_candidates,
+        }
+    }
+
+    fn secs_or(&self, value: Option<u64>, default: std::time::Duration) -> std::time::Duration {
+        value.map(std::time::Duration::from_secs).unwrap_or(default)
+    }
 }
 
 /// `agent` — product knobs for the agent runtime. Today it carries the

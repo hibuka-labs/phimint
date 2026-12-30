@@ -41,6 +41,7 @@ async fn the_ttfb_knob_reaches_the_engine() {
             crate::agent::faces::FaceProfile::face_default(),
             Some(Duration::from_secs(3)), // ttfb_timeout under test
             None,                         // throttle (off in tests)
+            Default::default(),           // watchdog (design defaults)
             false,                        // red_test_guard (off in tests)
         )
         .await
@@ -81,9 +82,10 @@ async fn an_absent_knob_keeps_the_shipped_default() {
             None,
             Default::default(),
             crate::agent::faces::FaceProfile::face_default(),
-            None,  // ttfb_timeout: absent
-            None,  // throttle (off in tests)
-            false, // red_test_guard (off in tests)
+            None,               // ttfb_timeout: absent
+            None,               // throttle (off in tests)
+            Default::default(), // watchdog (design defaults)
+            false,              // red_test_guard (off in tests)
         )
         .await
         .unwrap();

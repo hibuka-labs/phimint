@@ -75,6 +75,7 @@ async fn capture_init_wire(
                 ui: Default::default(),
                 code_exec: Default::default(),
                 agent: Default::default(),
+                watchdog: Default::default(),
             },
             provider.clone() as Arc<dyn LlmProvider>,
         ),
@@ -106,11 +107,12 @@ async fn capture_init_wire(
             Some(Arc::clone(&model_store)),
             None,
             Default::default(),
-            profile.clone(), // the face under test
-            None,            // ttfb_timeout: the shipped default
-            None,            // max_turns: the shipped backstop
-            None,            // throttle (off in tests)
-            false,           // red_test_guard (off in tests)
+            profile.clone(),    // the face under test
+            None,               // ttfb_timeout: the shipped default
+            None,               // max_turns: the shipped backstop
+            None,               // throttle (off in tests)
+            Default::default(), // watchdog (design defaults)
+            false,              // red_test_guard (off in tests)
         )
         .await
         .unwrap();
@@ -309,7 +311,13 @@ const WIRE_SYSTEM_PROMPT_CHARS: usize = 14712;
 // heading were removed.
 // 2026-12-26: re-pinned 11399 → 12827 (+1428 bytes) — RepoMap rejoined the
 // resident wire on every face (schema + description bytes now counted).
-const WIRE_TOOLS_SCHEMA_BYTES: usize = 13247;
+// 2026-12-31: re-pinned 13351 -> 13649 (+298 bytes) — the watchdog sentence
+// grew into a mechanism-truth block (what the eye catches / what belongs in
+// the command itself; watchdog-focus section 1, no-prohibition knowledge).
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 13649;
+// 2026-12-30: re-pinned 13247 → 13351 (+104 bytes) — the long-run watchdog's
+// one agent-facing sentence joined the Shell description (common part, both
+// platform variants; watchdog-focus §1).
 // 2026-12-30: re-pinned 12847 → 13247 (+400 bytes) — Shell's description
 // became the platform-assembled teaching (handles, kill channel, input
 // file); the model still sees exactly one platform's copy.

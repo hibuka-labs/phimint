@@ -409,6 +409,7 @@ mod tests {
             ui: Default::default(),
             code_exec: Default::default(),
             agent: Default::default(),
+            watchdog: Default::default(),
         }
     }
 

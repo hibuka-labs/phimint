@@ -141,6 +141,7 @@ pub(super) async fn system_prompts_received_in(
         crate::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                             // ttfb_timeout: the shipped default
         None,                                             // throttle (off in tests)
+        Default::default(),                               // watchdog (design defaults)
         false,                                            // red_test_guard (off in tests)
     )
     .await
@@ -204,6 +205,7 @@ pub(super) async fn system_prompts_received_for_model(
                 ui: Default::default(),
                 code_exec: Default::default(),
                 agent: agent_config,
+                watchdog: Default::default(),
             },
             provider.clone() as Arc<dyn LlmProvider>,
         ),
@@ -227,7 +229,8 @@ pub(super) async fn system_prompts_received_for_model(
         crate::agent::faces::FaceProfile::face_default(),
         None,
         None,
-        false, // red_test_guard (off in tests)
+        Default::default(), // watchdog (design defaults)
+        false,              // red_test_guard (off in tests)
     )
     .await
     .unwrap();

@@ -191,11 +191,12 @@ async fn run_silent_session(args: &[&str], silent_turns: usize) -> Arc<SilentRun
         None,
         None,
         wrap_up,
-        profile, // the face this session boots
-        None,    // ttfb_timeout: the shipped default
-        None,    // max_turns: the shipped backstop
-        None,    // throttle (off in tests)
-        false,   // red_test_guard (off in tests)
+        profile,            // the face this session boots
+        None,               // ttfb_timeout: the shipped default
+        None,               // max_turns: the shipped backstop
+        None,               // throttle (off in tests)
+        Default::default(), // watchdog (design defaults)
+        false,              // red_test_guard (off in tests)
     )
     .await
     .expect("agent build");

@@ -66,6 +66,9 @@ pub async fn build(
     // The spiral throttle's product settings (`agent.throttle`, face-gated
     // by `ThrottleSettings::for_face` in `main`): `None`/off = passthrough.
     throttle: Option<crate::model::config::ThrottleSettings>,
+    // The long-run watchdog's product config (`watchdog`): the mode and the
+    // threshold VALUES stamped onto every registry entry's eye.
+    watchdog: crate::model::config::WatchdogConfig,
     // `--red-test-guard`: force the red-test guard on for this run (CLI >
     // `PHIMINT_RED_TEST_GUARD` > face — see `install_tool_policy`).
     red_test_guard: bool,
@@ -90,6 +93,7 @@ pub async fn build(
         ttfb_timeout,
         None,
         throttle,
+        watchdog,
         red_test_guard,
     )
     .await
@@ -147,6 +151,9 @@ pub async fn build_with_code_exec(
     // The spiral throttle's product settings (see `build()`); mapped to the
     // mechanism's knobs by `build_support::throttle_config`.
     throttle: Option<crate::model::config::ThrottleSettings>,
+    // The long-run watchdog's product config (`watchdog`): the mode and the
+    // threshold VALUES stamped onto every registry entry's eye.
+    watchdog: crate::model::config::WatchdogConfig,
     // `--red-test-guard` (see `build()`).
     red_test_guard: bool,
 ) -> Result<BuildOutput> {
@@ -195,8 +202,10 @@ pub async fn build_with_code_exec(
     let activation = phi_agent::ToolActivation::new();
 
     // Background task registry: shared between LocalShellTool, the guard
-    // probe, and the TUI tick loop.
-    let bg_registry = BackgroundTaskRegistry::new(4); // max 4 concurrent bg tasks
+    // probe, and the TUI tick loop. Each entry's watchdog eye carries the
+    // product's threshold values (watchdog-focus §7: knobs in the framework,
+    // values here) — `watchdog.mode: off` maps to `enabled: false`.
+    let bg_registry = BackgroundTaskRegistry::new_with_watchdog(4, watchdog.thresholds()); // max 4 concurrent bg tasks
 
     // The face-maintenance ledger (tool-adjustment-design §3.2): turn clock,
     // per-tool last use, the dirty flag — the exit side's one state. Owns a

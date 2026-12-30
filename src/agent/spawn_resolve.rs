@@ -763,6 +763,7 @@ mod tests {
             ui: Default::default(),
             code_exec: Default::default(),
             agent: Default::default(),
+            watchdog: Default::default(),
         };
         let store = Arc::new(Mutex::new(ModelStore::new(
             config,

@@ -336,6 +336,7 @@ async fn every_wire_tool_name_matches_llm_pattern() {
                 ui: Default::default(),
                 code_exec: Default::default(),
                 agent: Default::default(),
+                watchdog: Default::default(),
             },
             provider.clone() as Arc<dyn LlmProvider>,
         ),
@@ -362,6 +363,7 @@ async fn every_wire_tool_name_matches_llm_pattern() {
         crate::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                             // ttfb_timeout: the shipped default
         None,                                             // throttle (off in tests)
+        Default::default(),                               // watchdog (design defaults)
         false,                                            // red_test_guard (off in tests)
     )
     .await

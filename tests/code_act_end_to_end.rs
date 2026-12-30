@@ -194,6 +194,7 @@ async fn the_model_acts_in_code_and_the_session_survives_between_steps() {
         None,                                               // ttfb_timeout: the shipped default
         None,                                               // max_turns: the shipped backstop
         None,                                               // throttle (off in tests)
+        Default::default(),                                 // watchdog (design defaults)
         false,                                              // red_test_guard (off in tests)
     )
     .await
@@ -400,6 +401,7 @@ async fn the_file_chain_lands_whole_in_one_step_with_no_code_cell_in_the_menu() 
         None,                                               // ttfb_timeout: the shipped default
         None,                                               // max_turns: the shipped backstop
         None,                                               // throttle (off in tests)
+        Default::default(),                                 // watchdog (design defaults)
         false,                                              // red_test_guard (off in tests)
     )
     .await
@@ -529,6 +531,7 @@ async fn the_menu_schema_tax_account_names_the_per_request_bytes() {
         None,                                               // ttfb_timeout: the shipped default
         None,                                               // max_turns: the shipped backstop
         None,                                               // throttle (off in tests)
+        Default::default(),                                 // watchdog (design defaults)
         false,                                              // red_test_guard (off in tests)
     )
     .await
@@ -575,6 +578,7 @@ async fn the_menu_schema_tax_account_names_the_per_request_bytes() {
         None,                                               // ttfb_timeout: the shipped default
         None,                                               // max_turns: the shipped backstop
         None,                                               // throttle (off in tests)
+        Default::default(),                                 // watchdog (design defaults)
         false,                                              // red_test_guard (off in tests)
     )
     .await

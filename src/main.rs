@@ -318,6 +318,9 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
 
     // Extract update config before model_config is moved into the store.
     let update_config = model_config.update.clone();
+    // The long-run watchdog's product config, same reason (the store takes
+    // the config by value below).
+    let watchdog_config = model_config.watchdog.clone();
     // The tool-face profile (tool-face-profiles-design): which tools ride the
     // wire, which are named-only, which mount on events. A leftover
     // `agent.tool_face` key from the deny era fails startup (its silent
@@ -550,6 +553,7 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
             ttfb_timeout,
             cli.max_turns,
             throttle,
+            watchdog_config.clone(),
             cli.red_test_guard,
         )
         .await?;
@@ -821,6 +825,23 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
         // cursor-drift findings to the session log at warn level.
         screen_probe: cli.screen_probe != "off",
     };
+    // The long-run watchdog's dispatch (watchdog-focus §7): the judge on the
+    // lite tier (model-tier routing's lite pointer — `get_or_create_provider`
+    // falls back to main when no lite is configured) plus the delivery mode
+    // from `watchdog` config. `None` = off or no client assembled; either
+    // way the eyes' thresholds already carry `enabled` from the same config.
+    let watchdog_service = {
+        let watchdog_lite = {
+            let mut store = model_store.lock().await;
+            store.get_or_create_provider("lite").ok()
+        };
+        agent::watchdog::build_watchdog_service(
+            watchdog_config.mode(),
+            watchdog_config.wake_min_confidence(),
+            watchdog_lite,
+            Arc::clone(&bg_registry),
+        )
+    };
     let handles = phi_agent_tui::ShellHandles {
         session_state: phi_agent_tui::CurrentSession {
             session_id: session,
@@ -828,6 +849,7 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
             resume_messages,
         },
         bg_registry,
+        watchdog: watchdog_service,
         approval_rx,
         approval_mode,
         pick_rx,

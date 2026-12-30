@@ -376,6 +376,7 @@ fn validate_empty_model_fails() {
         ui: Default::default(),
         code_exec: Default::default(),
         agent: Default::default(),
+        watchdog: Default::default(),
     };
     assert!(config.validate().is_err());
 }

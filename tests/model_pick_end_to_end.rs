@@ -288,6 +288,7 @@ async fn harness(config: ModelConfig) -> Harness {
         phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
         None,                                               // ttfb_timeout: the shipped default
         None,                                               // throttle (off in tests)
+        Default::default(),                                 // watchdog (design defaults)
         false,                                              // red_test_guard (off in tests)
     )
     .await
@@ -457,6 +458,7 @@ fn config(base_url: &str, main: TierConfig, lite: Option<TierConfig>) -> ModelCo
         ui: Default::default(),
         code_exec: Default::default(),
         agent: Default::default(),
+        watchdog: Default::default(),
     }
 }
 

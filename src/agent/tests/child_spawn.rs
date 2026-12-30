@@ -47,6 +47,7 @@ async fn a_spawn_delivers_the_face_it_promises() {
                 ui: Default::default(),
                 code_exec: Default::default(),
                 agent: Default::default(),
+                watchdog: Default::default(),
             },
             provider.clone() as Arc<dyn LlmProvider>,
         ),
@@ -76,8 +77,9 @@ async fn a_spawn_delivers_the_face_it_promises() {
             crate::agent::faces::FaceProfile::face_default(),
             None,
             None,
-            None,  // throttle (off in tests)
-            false, // red_test_guard (off in tests)
+            None,               // throttle (off in tests)
+            Default::default(), // watchdog (design defaults)
+            false,              // red_test_guard (off in tests)
         )
         .await
         .unwrap();
@@ -195,6 +197,7 @@ async fn a_child_kit_only_promises_names_on_the_face() {
                 ui: Default::default(),
                 code_exec: Default::default(),
                 agent: Default::default(),
+                watchdog: Default::default(),
             },
             provider.clone() as Arc<dyn LlmProvider>,
         ),
@@ -242,8 +245,9 @@ async fn a_child_kit_only_promises_names_on_the_face() {
             lean,
             None,
             None,
-            None,  // throttle (off in tests)
-            false, // red_test_guard (off in tests)
+            None,               // throttle (off in tests)
+            Default::default(), // watchdog (design defaults)
+            false,              // red_test_guard (off in tests)
         )
         .await
         .unwrap();
