@@ -380,3 +380,41 @@ fn both_embedded_faces_pass_their_own_reachability() {
         }
     }
 }
+
+/// Value: protects=the task trio stays retired (shell-single-tool §7 废工具
+///   回归) — Task/TaskOutput/TaskCancel are absent from the universe, no fold
+///   folds into them (a dead-end fold), and no embedded face names them.
+///   fails_when=a name reappears in KNOWN_TOOLS, a rename target, or a face
+///   JSON. why_new=the removal shipped without a dedicated negative pin;
+///   roster bytes alone green-light a resurrected name on another face.
+///   seam=the name lists; no_claim=runtime registration (build gates that).
+#[test]
+fn the_task_trio_stays_retired() {
+    const RETIRED: [&str; 3] = ["Task", "TaskOutput", "TaskCancel"];
+
+    for name in RETIRED {
+        assert!(
+            !crate::agent::faces::KNOWN_TOOLS.contains(&name),
+            "`{name}` is back in KNOWN_TOOLS — retired names must never resurrect"
+        );
+    }
+
+    for (old, new) in crate::agent::build_tools::tool_renames() {
+        for name in RETIRED {
+            assert_ne!(
+                new.as_str(),
+                name,
+                "rename fold `{old}` -> `{name}` folds into a retired name"
+            );
+        }
+    }
+
+    for (face_name, json) in crate::agent::faces::EMBEDDED {
+        for name in RETIRED {
+            assert!(
+                !json.contains(&format!("\"{name}\"")),
+                "embedded face `{face_name}` names retired `{name}`"
+            );
+        }
+    }
+}

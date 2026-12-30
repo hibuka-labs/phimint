@@ -125,8 +125,10 @@ pub(super) fn tool_renames() -> HashMap<String, String> {
         ("memory_write", "Memory"),
         ("memory_list", "Memory"),
         ("memory_delete", "Memory"),
-        // 2026-12-21 round 2: the four-agent / three-task / two-notes
-        // names fold into one aggregate verb each.
+        // 2026-12-21 round 2: the four-agent / two-notes names fold into one
+        // aggregate verb each. The three task folds left with the task trio's
+        // retirement (shell-single-tool): a fold into a retired name is a
+        // dead end.
         ("SpawnAgent", "Agent"),
         ("SendMessage", "Agent"),
         ("ListAgents", "Agent"),

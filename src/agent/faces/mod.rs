@@ -59,7 +59,9 @@ pub const KNOWN_TOOLS: &[&str] = &[
     // (write_file / search / verify withdrawn 2026-12-20 — no name may
     // resurrect them; the four organs absorbed their capabilities.
     // CurrentModel and Diagnostics withdrawn 2026-12-21: model identity is
-    // stamped directly, and code checks are an internal push layer.)
+    // stamped directly, and code checks are an internal push layer.
+    // Task / TaskOutput / TaskCancel withdrawn 2026-12-30: the task concept
+    // is the user's, not the agent's — Shell carries pid/output handles.)
     "History",
     "Notes",
 ];
