@@ -80,6 +80,19 @@ run, `--no-update-check`. Different machines and different binaries — compare
 within a column. Method, full results and how to reproduce:*
 *[docs/BENCHMARK.md](docs/BENCHMARK.md)*.
 
+## Claw-SWE-Bench self-run
+
+phimint 0.19.0 with **DeepSeek-V4.1-Flash-1214** (official DeepSeek endpoint)
+resolved a mean of **293.3 / 350 (83.8%)** over three full self-run rounds of
+[Claw-SWE-Bench](https://github.com/TokenRhythm/claw-swe-bench) — 350 tasks:
+300 multilingual + 50 verified — at **US$7.26 per round** (about US$0.025 per
+resolved task). Self-reported, bound to that model snapshot, and scored with
+two documented judge corrections: a point measurement, not a cross-harness
+comparison. Reproduction package (configs, per-round patches, scoring audit):
+[hibuka-labs/phimint-benchmark](https://github.com/hibuka-labs/phimint-benchmark);
+the same model snapshot evaluated on Hermes Agent is published separately:
+[hibuka-labs/hermes-benchmark](https://github.com/hibuka-labs/hermes-benchmark).
+
 ## Features
 
 - **Single Rust binary** — one executable, no Node.js runtime; one-line install,
@@ -174,7 +187,8 @@ builds and tests on Linux, Windows and macOS. Source installs
 ### 2. Configure
 
 A one-minute step: you need an API key for any supported model provider
-(OpenAI / Anthropic / DeepSeek / Aliyun / Moonshot / Gemini / Ollama …).
+(OpenAI / Anthropic / DeepSeek / Aliyun / Moonshot / Gemini / Ollama …), or for
+any OpenAI-compatible endpoint — OpenRouter, a local gateway, a company proxy.
 
 The installer already wrote `~/.phimint/config.json` — open it and fill in the
 `api_key` line. Installed another way? `phimint init` writes the same file, or
@@ -272,6 +286,17 @@ Common commands: `phimint update` · `phimint uninstall` · `phimint init` ·
 three progressive rings (offline → catalog → a chat probe behind `--full`),
 each naming its breakpoint when it fails (DNS / TLS / 401 / 404 / 429 quota /
 timeout). It exits non-zero when a ring fails, so it works as a CI gate.
+
+Unattended runs use `--headless`: one turn without the TUI, the result JSON,
+exit — the path benchmarks, CI and scripted agents take:
+
+```bash
+phimint --headless --prompt-file task.md --output-json result.json --timeout 1800
+```
+
+`--prompt-file -` reads the task from stdin, `--max-turns` caps the turn count,
+and an expired `--timeout` reports `finish_reason: timeout`. `--approval ask`
+is refused — nobody is at the terminal to answer — so use `auto` or `deny`.
 
 Shell completions (bash / zsh / fish / elvish / powershell) come from the same
 command tree the binary parses, so they never drift from the real CLI:
