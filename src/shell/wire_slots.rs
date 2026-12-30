@@ -243,23 +243,20 @@ pub fn vision_probe(model_store: Arc<AsyncMutex<ModelStore>>) -> VisionProbe {
 
 // ── Boot notices ────────────────────────────────────────────────────────
 
-/// Quiet boot hint naming the main model in force and this session's log path
-/// on one line (home shortened to `~`).
-pub fn boot_hint(model: &str, log_path: &Path) -> String {
-    format!(
-        "main model: {model} - Logs: {}",
-        crate::banner::shorten_home(log_path)
-    )
+/// Quiet boot hint naming the main model in force and this session's id on
+/// one line. The id answers "which session am I in" and stands in for the
+/// log path — it is the directory name under `~/.phimint/sessions/`, so the
+/// logs stay findable without printing their path on every boot.
+pub fn boot_hint(model: &str, session_id: &str) -> String {
+    format!("main model: {model} - session id: {session_id}")
 }
 
 /// The boot hint for a RESUMED session: same quiet grey chrome, but the
-/// session id is named outright — "which session am I in" is the first
-/// question a resume raises, and the id must not hide inside the log path.
-pub fn resume_hint(session_id: &str, model: &str, log_path: &Path) -> String {
-    format!(
-        "↩ resumed session {session_id} - main model: {model} - Logs: {}",
-        crate::banner::shorten_home(log_path)
-    )
+/// resume marker names the session id outright — "which session am I in" is
+/// the first question a resume raises. No log tail: the id already names
+/// where the logs live, and printing it twice would just add noise.
+pub fn resume_hint(session_id: &str, model: &str) -> String {
+    format!("↩ resumed session {session_id} - main model: {model}")
 }
 
 /// One-shot startup notices, aggregated product-side before `run()` (the

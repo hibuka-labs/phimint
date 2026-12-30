@@ -350,19 +350,18 @@ fn the_startup_notices_keep_a_stable_order() {
 }
 
 /// protects: the quiet boot hint carries only the resolved main model and the
-/// session log path on one line, with no exclamation marker, pointer-override
-/// explanation, or binary-shadow noise.
+/// session id on one line, with no exclamation marker, pointer-override
+/// explanation, or binary-shadow noise. The log path is deliberately absent —
+/// the id is the sessions-directory name, so the logs stay findable without
+/// printing their path on every boot.
 /// fails_when: the hint splits into two lines, regains the verbose pointer
-/// wording, or re-adds the `!` prefix.
+/// wording or the log path, or re-adds the `!` prefix.
 #[test]
-fn boot_hint_names_the_main_model_and_log_path_on_one_line() {
-    let hint = boot_hint(
-        "alit-deepseek-v4.1-flash-1214",
-        std::path::Path::new("/tmp/sessions/1/session.log"),
-    );
+fn boot_hint_names_the_main_model_and_session_id_on_one_line() {
+    let hint = boot_hint("alit-deepseek-v4.1-flash-1214", "20261230_17464a4a");
     assert_eq!(
         hint,
-        "main model: alit-deepseek-v4.1-flash-1214 - Logs: /tmp/sessions/1/session.log"
+        "main model: alit-deepseek-v4.1-flash-1214 - session id: 20261230_17464a4a"
     );
     assert!(
         !hint.starts_with('!'),
@@ -371,30 +370,34 @@ fn boot_hint_names_the_main_model_and_log_path_on_one_line() {
     assert!(!hint.contains('\n'), "hint must stay one line: {hint}");
     assert!(!hint.contains("multiple phimint binaries"));
     assert!(!hint.contains("overrides"));
+    assert!(
+        !hint.contains("session.log"),
+        "the log path is retired: {hint}"
+    );
 }
 
 /// protects: a resumed session's boot hint names the session id outright —
-/// "which session am I in" is the first question a resume raises, and the id
-/// must not hide inside the log path. Same quiet grey chrome as the fresh
-/// boot hint: one line, the model and log tail kept, no `!`.
-/// fails_when: the id is missing from the hint, the model/log tail drops, or
-/// the hint splits into two lines.
+/// "which session am I in" is the first question a resume raises. Same quiet
+/// grey chrome as the fresh boot hint: one line, the model kept, no `!`, and
+/// no log tail (the id already names where the logs live).
+/// fails_when: the id is missing from the hint, the model drops, the hint
+/// splits into two lines, or the session id is printed twice.
 #[test]
 fn resume_hint_names_the_session_id_on_one_quiet_line() {
-    let hint = resume_hint(
-        "20261225_86b3eaca",
-        "MiniMax-M3.1-Flash",
-        std::path::Path::new("/tmp/sessions/20261225_86b3eaca/session.log"),
-    );
+    let hint = resume_hint("20261225_86b3eaca", "MiniMax-M3.1-Flash");
     assert_eq!(
         hint,
-        "↩ resumed session 20261225_86b3eaca - main model: MiniMax-M3.1-Flash - Logs: /tmp/sessions/20261225_86b3eaca/session.log"
+        "↩ resumed session 20261225_86b3eaca - main model: MiniMax-M3.1-Flash"
     );
     assert!(
         !hint.starts_with('!'),
         "hint must have no exclamation: {hint}"
     );
     assert!(!hint.contains('\n'), "hint must stay one line: {hint}");
+    assert!(
+        hint.matches("20261225_86b3eaca").count() == 1,
+        "the session id must appear exactly once: {hint}"
+    );
 }
 
 // ── The consent probe ────────────────────────────────────────────────────
