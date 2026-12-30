@@ -176,7 +176,7 @@ mod tests {
             + "- read a picture's contents: `ViewImage`\n"
             + "- remember across sessions: `Memory`\n"
             + "- track plan steps and progress: `UpdatePlan`\n"
-            + "\nSome tools mount themselves when the work needs them and you never have to open them: `Task` when a background or pty task starts, `History` and `Notes` at a window rotation. They arrive on their own — `ToolSearch` can still open one early if you need it sooner.\n";
+            + "\nSome tools mount themselves when the work needs them and you never have to open them: `History` and `Notes` at a window rotation. They arrive on their own — `ToolSearch` can still open one early if you need it sooner.\n";
         assert_eq!(roster(&FaceProfile::face_default()), golden);
     }
 
@@ -282,28 +282,47 @@ mod tests {
     }
 
     /// Value: protects=触发句的合并规则 — rows sharing an event phrase merge
-    /// into one clause (the two Shell rows teach one "when a background or
-    /// pty task starts", not two). fails_when=same-phrase rows duplicate.
-    /// why_new=the row-driven render is new (2026-12-10 拍板). seam=roster.
+    /// into one clause (two Shell rows teach one "when a background or pty
+    /// task starts", not two). fails_when=same-phrase rows duplicate.
+    /// why_new=the row-driven render is new (2026-12-10 拍板). seam=roster
+    /// (pinned on a custom face — the shipped faces wire no such rows since
+    /// the task tools retired).
     #[test]
     fn the_trigger_sentence_merges_same_phrase_rows() {
-        let text = roster(&FaceProfile::face_default());
+        let face = custom_face(serde_json::json!({
+            "name": "t",
+            "tools": {"resident": ["Shell"], "deferred": [],
+                      "triggered": ["History", "Notes"]},
+            "triggers": [
+                {"tool": "Shell", "when": {"pty": true}, "mount": ["History"]},
+                {"tool": "Shell", "when": {"background": true}, "mount": ["Notes"]}
+            ]
+        }));
+        let text = roster(&face);
         assert_eq!(
             text.matches("when a background or pty task starts").count(),
             1,
             "same-phrase rows merge into one clause: {text}"
         );
-
-        // face-lite now carries the opener (ToolSearch): the trigger sentence
-        // keeps its "open one early" tail.
-        let text = roster(&FaceProfile::face_lite());
         assert!(
-            text.contains(
-                "`Task` when a background or pty task starts, `History` and `Notes` \
-             at a window rotation"
-            ),
+            text.contains("`History` and `Notes` when a background or pty task starts"),
             "{text}"
         );
+
+        // The shipped trigger sentence is the rotation clause alone.
+        let text = roster(&FaceProfile::face_default());
+        assert!(
+            text.contains("`History` and `Notes` at a window rotation"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("when a background or pty task starts"),
+            "{text}"
+        );
+
+        // face-lite carries the opener (ToolSearch): the trigger sentence
+        // keeps its "open one early" tail.
+        let text = roster(&FaceProfile::face_lite());
         assert!(text.contains("open one early"), "{text}");
     }
 
@@ -338,8 +357,8 @@ mod tests {
         let no_opener = custom_face(serde_json::json!({
             "name": "t",
             "tools": {"resident": ["Shell"], "deferred": [],
-                      "triggered": ["Task"]},
-            "triggers": [{"tool": "Shell", "when": {"pty": true}, "mount": ["Task"]}]
+                      "triggered": ["History"]},
+            "triggers": [{"tool": "Shell", "when": {"pty": true}, "mount": ["History"]}]
         }));
         let text = roster(&no_opener);
         assert!(

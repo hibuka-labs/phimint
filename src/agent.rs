@@ -10,12 +10,11 @@ use anyhow::Result;
 use anyhow::Context;
 use phi_agent::{
     ApprovalHandler, ChildPermissionMode, ControlConfig, DefaultGuard, DefaultGuardConfig,
-    FileToolOptions, LocalShellTool, MaxTurnsNudgeConfig, MaxTurnsNudgeMiddleware, MemoryConfig,
-    MultiAgentConfig, PhiAgent, PhiAgentConfig, ReasoningEffort, ReasoningOnlyAction,
-    RepeatToolLimitConfig, RepeatToolLimitMiddleware, SessionId, SessionIdGenerator,
-    TokenBudgetConfig, TokenBudgetCore, ToolPolicy,
-    base_agent_builder_no_compression_with_file_options, base_agent_builder_with_file_options,
-    shared_session_ids,
+    FileToolOptions, MaxTurnsNudgeConfig, MaxTurnsNudgeMiddleware, MemoryConfig, MultiAgentConfig,
+    PhiAgent, PhiAgentConfig, ReasoningEffort, ReasoningOnlyAction, RepeatToolLimitConfig,
+    RepeatToolLimitMiddleware, SessionId, SessionIdGenerator, TokenBudgetConfig, TokenBudgetCore,
+    ToolPolicy, base_agent_builder_no_compression_with_file_options,
+    base_agent_builder_with_file_options, shared_session_ids,
 };
 // Only the code-cell factory maps engine errors into tool errors (M2).
 #[cfg(feature = "code-exec")]
@@ -23,12 +22,9 @@ use phi_agent::AgentError;
 
 use crate::model::config::CodeExecMode;
 use crate::shell::context_rotation::TokenBudgetCompactor;
-use crate::shell::skills::{
-    ActiveSkillSet, SkillResolver, SkillTelemetry, SkillTool, render_catalog,
-};
-use crate::tools::repomap::RepoMapTool;
+use crate::shell::skills::{ActiveSkillSet, SkillResolver, SkillTelemetry, render_catalog};
 use code_intel::lsp::{ClientInfo, LspManager, LspServerSpec};
-use phi_kernel_tools::background_shell::{BackgroundTaskRegistry, TaskTool};
+use phi_kernel_tools::background_shell::BackgroundTaskRegistry;
 use phi_kernel_tools::context_rotation::{
     HistoryStore, NotesStore, SessionScope, create_history_tools, create_notes_tools,
 };
@@ -48,6 +44,7 @@ use phi_agent::code_cell::{
 mod budget;
 mod build;
 mod build_support;
+mod build_tools;
 mod code_road;
 pub mod deferred;
 mod diagnostics_push;

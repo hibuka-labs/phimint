@@ -900,14 +900,15 @@ fn a_partial_face_composes_an_honest_prompt() {
     let resolver =
         crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
     // Shell stays (its purpose is taught alone), the sub-agent family goes
-    // (brief + reports half), background tasks stay (as the `Task` aggregate).
+    // (brief + reports half), background work stays (Shell with
+    // `background: true` — the task aggregates retired 2026-12-30).
     let face = crate::agent::faces::FaceProfile::from_value(
         "t",
         &serde_json::json!({
             "name": "t",
             "tools": {"resident": ["Shell", "Read"], "deferred": [],
-                      "triggered": ["Task"]},
-            "triggers": [{"tool": "Read", "mount": ["Task"]}]
+                      "triggered": ["Notes"]},
+            "triggers": [{"tool": "Read", "mount": ["Notes"]}]
         }),
     )
     .unwrap();

@@ -49,10 +49,14 @@ fn face_default_is_the_shipped_7_7_3_verbatim() {
     let triggered: Vec<&str> = face.triggered().collect();
     assert_eq!(
         triggered,
-        vec!["History", "Notes", "Task"],
-        "3 triggered tools (round 2: notes/task aggregates; Diagnostics withdrawn)"
+        vec!["History", "Notes"],
+        "2 triggered tools (the task aggregates retired with the task tools, 2026-12-30)"
     );
-    assert_eq!(face.triggers().len(), 3);
+    assert_eq!(
+        face.triggers().len(),
+        1,
+        "the rotation row is the only trigger left"
+    );
     assert_eq!(
         face.mounts_for_call("Edit", &json!({"mode": "replace"})),
         Vec::<&str>::new(),
@@ -66,12 +70,13 @@ fn face_default_is_the_shipped_7_7_3_verbatim() {
     );
     assert_eq!(
         face.mounts_for_call("Shell", &json!({"command": "bash", "pty": true})),
-        vec!["Task"]
+        Vec::<&str>::new(),
+        "a pty command mounts nothing: the task aggregates retired"
     );
     assert_eq!(
         face.mounts_for_call("Shell", &json!({"command": "sleep 1", "background": true})),
-        vec!["Task"],
-        "background commands mount Task too (round 2 automation gap)"
+        Vec::<&str>::new(),
+        "a background command mounts nothing: the task aggregates retired"
     );
     assert_eq!(
         face.mounts_for_event(EventKind::WindowRotation),
@@ -92,7 +97,7 @@ fn face_default_is_the_shipped_7_7_3_verbatim() {
 // 6 resident / 7 deferred / 3 triggered — `AskUser` stays off the unattended
 // face (a human picker would stall a batch); `ListFiles` is gone for every
 // face; RepoMap rejoins the resident face 2026-12-26.
-fn face_lite_is_the_6_7_3_batch_face() {
+fn face_lite_is_the_6_7_2_batch_face() {
     let face = FaceProfile::face_lite();
     assert_eq!(face.name(), "face-lite");
     let resident: Vec<&str> = face.resident().collect();
@@ -101,7 +106,7 @@ fn face_lite_is_the_6_7_3_batch_face() {
         vec!["ToolSearch", "Read", "Edit", "Shell", "Cell", "RepoMap"]
     );
     assert_eq!(face.deferred().len(), 7, "7 named-only (mirrors default)");
-    assert_eq!(face.triggered().count(), 3);
+    assert_eq!(face.triggered().count(), 2);
     assert_eq!(
         face.behavior().wrap_up_nudge,
         Some(crate::agent::wrap_up::WrapUpWindow::Off),
@@ -109,8 +114,8 @@ fn face_lite_is_the_6_7_3_batch_face() {
     );
     assert_eq!(
         face.triggers().len(),
-        3,
-        "lite 是 pty + background + window_rotation 三行"
+        1,
+        "lite is the window_rotation row alone (task rows retired 2026-12-30)"
     );
     assert!(
         face.opener_on(),
@@ -148,10 +153,10 @@ fn the_no_ask_strip_removes_one_name_and_nothing_else() {
     );
     assert_eq!(
         stripped.triggered().count(),
-        3,
+        2,
         "the trigger bucket is intact"
     );
-    assert_eq!(stripped.triggers().len(), 3, "no trigger row is left empty");
+    assert_eq!(stripped.triggers().len(), 1, "no trigger row is left empty");
     assert_eq!(
         stripped.mounts_for_event(EventKind::WindowRotation),
         vec!["History", "Notes"],
@@ -341,15 +346,15 @@ fn when_rows_match_boolean_equality_only() {
 fn overlapping_trigger_rows_union_deduped() {
     let mut v = minimal();
     v["tools"]["resident"] = json!(["Read", "Edit"]);
-    v["tools"]["triggered"] = json!(["History", "Task"]);
+    v["tools"]["triggered"] = json!(["History", "Notes"]);
     v["triggers"] = json!([
-        {"tool": "Read", "mount": ["History", "Task"]},
+        {"tool": "Read", "mount": ["History", "Notes"]},
         {"tool": "Edit", "mount": ["History"]}
     ]);
     let face = FaceProfile::from_value("t", &v).unwrap();
     assert_eq!(
         face.mounts_for_call("Read", &json!({})),
-        vec!["History", "Task"]
+        vec!["History", "Notes"]
     );
     let mut row_tool = None;
     for row in face.triggers() {

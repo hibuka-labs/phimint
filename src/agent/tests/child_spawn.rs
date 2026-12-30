@@ -82,7 +82,7 @@ async fn a_spawn_delivers_the_face_it_promises() {
         .await
         .unwrap();
 
-    let (spawn, notes_tool, task_tool) = {
+    let (spawn, notes_tool) = {
         let registry = agent.runtime().tools_mut();
         let guard = registry.read().await;
         for old in [
@@ -93,6 +93,7 @@ async fn a_spawn_delivers_the_face_it_promises() {
             "NotesRead",
             "NotesWrite",
             "WriteHandoff",
+            "Task",
             "TaskOutput",
             "TaskInput",
             "TaskCancel",
@@ -107,7 +108,6 @@ async fn a_spawn_delivers_the_face_it_promises() {
                 .get("Agent")
                 .expect("the multi-agent family registers at build end"),
             guard.get("Notes").expect("Notes registers for this face"),
-            guard.get("Task").expect("Task registers for this face"),
         )
     };
 
@@ -128,23 +128,6 @@ async fn a_spawn_delivers_the_face_it_promises() {
         notes_text.contains("no notes yet") || notes_text.contains(".md"),
         "Notes read returns the list or empty marker: {notes_text}"
     );
-    let task_out = task_tool
-        .call(
-            &json!({"action": "output", "task_id": "bg_missing"}),
-            &phi_agent::ToolContext::for_test(),
-        )
-        .await
-        .expect("Task action=output must dispatch");
-    let task_text = task_out
-        .iter()
-        .map(|c| format!("{c:?}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        task_text.contains("not_found"),
-        "Task output for a missing id returns the not_found envelope: {task_text}"
-    );
-
     for (i, kind) in [None, Some("write")].into_iter().enumerate() {
         let mut args = json!({
             "action": "spawn",

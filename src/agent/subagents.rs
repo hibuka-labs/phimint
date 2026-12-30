@@ -40,15 +40,12 @@ impl ChildKind {
 /// the per-kind face filter below, `ControlConfig::write_tools` (the Manual
 /// merge + the read-only nudge), and the framework's write exemption.
 ///
-/// `TaskInput` joined the write trio (verify withdrew with the tool, 2026-12-20) in the 2026-12-02 对表
-/// audit: both execute side effects (a running shell's terminal; the project
-/// build), so neither belongs to a read-only investigator — and today's
-/// exclusion table alone let probes reach them.
+/// The 2026-12-02 对表 audit put the task aggregate in this trio (both
+/// execute side effects); it retired whole with the task tools (2026-12-30
+/// shell-single-tool), leaving the pair a read-only investigator must not
+/// hold.
 pub(crate) fn mutating_tools() -> Vec<String> {
-    ["Edit", "Shell", "Task"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
+    ["Edit", "Shell"].iter().map(|s| s.to_string()).collect()
 }
 
 /// The child-visible roster — **explicit** (tool-adjustment-design §3.6,
@@ -94,9 +91,8 @@ pub(crate) const CHILD_ROSTER_BASE: &[&str] = &[
     "Edit",
     // execution (write kinds only, via the mutating set)
     "Shell",
-    // look-back and task I/O — explicit (§3.6)
+    // look-back — explicit (§3.6)
     "History",
-    "Task",
     // barred outright below (host seams) — listed so the roster and
     // `always_excluded_tools` argue in one place
     "ToolSearch",
@@ -320,7 +316,6 @@ mod kind_face_tests {
             "Cell",
             "Edit",
             "Shell",
-            "Task",
             "Notes",
             "ToolSearch",
             "browser_click",
@@ -463,14 +458,17 @@ mod kind_face_tests {
     /// framework's Manual merge / read-only nudge consult the SAME mutating
     /// set (`ControlConfig::write_tools` is wired from `mutating_tools()`).
     /// fails_when=the two lists drift and a Manual deployment forgets to
-    /// exclude `TaskInput`. why_new=drift here is silent.
+    /// exclude a mutating tool. why_new=drift here is silent.
     /// seam=none.
     #[test]
     fn mutating_set_is_the_write_tools_source() {
         let cfg = child_multi_agent_config(true, &browser_names(), 16_000, 8_000);
         assert_eq!(cfg.control.write_tools, mutating_tools());
-        assert!(mutating_tools().contains(&"Shell".to_string()));
-        assert!(mutating_tools().contains(&"Task".to_string()));
+        assert_eq!(
+            mutating_tools(),
+            vec!["Edit".to_string(), "Shell".to_string()],
+            "the mutating pair is pinned — adding a name is a decision"
+        );
     }
 
     /// Value: protects=the manifest shipping — every spawn kind must have a
@@ -498,11 +496,11 @@ mod kind_face_tests {
     }
 
     /// Value: protects=the explicit child roster (tool-adjustment-design
-    /// §3.6, 2026-12-05) — the four look-back/verify tools ride the exec face
-    /// even though the root mounts them on events, and a child face is a
-    /// pinned shape, not a runtime accident. fails_when=bucket moves strip
-    /// the exec face or a face silently changes size. why_new=the roster is
-    /// now an explicit table. seam=child_roster -> per-kind face.
+    /// §3.6, 2026-12-05) — the look-back tools ride the exec face even
+    /// though the root mounts them on events, and a child face is a pinned
+    /// shape, not a runtime accident. fails_when=bucket moves strip the
+    /// exec face or a face silently changes size. why_new=the roster is now
+    /// an explicit table. seam=child_roster -> per-kind face.
     ///
     /// Gated on `code-exec`: the pinned counts include `code_cell`, so they
     /// describe the shipped build, not one with the engine compiled out.
@@ -517,17 +515,19 @@ mod kind_face_tests {
                 .collect::<Vec<_>>(),
             &always_excluded_tools(&[]),
         );
-        for must in ["History", "Task"] {
-            assert!(
-                exec.contains(must),
-                "the exec face must explicitly hold `{must}`: {exec:?}"
-            );
-        }
+        assert!(
+            exec.contains("History"),
+            "the exec face must explicitly hold `History`: {exec:?}"
+        );
+        assert!(
+            !exec.contains("Task"),
+            "the retired aggregate must never return: {exec:?}"
+        );
         // The loader never crosses into a child (it has no meaning there) and
         // the look-back trio is pinned as a group.
         assert!(!exec.contains("ToolSearch"));
         assert!(!exec.contains("Notes"));
-        assert_eq!(exec.len(), 12, "the exec face is a pinned shape: {exec:?}");
+        assert_eq!(exec.len(), 11, "the exec face is a pinned shape: {exec:?}");
         let read = allowed_tools_for_subagent(
             ChildKind::ReadOnly,
             &child_roster()

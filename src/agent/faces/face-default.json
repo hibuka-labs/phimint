@@ -1,25 +1,58 @@
 {
   "name": "face-default",
   "tools": {
-    "resident": ["ToolSearch", "AskUser", "Read", "Edit", "Shell", "Cell", "RepoMap"],
-    "deferred": [
-      {"name": "ViewImage", "capability": "read a picture's contents"},
-      {"name": "Agent", "capability": "delegate independent work to a sub-agent"},
-      {"name": "ToolRegister", "capability": "mount a script as a callable tool"},
-      {"name": "Skill", "capability": "load and run a skill from the catalog"},
-      {"name": "UpdatePlan", "capability": "track plan steps and progress"},
-      {"name": "Memory", "capability": "remember across sessions"},
-      {"name": "WebFetch", "capability": "fetch a web page as text"}
+    "resident": [
+      "ToolSearch",
+      "AskUser",
+      "Read",
+      "Edit",
+      "Shell",
+      "Cell",
+      "RepoMap"
     ],
-    "triggered": ["History", "Notes", "Task"]
+    "deferred": [
+      {
+        "name": "ViewImage",
+        "capability": "read a picture's contents"
+      },
+      {
+        "name": "Agent",
+        "capability": "delegate independent work to a sub-agent"
+      },
+      {
+        "name": "ToolRegister",
+        "capability": "mount a script as a callable tool"
+      },
+      {
+        "name": "Skill",
+        "capability": "load and run a skill from the catalog"
+      },
+      {
+        "name": "UpdatePlan",
+        "capability": "track plan steps and progress"
+      },
+      {
+        "name": "Memory",
+        "capability": "remember across sessions"
+      },
+      {
+        "name": "WebFetch",
+        "capability": "fetch a web page as text"
+      }
+    ],
+    "triggered": [
+      "History",
+      "Notes"
+    ]
   },
   "triggers": [
-    {"tool": "Shell", "when": {"pty": true},
-      "mount": ["Task"]},
-    {"tool": "Shell", "when": {"background": true},
-      "mount": ["Task"]},
-    {"on": "window_rotation",
-      "mount": ["History", "Notes"]}
+    {
+      "on": "window_rotation",
+      "mount": [
+        "History",
+        "Notes"
+      ]
+    }
   ],
   "behavior": {}
 }

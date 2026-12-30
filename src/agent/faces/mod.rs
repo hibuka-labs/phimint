@@ -62,7 +62,6 @@ pub const KNOWN_TOOLS: &[&str] = &[
     // stamped directly, and code checks are an internal push layer.)
     "History",
     "Notes",
-    "Task",
 ];
 
 /// Embedded profiles: name -> JSON text. `--profile <name>` matches here

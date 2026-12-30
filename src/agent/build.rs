@@ -194,8 +194,8 @@ pub async fn build_with_code_exec(
     // activation ledger for all three openers.
     let activation = phi_agent::ToolActivation::new();
 
-    // Background task registry: shared between LocalShellTool, TaskTool,
-    // and the TUI tick loop.
+    // Background task registry: shared between LocalShellTool, the guard
+    // probe, and the TUI tick loop.
     let bg_registry = BackgroundTaskRegistry::new(4); // max 4 concurrent bg tasks
 
     // The face-maintenance ledger (tool-adjustment-design §3.2): turn clock,
@@ -203,7 +203,6 @@ pub async fn build_with_code_exec(
     // clone of the mount ledger and the bg registry for its exemption table.
     let face_state = Arc::new(crate::agent::trigger::FaceState::new(
         activation.clone(),
-        Some(Arc::clone(&bg_registry)),
         profile.clone(),
     ));
     // Shell-output overflow sink (G3): mounted with the code-exec engine's
@@ -561,61 +560,17 @@ pub async fn build_with_code_exec(
     // Tool-face registrations ("profile 含则注册"): a name the profile does
     // not carry never registers — `trim_to_face` below is the belt for the
     // names phi-agent's base builder registers unconditionally
-    // (`UpdatePlan`, `ViewImage`).
-    let mut face_tools: Vec<Arc<dyn phi_agent::Tool>> = Vec::new();
-    if profile.has("Shell") {
-        face_tools.push(Arc::new(
-            LocalShellTool::new(shell_timeout_ms)
-                .with_registry(bg_registry.clone())
-                .with_spill(spill_sink.clone()),
-        ));
-    }
-    // `Task` aggregates TaskOutput / TaskInput / TaskCancel (action selects
-    // the verb). The answer policy is the spec table (PromptPolicy's product
-    // fields); cache-tier sends ask through the session's interaction slot —
-    // the live approval popup. Without a slot (tests) the cache tier fails
-    // closed and only deterministic auto-tier answers flow.
-    if profile.has("Task") {
-        face_tools.push(Arc::new({
-            let base = TaskTool::new(bg_registry.clone()).with_spill(spill_sink.clone());
-            match &interact {
-                Some(slot) => {
-                    base.with_interact(Arc::clone(slot) as Arc<dyn phi_agent::InteractionChannel>)
-                }
-                None => base,
-            }
-        }));
-    }
-    if profile.has("RepoMap") {
-        face_tools.push(Arc::new(RepoMapTool::new(workspace_root.clone())));
-    }
-    // web_fetch (D2, tool-adjustment-design §2.6): the reading half of the
-    // web trio — deferred like the rest of the web family.
-    if profile.has("WebFetch") {
-        face_tools.push(Arc::new(crate::tools::web_fetch::WebFetchTool::new()));
-    }
-    let mut builder = builder;
-    for tool in face_tools {
-        builder = builder.register_tool_arc(tool);
-    }
-    // The skill machinery mounts together: the `Skill` tool (skill-injection
-    // D2, model-initiated body loader) plus the per-turn catalog refresh
-    // (M3a — in-place swap of the catalog section before each LLM call). A
-    // face without `Skill` gets neither: the tool would be trimmed below
-    // anyway, but the middleware is not a tool and would keep recomposing a
-    // catalog the face dropped.
-    let builder = if profile.has("Skill") {
-        builder
-            .register_tool(SkillTool::new(
-                Arc::clone(&skill_resolver),
-                Arc::clone(&skill_telemetry),
-            ))
-            .middleware(crate::shell::skills::SkillCatalogRefreshMiddleware::new(
-                Arc::clone(&skill_resolver),
-            ))
-    } else {
-        builder
-    };
+    // (`UpdatePlan`, `ViewImage`). The per-tool blocks live in `build_tools`.
+    let builder = super::build_tools::register_face_tools(
+        builder,
+        &profile,
+        shell_timeout_ms,
+        &bg_registry,
+        &spill_sink,
+        &workspace_root,
+        &skill_resolver,
+        &skill_telemetry,
+    );
     let mut builder = builder
         // File-op faces (file_face): a dead code road drops `code_cell` from
         // the wire, and the `PHIMINT_FILE_TOOL_FACE=code` rollback drops the
@@ -820,74 +775,14 @@ pub async fn build_with_code_exec(
     // exposure, resident tools included — instead of a hand-fed candidate
     // list. A hand-fed list is how `Edit` once read as "not mountable" while
     // it was mounted the whole session (20261226_d7fc5a74).
-    for name in profile
-        .deferred()
-        .iter()
-        .map(|entry| entry.name.as_str())
-        .chain(profile.triggered())
-    {
-        if builder.defer_tool(name).is_none() {
-            // Not registered *yet* is fine — the mark holds and the shared
-            // catalog fills in when a late registration lands (the memory
-            // tools register inside `PhiAgent::build`). A roster entry that
-            // never registers is a lie the pin tests catch, not this warn.
-            tracing::debug!(tool = name, "deferred tool not registered yet");
-        }
-    }
+    // Deferred marks for every non-resident profile name (see `build_tools`).
+    let builder = super::build_tools::defer_profile_marks(builder, &profile);
     let tool_search = phi_agent::ToolSearch::new(activation.clone());
     let mut builder = builder
         .with_tool_activation(activation)
         // The rename batch's migration story (tool-adjustment-design §3.8):
         // a call to a retired name fails naming its replacement.
-        .with_renames(
-            [
-                ("activate_tool", "ToolSearch"),
-                ("add_tool", "ToolRegister"),
-                ("read_image", "ViewImage"),
-                ("search_content", "search"),
-                ("notes_read_file", "Notes"),
-                ("notes_write_file", "Notes"),
-                // 2026-12-21 PascalCase wave (old snake_case -> current name)
-                ("tool_search", "ToolSearch"),
-                ("ask_user", "AskUser"),
-                ("view_image", "ViewImage"),
-                ("send_message", "Agent"),
-                ("close_agent", "Agent"),
-                ("list_agents", "Agent"),
-                ("spawn_agent", "Agent"),
-                ("tool_register", "ToolRegister"),
-                ("skill", "Skill"),
-                ("repo_map", "RepoMap"),
-                ("update_plan", "UpdatePlan"),
-                ("notes_write", "Notes"),
-                ("notes_read", "Notes"),
-                ("task_cancel", "Task"),
-                ("task_output", "Task"),
-                ("task_input", "Task"),
-                ("web_fetch", "WebFetch"),
-                ("history", "History"),
-                ("write_handoff", "Notes"),
-                ("list_files", "ListFiles"),
-                ("memory_write", "Memory"),
-                ("memory_list", "Memory"),
-                ("memory_delete", "Memory"),
-                // 2026-12-21 round 2: the four-agent / three-task / two-notes
-                // names fold into one aggregate verb each.
-                ("SpawnAgent", "Agent"),
-                ("SendMessage", "Agent"),
-                ("ListAgents", "Agent"),
-                ("CloseAgent", "Agent"),
-                ("TaskOutput", "Task"),
-                ("TaskInput", "Task"),
-                ("TaskCancel", "Task"),
-                ("NotesRead", "Notes"),
-                ("NotesWrite", "Notes"),
-                ("WriteHandoff", "Notes"),
-            ]
-            .into_iter()
-            .map(|(old, new)| (old.to_string(), new.to_string()))
-            .collect(),
-        );
+        .with_renames(super::build_tools::tool_renames());
     // The opener itself rides only faces that name it ("profile 含则
     // 注册"); the Deferred marks above hold regardless.
     if profile.has("ToolSearch") {

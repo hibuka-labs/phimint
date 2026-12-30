@@ -221,28 +221,6 @@ fn system_prompt_base_has_no_available_skills_heading() {
 
 #[test]
 #[ignore = "multi-agent/background sections were dropped for the harness experiment (notes/tool-face-design.md §8); restore the section to re-align"]
-fn prompt_has_task_output_description() {
-    assert!(
-        pnorm().contains("`Task`"),
-        "system prompt must mention Task tool"
-    );
-    assert!(
-        pnorm().contains("wait: true"),
-        "system prompt must describe wait: true usage"
-    );
-}
-
-#[test]
-#[ignore = "multi-agent/background sections were dropped for the harness experiment (notes/tool-face-design.md §8); restore the section to re-align"]
-fn prompt_has_task_cancel_description() {
-    assert!(
-        pnorm().contains("Task(action=\"cancel\""),
-        "system prompt must mention Task cancel action"
-    );
-}
-
-#[test]
-#[ignore = "multi-agent/background sections were dropped for the harness experiment (notes/tool-face-design.md §8); restore the section to re-align"]
 fn prompt_has_background_tasks_section() {
     assert!(
         pnorm().contains("## Background tasks"),
@@ -277,7 +255,7 @@ fn prompt_explains_background_notification_semantics() {
 }
 
 #[test]
-fn child_excluded_tools_include_notes_and_task_is_mutating() {
+fn child_excluded_tools_include_notes_and_shell_is_mutating() {
     // Read the source to verify the wiring (compile-time guard is harder;
     // this is a source-level guard that catches accidental removal).
     let src = include_str!("../subagents.rs");
@@ -286,8 +264,14 @@ fn child_excluded_tools_include_notes_and_task_is_mutating() {
         "child_excluded_tools must include Notes (read+write aggregate)"
     );
     assert!(
-        src.contains("\"Task\""),
-        "Task must be classified in the child mutating set"
+        src.contains("\"Edit\", \"Shell\""),
+        "Edit/Shell must be classified in the child mutating set"
+    );
+    // The probe shape is a table item (`"Task",`): the negative probes
+    // elsewhere in the file quote the name too, and must not trip this.
+    assert!(
+        !src.contains("\"Task\","),
+        "the retired task aggregate must never return to any table"
     );
 }
 
@@ -564,9 +548,9 @@ fn child_read_pair_rides_every_kit() {
 /// (notes.* included) -- this pins the behaviour for read-only scenarios like /review.
 #[test]
 fn critical_default_spawn_children_get_no_write_tools() {
-    let write_tools = ["Edit", "Shell", "Task"];
+    let write_tools = ["Edit", "Shell"];
     let mutating = ["Edit", "Shell", "Notes"];
-    // Legacy cap=None skips write_tools merging; ReadOnly merges them (Task too).
+    // Legacy cap=None skips write_tools merging; ReadOnly merges them.
     for cfg in [
         child_multi_agent_config(true, &browser_tool_names(), 16_000, 8_000),
         child_multi_agent_config(false, &browser_tool_names(), 16_000, 8_000),
@@ -583,12 +567,6 @@ fn critical_default_spawn_children_get_no_write_tools() {
                 assert!(
                     res.excluded_tools.contains(t),
                     "{t} must stay excluded for default spawn (cap={cap:?})"
-                );
-            }
-            if cap.is_some() {
-                assert!(
-                    res.excluded_tools.contains("Task"),
-                    "read-only spawn must exclude the mutating Task aggregate: {res:?}"
                 );
             }
             // Defensive: write_tools really is the default trio (this assertion flags a framework default change for review).
@@ -617,9 +595,8 @@ fn ask_mode_write_request_exempts_write_tools() {
         );
     }
     // Only write_tools members are exempt -- Notes is not in write_tools,
-    // so it stays excluded; Task is in the mutating set and rides the write face.
+    // so it stays excluded.
     assert!(res.excluded_tools.contains("Notes"));
-    assert!(!res.excluded_tools.contains("Task"));
     // Browser tools are not in write_tools either, so the write exemption
     // must not hand a child the shared Chrome session.
     for t in browser_tool_names() {

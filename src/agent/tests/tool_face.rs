@@ -37,9 +37,10 @@ const NAMED_ONLY_TOOLS: usize = 7;
 
 /// The trigger bucket (face-default's `triggered` bucket): mounted by
 /// events, never by init. Same decision-record discipline. **Re-pinned
-/// 2026-12-21**: `Diagnostics` withdrawn (hidden code-check push layer),
-/// leaving History / Notes / Task.
-const TRIGGERED_TOOLS: usize = 3;
+/// 2026-12-21**: `Diagnostics` withdrawn (hidden code-check push layer).
+/// **Re-pinned 2026-12-30**: the `Task` aggregate retired with the task
+/// tools (shell-single-tool), leaving History / Notes.
+const TRIGGERED_TOOLS: usize = 2;
 
 /// The production-shaped default build (token budget + model store + interact
 /// slot + code-exec) driven through one turn, so the mock provider captures
@@ -256,7 +257,9 @@ fn the_face_buckets_are_pinned() {
 /// machine-shaped, so the pin could only hold on the machine that wrote it
 /// (CI measured 12190 and went red for a reason that said nothing about
 /// the product). The normalized count is the same on every machine.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 14757;
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 14712;
+// 2026-12-30: re-pinned 14757 → 14712 (−45 chars) — the trigger sentence
+// lost its Task clause (shell-single-tool retired the task aggregates).
 // 2026-12-28: re-pinned 14693 → 14757 (+64 chars) — the deferred roster now
 // says resident tools never drop and never need reopening (the
 // 20261226_d7fc5a74 reopen-conflation fix).
@@ -290,8 +293,10 @@ const WIRE_SYSTEM_PROMPT_CHARS: usize = 14757;
 // `Memory` merge shrink the resident wire (`memory_list`/`memory_delete`
 // retire; prompt memory block rewrites to point at `Read MEMORY.md`).
 // 2026-12-21: re-pinned 11301 → 11314 (+13 bytes) — Shell's description
-// now names the aggregate `Task(action="input")` instead of the retired
-// `TaskInput` string.
+// then named the aggregate `Task(action="input")` (both retired 2026-12-30).
+// 2026-12-30: re-pinned (shell-single-tool) — Shell's description became
+// platform-assembled teaching (pid/output_file handles, kill channel); the
+// task tools left the face entirely.
 // 2026-12-21: re-pinned 16152 → 15976 (system prompt) — `CurrentModel` left
 // the deferred roster, `Diagnostics` left the trigger sentence, and the
 // identity stamp answers directly instead of routing to a tool.
@@ -304,7 +309,10 @@ const WIRE_SYSTEM_PROMPT_CHARS: usize = 14757;
 // heading were removed.
 // 2026-12-26: re-pinned 11399 → 12827 (+1428 bytes) — RepoMap rejoined the
 // resident wire on every face (schema + description bytes now counted).
-const WIRE_TOOLS_SCHEMA_BYTES: usize = 12847;
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 13247;
+// 2026-12-30: re-pinned 12847 → 13247 (+400 bytes) — Shell's description
+// became the platform-assembled teaching (handles, kill channel, input
+// file); the model still sees exactly one platform's copy.
 // 2026-12-28: re-pinned 12827 → 12847 (+20 bytes) — ToolSearch's description
 // now says resident tools never drop and that an unknown name lists the real
 // tools (the 20261226_d7fc5a74 honesty fix).

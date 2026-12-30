@@ -134,7 +134,6 @@ async fn activation_flips_dormant_to_live_live() {
     let activation = phi_agent::ToolActivation::new();
     let face = Arc::new(crate::agent::trigger::FaceState::new(
         activation.clone(),
-        None,
         crate::agent::faces::FaceProfile::face_default(),
     ));
     let state = state();
@@ -247,7 +246,6 @@ async fn last_used_tracks_turn_clock() {
     let activation = phi_agent::ToolActivation::new();
     let face = Arc::new(crate::agent::trigger::FaceState::new(
         activation,
-        None,
         crate::agent::faces::FaceProfile::face_default(),
     ));
     face.bump_turn();

@@ -34,14 +34,9 @@ pub fn mounts_for<'a>(profile: &'a FaceProfile, tool_name: &str, args: &Value) -
 
 /// The first-mount hint lines. A silent mount is easy to miss mid-session;
 /// one line in the tool result turns it into an explicit notice (design
-/// §3.1). Only the write path and the pty path announce — rotation mounting
-/// is already explained in the roster.
+/// §3.1). Rotation mounting is already explained in the roster.
 fn hint_line(_source: &str, newly: &[&str]) -> String {
-    if newly.contains(&"Task") {
-        "Task is now available for this background/pty task.".to_string()
-    } else {
-        format!("mounted: {}", newly.join(", "))
-    }
+    format!("mounted: {}", newly.join(", "))
 }
 
 /// Mount the rotation bucket. Called at the window-rotation site; every call
@@ -88,8 +83,8 @@ pub const IDLE_TURNS: usize = 15;
 /// Cap on opened `Deferred` tools (attention/token hygiene): when a mount
 /// pushes the count past this bound, the least-recently-used opened deferred
 /// tool is evicted in the same turn (one tools-array change, no extra cache
-/// miss). Open-handle exemptions (`Agent`/`Task` with a live handle) are
-/// never evicted, so the set may exceed the cap while handles are open.
+/// miss). Open-handle exemptions (`Agent` with a live handle) are never
+/// evicted, so the set may exceed the cap while handles are open.
 pub const MAX_OPEN_DEFERRED: usize = 4;
 
 /// The face-maintenance state: turn clock, per-tool last use (a mount counts
@@ -107,16 +102,11 @@ pub struct FaceState {
     window_start: std::sync::atomic::AtomicUsize,
     /// Cap on opened deferred tools; see [`MAX_OPEN_DEFERRED`].
     max_open_deferred: std::sync::atomic::AtomicUsize,
-    bg: Option<std::sync::Arc<phi_kernel_tools::background_shell::BackgroundTaskRegistry>>,
     children: Mutex<Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>>,
 }
 
 impl FaceState {
-    pub fn new(
-        activation: ToolActivation,
-        bg: Option<std::sync::Arc<phi_kernel_tools::background_shell::BackgroundTaskRegistry>>,
-        profile: std::sync::Arc<FaceProfile>,
-    ) -> Self {
+    pub fn new(activation: ToolActivation, profile: std::sync::Arc<FaceProfile>) -> Self {
         Self {
             activation,
             profile,
@@ -124,7 +114,6 @@ impl FaceState {
             seen: Mutex::new(std::collections::HashMap::new()),
             window_start: std::sync::atomic::AtomicUsize::new(0),
             max_open_deferred: std::sync::atomic::AtomicUsize::new(MAX_OPEN_DEFERRED),
-            bg,
             children: Mutex::new(None),
         }
     }
@@ -181,7 +170,6 @@ impl FaceState {
             .get_or_init(|| {
                 std::sync::Arc::new(FaceState::new(
                     phi_agent::ToolActivation::new(),
-                    None,
                     FaceProfile::face_default(),
                 ))
             })
@@ -225,21 +213,10 @@ impl FaceState {
             .unwrap_or_else(|| self.turn())
     }
 
-    /// The open handles the face keeps (§3.2 豁免表): a live pty session, a
-    /// running sub-agent, un-verified writes. Both exits consult this.
+    /// The open handles the face keeps (§3.2 豁免表): a running sub-agent,
+    /// un-verified writes. Both exits consult this.
     pub fn exempt_names(&self) -> std::collections::BTreeSet<String> {
         let mut keep = std::collections::BTreeSet::new();
-        if let Some(bg) = &self.bg {
-            let any_live = bg.snapshot_all().iter().any(|s| {
-                matches!(
-                    s.status,
-                    phi_kernel_tools::background_shell::BackgroundTaskStatus::Running
-                )
-            });
-            if any_live {
-                keep.insert("Task".to_string());
-            }
-        }
         let children_probe = self
             .children
             .lock()
@@ -531,7 +508,7 @@ mod tests {
             )
             .unwrap();
         assert!(!activation.is_active("History"));
-        assert!(!activation.is_active("Task"));
+        assert!(!activation.is_active("Notes"));
         assert!(
             policy
                 .after_call_hint("Edit", &json!({}), &out, &ctx())
@@ -540,19 +517,30 @@ mod tests {
         );
     }
 
-    /// protects: the Shell leg only fires on a real pty session —
-    /// a plain command must not drag the task bucket in (the negative probe
-    /// the design names: grep/git must never mount task_output). fails_when:
-    /// a non-pty command mounts the bucket. why_new=the mechanism is new.
+    /// protects: the Shell leg only fires on a matching `when` — a plain
+    /// command must not drag a conditional bucket in (the negative probe the
+    /// design names: grep/git must never mount it). fails_when: a non-matching
+    /// command mounts the bucket. why_new=the mechanism is new. Pinned on a
+    /// custom face (the shipped face wires no Shell rows anymore).
     #[tokio::test]
-    async fn only_a_pty_command_mounts_the_task_bucket() {
-        let (policy, activation) = policy();
+    async fn only_a_matching_command_mounts_the_conditional_bucket() {
+        let face = custom_face(json!({
+            "name": "t",
+            "tools": {"resident": ["Shell"], "deferred": [],
+                      "triggered": ["History", "Notes"]},
+            "triggers": [
+                {"tool": "Shell", "when": {"pty": true}, "mount": ["History"]},
+                {"tool": "Shell", "when": {"background": true}, "mount": ["Notes"]}
+            ]
+        }));
+        let activation = ToolActivation::new();
+        let policy = TriggerPolicy::new(None, activation.clone(), face.clone());
         policy
             .after_call("Shell", &json!({"command": "ls"}), &[], &ctx())
             .unwrap();
         assert!(
-            !activation.is_active("Task"),
-            "a plain command must not mount the task bucket"
+            !activation.is_active("History") && !activation.is_active("Notes"),
+            "a plain command must not mount the conditional buckets"
         );
         policy
             .after_call(
@@ -562,9 +550,13 @@ mod tests {
                 &ctx(),
             )
             .unwrap();
-        assert!(activation.is_active("Task"), "pty mounts Task");
+        assert!(activation.is_active("History"), "pty matches its row");
+        assert!(
+            !activation.is_active("Notes"),
+            "pty does not match the other row"
+        );
         let activation = ToolActivation::new();
-        let policy = TriggerPolicy::new(None, activation.clone(), FaceProfile::face_default());
+        let policy = TriggerPolicy::new(None, activation.clone(), face.clone());
         policy
             .after_call(
                 "Shell",
@@ -573,7 +565,11 @@ mod tests {
                 &ctx(),
             )
             .unwrap();
-        assert!(activation.is_active("Task"), "background mounts Task");
+        assert!(activation.is_active("Notes"), "background matches its row");
+        assert!(
+            !activation.is_active("History"),
+            "background does not match the other row"
+        );
     }
 
     /// protects: an untouched read never mounts anything — the "read-only
@@ -584,8 +580,8 @@ mod tests {
         for name in ["Read", "Read", "ListFiles", "RepoMap"] {
             policy.after_call(name, &json!({}), &[], &ctx()).unwrap();
         }
-        assert!(!activation.is_active("Task"));
         assert!(!activation.is_active("History"));
+        assert!(!activation.is_active("Notes"));
     }
 
     /// protects: the delegation — an inner policy's verdicts survive the
@@ -678,7 +674,7 @@ mod tests {
     #[test]
     fn rotation_mounts_the_lookback_bucket_without_dropping_openings() {
         let activation = ToolActivation::new();
-        let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
+        let face = FaceState::new(activation.clone(), FaceProfile::face_default());
         face.set_children_probe(std::sync::Arc::new(|| false));
         activation.activate("ViewImage"); // a hand opening
         activation.activate("Agent"); // a closed child handle
@@ -707,7 +703,6 @@ mod tests {
         let activation = ToolActivation::new();
         let face = Arc::new(FaceState::new(
             activation.clone(),
-            None,
             FaceProfile::face_default(),
         ));
         face.set_children_probe(Arc::new(|| false));
@@ -737,7 +732,7 @@ mod tests {
     #[test]
     fn the_idle_sweep_drops_the_stale_and_keeps_the_live() {
         let activation = ToolActivation::new();
-        let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
+        let face = FaceState::new(activation.clone(), FaceProfile::face_default());
         face.set_children_probe(std::sync::Arc::new(|| false));
         activation.activate("ViewImage");
         activation.activate("WebFetch");
@@ -763,9 +758,9 @@ mod tests {
         let face = custom_face(json!({
             "name": "t",
             "tools": {"resident": ["Shell"], "deferred": [],
-                      "triggered": ["Task"]},
+                      "triggered": ["History"]},
             "triggers": [{"tool": "Shell", "when": {"pty": true},
-                          "mount": ["Task"]}]
+                          "mount": ["History"]}]
         }));
         let activation = ToolActivation::new();
         let policy = TriggerPolicy::new(None, activation.clone(), face);
@@ -773,8 +768,8 @@ mod tests {
             .after_call("Shell", &json!({"command": "ls"}), &[], &ctx())
             .unwrap();
         assert!(
-            !activation.is_active("Task"),
-            "a plain command must not mount the task bucket"
+            !activation.is_active("History"),
+            "a plain command must not mount the bucket"
         );
         policy
             .after_call(
@@ -784,7 +779,7 @@ mod tests {
                 &ctx(),
             )
             .unwrap();
-        assert!(activation.is_active("Task"), "pty mounts Task");
+        assert!(activation.is_active("History"), "pty matches the when row");
     }
 
     /// Value: protects=闭集事件接线 (config wires the events code emits) —
@@ -816,7 +811,7 @@ mod tests {
     #[test]
     fn rotation_prunes_only_tools_unused_in_the_previous_window() {
         let activation = ToolActivation::new();
-        let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
+        let face = FaceState::new(activation.clone(), FaceProfile::face_default());
         face.set_children_probe(Arc::new(|| false));
         activation.activate("ViewImage");
         activation.activate("WebFetch");
@@ -852,7 +847,7 @@ mod tests {
     #[test]
     fn open_cap_evicts_the_least_recently_used_deferred_tool() {
         let activation = ToolActivation::new();
-        let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
+        let face = FaceState::new(activation.clone(), FaceProfile::face_default());
         face.set_children_probe(Arc::new(|| false));
         face.set_max_open_deferred(2);
         activation.activate("ViewImage");
@@ -879,7 +874,7 @@ mod tests {
     #[test]
     fn open_cap_never_evicts_an_open_handle() {
         let activation = ToolActivation::new();
-        let face = FaceState::new(activation.clone(), None, FaceProfile::face_default());
+        let face = FaceState::new(activation.clone(), FaceProfile::face_default());
         face.set_children_probe(Arc::new(|| true)); // a child is running
         face.set_max_open_deferred(1);
         activation.activate("Agent");

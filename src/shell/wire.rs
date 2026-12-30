@@ -426,7 +426,7 @@ impl Wire {
                 // receiver one modal picker at a time. Denied by the tool face
                 // (batch runs)? the tool — the model-facing half — never
                 // registers, but the queue and the interact-slot arm stay:
-                // the slot is also `TaskInput`'s ask channel and the consent
+                // the slot is also the consent
                 // bridge's, and a denied `AskUser` only means the model
                 // cannot open the picker itself.
                 let (ask_user_tool, ask_rx) = crate::tools::ask_user::new_ask_user_tool();

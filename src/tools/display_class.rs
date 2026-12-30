@@ -85,10 +85,9 @@ pub const VERBOSE: ToolDisplay = ToolDisplay {
 // `followup_task` ride that fail-safe too (delegation class, non-wire).
 
 /// Heavy calls whose intent is invisible before they run — the call must
-/// say why. Shell (largest blast radius), file mutation, and plugin mount
-/// (installs executable code). Delegation (`Agent` spawn) and kill (`Task`
-/// cancel) enforce the same demand inside the aggregate tool per action; the
-/// aggregate itself stays optional so a status check is not taxed.
+/// say why. Shell (largest blast radius — a kill command rides here too),
+/// file mutation, and plugin mount (installs executable code). Delegation
+/// (`Agent` spawn) enforces the same demand inside the aggregate tool.
 pub const PURPOSE_REQUIRED: &[&str] = &[
     // file mutation — one line naming why this change happens (kernel-enforced)
     "Edit",
@@ -105,9 +104,8 @@ pub const PURPOSE_OPTIONAL: &[&str] = &[
     // self-notes are still writes
     "Memory",
     "Notes",
-    // planning / task panel
+    // planning
     "UpdatePlan",
-    "Task",
     // sub-agent lifecycle — the message content is the intent; spawning
     // demands purpose inside the tool, list/close ride the same channel
     "Agent",
@@ -194,7 +192,6 @@ mod tests {
             "Memory",
             "Notes",
             "Agent",
-            "Task",
             "browser_navigate",
         ] {
             assert!(!TOOL_DISPLAY.hides_call(tool), "{tool} call shows");
@@ -229,7 +226,7 @@ mod tests {
     /// no_claim: the runtime wiring (main.rs picks the table).
     #[test]
     fn verbose_mode_hides_nothing() {
-        for tool in ["Read", "RepoMap", "Agent", "ToolSearch", "Task"] {
+        for tool in ["Read", "RepoMap", "Agent", "ToolSearch", "Shell"] {
             assert!(!VERBOSE.hides_call(tool), "{tool} call shows in verbose");
             assert!(
                 !VERBOSE.hides_result(tool),
@@ -301,7 +298,6 @@ mod tests {
             "Memory",
             "Notes",
             "UpdatePlan",
-            "Task",
             "Agent",
             "browser_navigate",
             "canvas_push",
