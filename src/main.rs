@@ -580,8 +580,15 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
             &session_ctx.session_id,
             &session_ctx.session_dir,
         );
-        let messages = load_session_messages(&session_ctx.session_dir)
+        let mut messages = load_session_messages(&session_ctx.session_dir)
             .context("Failed to load session messages")?;
+        // Lost children from a previous run (design notes/design/child-exit-loss.md):
+        // disclose before the first turn so nobody waits on dead sub-agents.
+        if let Some(disclosure) =
+            phi_agent::session::lost_children::disclosure_message(&session_ctx.session_dir)
+        {
+            messages.push(disclosure);
+        }
         let replay = messages.clone(); // kept for TUI transcript replay
         let session = agent
             .resume_session(messages)
