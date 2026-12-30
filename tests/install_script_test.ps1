@@ -92,7 +92,11 @@ function Start-IndexServer([string]$Sha, [string]$ZipPath) {
     $Port = 0
     for ($Try = 0; $Try -lt 100; $Try++) {
         if (Test-Path $PortFile) {
-            $Text = (Get-Content $PortFile -Raw).Trim()
+            # Set-Content creates the file before it writes the text: an empty
+            # read is a not-yet-written port, not an error (Get-Content -Raw
+            # returns $null on an empty file; .Trim() threw under Stop).
+            $Raw = Get-Content $PortFile -Raw -ErrorAction SilentlyContinue
+            $Text = if ($Raw) { $Raw.Trim() } else { "" }
             if ($Text) { $Port = [int]$Text; break }
         }
         Start-Sleep -Milliseconds 100
