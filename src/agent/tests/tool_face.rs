@@ -314,7 +314,13 @@ const WIRE_SYSTEM_PROMPT_CHARS: usize = 14712;
 // 2026-12-31: re-pinned 13351 -> 13649 (+298 bytes) — the watchdog sentence
 // grew into a mechanism-truth block (what the eye catches / what belongs in
 // the command itself; watchdog-focus section 1, no-prohibition knowledge).
-const WIRE_TOOLS_SCHEMA_BYTES: usize = 13649;
+// 2026-12-31: re-pinned 13649 -> 13432 (-217 bytes) -- the watchdog block
+// trimmed to one sentence (no-prohibition knowledge, attention over armor).
+// 2026-12-31: re-pinned 13432 -> 13247 (-185 bytes) -- the watchdog sentence
+// leaves the agent's face entirely (three-step trim: block -> one line ->
+// zero; the notes are self-identifying input, provenance is not the
+// model's concern).
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 13247;
 // 2026-12-30: re-pinned 13247 → 13351 (+104 bytes) — the long-run watchdog's
 // one agent-facing sentence joined the Shell description (common part, both
 // platform variants; watchdog-focus §1).
