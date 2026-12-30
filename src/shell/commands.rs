@@ -18,14 +18,14 @@ use crate::external::state::ExternalState;
 use crate::model::router::PhimintRouter;
 use crate::model::store::ModelStore;
 use crate::shell::model_command;
-use phi_agent_tui::{CommandAction, CommandSpec, PickItem, ShellFlow};
+use phi_agent_tui::{CommandAction, CommandSpec, CommandTrigger, PickItem, ShellFlow};
 
 /// Build the product's slash-command table: one row per wire name, the
 /// (name, help) rows feeding the `/` picker.
 ///
-/// Two action closures cover all eight names — the model-tier family shares
+/// Two action closures cover the eight names — the model-tier family shares
 /// one handler, the tool-socket family another (the old inline chain, one
-/// dispatch move later).
+/// dispatch move later) — plus the `!` channel's own row.
 ///
 /// Listing policy (product wording): a family's ACTION commands are listed
 /// in the `/` picker — a command the picker does not show is a command
@@ -59,6 +59,7 @@ pub fn command_table(
     ) -> CommandSpec {
         CommandSpec {
             name: name.to_string(),
+            trigger: CommandTrigger::Slash,
             help: help.to_string(),
             in_picker,
             action,
@@ -222,5 +223,8 @@ pub fn command_table(
             false,
             doctor_action,
         ),
+        // The `!command` local-exec lane: not a name but a channel — one
+        // whole-rest row (typed-only, mid-turn), see `crate::shell::bang`.
+        crate::shell::bang::bang_row(),
     ]
 }

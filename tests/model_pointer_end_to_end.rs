@@ -272,6 +272,7 @@ async fn pick_main_model(
         match action("/model".to_string()).await {
             ShellFlow::Answer(text) => text,
             ShellFlow::AnswerMarkdown(text) => text,
+            ShellFlow::AnswerAndRecord { display, .. } => display,
             ShellFlow::Unhandled => panic!("bare /model must be answered by the model face"),
         }
     });
@@ -317,6 +318,7 @@ async fn typed(h: &Harness, input: &str) -> String {
     match action(input.to_string()).await {
         ShellFlow::Answer(text) => text,
         ShellFlow::AnswerMarkdown(text) => text,
+        ShellFlow::AnswerAndRecord { display, .. } => display,
         ShellFlow::Unhandled => panic!("{input} must be answered by the model face"),
     }
 }

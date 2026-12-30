@@ -2,6 +2,7 @@
 //! phi-* pack to the shell, and the shell-side services (commands,
 //! context rotation, skills, the click mailbox, the canvas host).
 
+pub mod bang;
 pub mod browser_face;
 pub mod canvas_host;
 pub mod click_mailbox;
