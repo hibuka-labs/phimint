@@ -66,8 +66,9 @@ pub mod wrap_up;
 pub use budget::TokenBudgetOptions;
 pub use build::{BuildOutput, build, build_with_code_exec};
 pub use prompt::{
-    PromptStyle, PromptStyleConfig, PromptStyleMode, compose_system_prompt,
-    compose_system_prompt_styled, resolve_prompt_style,
+    EVAL_GUARD_PROMPT_SUFFIX, PromptStyle, PromptStyleConfig, PromptStyleMode,
+    compose_system_prompt, compose_system_prompt_styled, compose_system_prompt_styled_guarded,
+    resolve_prompt_style,
 };
 
 #[cfg(test)]

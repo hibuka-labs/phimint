@@ -243,15 +243,16 @@ pub(super) fn throttle_config(
 
 /// Compose the product's tool-policy chain (guard framework §3.2): the
 /// policies ride one flat `PolicyChain`, priority descending mirroring the
-/// old outer→inner nesting — RedTest (40) → Rtk (30) → Trigger (20) → consent
-/// policy (10). Each wrapper gets a `None` inner; its concern rides as its own
-/// entry.
+/// old outer→inner nesting — EvalGuard (45, only with `--eval-guard`) →
+/// RedTest (40) → Rtk (30) → Trigger (20) → consent policy (10). Each wrapper
+/// gets a `None` inner; its concern rides as its own entry.
 pub(super) fn install_tool_policy(
     policy: Option<Arc<dyn ToolPolicy>>,
     activation: phi_agent::ToolActivation,
     profile: Arc<crate::agent::faces::FaceProfile>,
     face_state: &Arc<crate::agent::trigger::FaceState>,
     red_test_guard: bool,
+    eval_guard: bool,
 ) -> Arc<dyn ToolPolicy> {
     let mut chain = agent_base::PolicyChain::new();
     if let Some(approval_policy) = policy {
@@ -296,6 +297,17 @@ pub(super) fn install_tool_policy(
         chain = chain.push(
             40,
             Arc::new(crate::agent::guard::red_test::RedTestGuardPolicy::new(None)),
+        );
+    }
+    // Evaluation guard (agent::guard::eval_guard): only when `--eval-guard`
+    // (or `PHIMINT_EVAL_GUARD`, resolved by the caller) is on — refuses
+    // Shell/Cell calls that name the benchmark's answer hosts or run remote
+    // git / `gh`, and refuses the browser tools outright. Off: nothing is
+    // pushed, so the chain is exactly the one built before this guard existed.
+    if eval_guard {
+        chain = chain.push(
+            45,
+            Arc::new(crate::agent::guard::eval_guard::EvalGuardPolicy::new(None)),
         );
     }
     Arc::new(chain)

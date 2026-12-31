@@ -73,6 +73,7 @@ async fn session_scope_bake_reaches_live_prompt() {
         None,                                             // throttle (off in tests)
         Default::default(),                               // watchdog (design defaults)
         false,                                            // red_test_guard (off in tests)
+        false,                                            // eval_guard (off in tests)
     )
     .await
     .unwrap();

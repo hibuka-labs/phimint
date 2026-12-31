@@ -125,6 +125,7 @@ async fn build_agent(
         None,                                               // throttle (off in tests)
         Default::default(),                                 // watchdog (design defaults)
         false,                                              // red_test_guard (off in tests)
+        false,                                              // eval_guard (off in tests)
     )
     .await
     .unwrap();

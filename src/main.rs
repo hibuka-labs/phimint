@@ -258,6 +258,18 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
     // fallback composer takes the same style the engine is built with.
     let prompt_style =
         phimint::agent::resolve_prompt_style(model_config.agent.prompt_style.as_ref(), &main_model);
+    // SWE-bench-Live evaluation guard: CLI `--eval-guard` > `PHIMINT_EVAL_GUARD`
+    // (1/on/true/yes). Off by default; when on it appends the
+    // evaluation-integrity rule to the system prompt and builds `WebFetch`
+    // with the answer-host blocklist. The wire's prompt fallback takes the
+    // same flag so a re-composed prompt cannot drop the rule.
+    let eval_guard = cli.eval_guard
+        || std::env::var("PHIMINT_EVAL_GUARD").is_ok_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "on" | "true" | "yes"
+            )
+        });
     let main_key =
         bootstrap::key_in_force(&model_config, cli.api_key.as_deref(), env_key.as_deref());
     // The key the request travels with: a `${ENV:VAR}` reference resolves
@@ -555,6 +567,7 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
             throttle,
             watchdog_config.clone(),
             cli.red_test_guard,
+            eval_guard,
         )
         .await?;
     // Shared ownership from here on: the shell takes `Arc<PhiAgent>` (T5d —
@@ -719,6 +732,7 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
         profile,
         session_pointer.clone(),
         prompt_style,
+        eval_guard,
     );
 
     // T2 seam cut: two-stage wire-up — `ShellSpec` (data) + `ShellHandles`

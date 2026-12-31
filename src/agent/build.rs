@@ -1,7 +1,7 @@
 use super::code_road::RootMarkedIds;
 #[cfg(feature = "code-exec")]
 use super::code_road::{CellSessions, CodeRoadEngine, code_artifacts_dir, code_exec_journal};
-use super::prompt::{compose_system_prompt_for_style, token_budget_suffix};
+use super::prompt::{compose_system_prompt_for_style_guarded, token_budget_suffix};
 use super::spill::HubSpillSink;
 use super::subagents::child_multi_agent_config;
 use super::*;
@@ -72,6 +72,11 @@ pub async fn build(
     // `--red-test-guard`: force the red-test guard on for this run (CLI >
     // `PHIMINT_RED_TEST_GUARD` > face — see `install_tool_policy`).
     red_test_guard: bool,
+    // `--eval-guard`: SWE-bench-Live evaluation guard. Appends the
+    // evaluation-integrity paragraph to the system prompt and builds
+    // `WebFetch` with the answer-host blocklist. Off by default; the CLI
+    // flag / `PHIMINT_EVAL_GUARD` switch it on for evaluation runs.
+    eval_guard: bool,
 ) -> Result<BuildOutput> {
     build_with_code_exec(
         CodeExecMode::Tool,
@@ -95,6 +100,7 @@ pub async fn build(
         throttle,
         watchdog,
         red_test_guard,
+        eval_guard,
     )
     .await
 }
@@ -156,6 +162,8 @@ pub async fn build_with_code_exec(
     watchdog: crate::model::config::WatchdogConfig,
     // `--red-test-guard` (see `build()`).
     red_test_guard: bool,
+    // `--eval-guard` (see `build()`).
+    eval_guard: bool,
 ) -> Result<BuildOutput> {
     // The backend rides along with the mode; a bare `CodeExecMode` (tests,
     // `build()`) converts to the plan its mode implies.
@@ -374,12 +382,13 @@ pub async fn build_with_code_exec(
     #[cfg(not(feature = "code-exec"))]
     let code_engine_live = false;
 
-    let mut system_prompt = compose_system_prompt_for_style(
+    let mut system_prompt = compose_system_prompt_for_style_guarded(
         &skill_resolver,
         code_road.mode,
         &ns_face,
         &profile,
         prompt_style,
+        eval_guard,
     );
     // The roster: which capabilities are named but not mounted. Same split as
     // Claude Code — the prompt says what exists, `ToolSearch` says how to
@@ -579,6 +588,7 @@ pub async fn build_with_code_exec(
         &workspace_root,
         &skill_resolver,
         &skill_telemetry,
+        eval_guard,
     );
     let mut builder = builder
         // File-op faces (file_face): a dead code road drops `code_cell` from
@@ -716,6 +726,7 @@ pub async fn build_with_code_exec(
         profile.clone(),
         &face_state,
         red_test_guard,
+        eval_guard,
     );
 
     // Spawn model-route seam (multi-model routing decision 1): with the live

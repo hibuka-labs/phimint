@@ -121,11 +121,76 @@ pub fn html_to_text(html: &str) -> String {
     text.trim().to_string()
 }
 
-pub struct WebFetchTool;
+/// The evaluation guard's blocklist (`--eval-guard` / `PHIMINT_EVAL_GUARD`):
+/// hosts that can reveal the target project's upstream fix, the benchmark's
+/// answer fields, or an archived copy of either. Matched against the host and
+/// every parent domain (`api.github.com`, `raw.githubusercontent.com` both
+/// match `github.com` via the parent suffix for the latter only — the list
+/// names each registrable domain once). Case-insensitive; a trailing dot is
+/// ignored.
+pub const EVAL_BLOCKED_HOSTS: &[&str] = &[
+    "github.com",
+    "githubusercontent.com",
+    "huggingface.co",
+    "hf.co",
+    "archive.org",
+    "swe-bench-live.github.io",
+    "swebench.com",
+];
+
+/// The host of an http(s) URL, lowercased, trailing dot trimmed. `None` when
+/// the URL does not parse or carries no host (the guard fails closed there).
+fn eval_guard_host(url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(url).ok()?;
+    let host = parsed
+        .host_str()?
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if host.is_empty() { None } else { Some(host) }
+}
+
+fn eval_host_blocked(host: &str) -> bool {
+    EVAL_BLOCKED_HOSTS
+        .iter()
+        .any(|blocked| host == *blocked || host.ends_with(&format!(".{blocked}")))
+}
+
+/// The guard's URL gate: refuse a URL whose host is on [`EVAL_BLOCKED_HOSTS`]
+/// (or that cannot be parsed — fail closed). The guard is off by default; the
+/// caller decides whether this gate applies (see [`WebFetchTool::new_with_eval_guard`]).
+pub fn check_eval_host(url: &str) -> Result<(), String> {
+    let Some(host) = eval_guard_host(url) else {
+        return Err(format!(
+            "Refused: not a parseable http(s) URL in evaluation mode: {url}"
+        ));
+    };
+    if eval_host_blocked(&host) {
+        return Err(format!(
+            "Refused: `{host}` is blocked in evaluation mode. Do not fetch the target project's \
+             issues, pull requests, commits, release notes, or later code, the benchmark \
+             dataset, ground-truth solution/test patches, or archived copies of them — solve \
+             the task from the problem statement and the repository checkout."
+        ));
+    }
+    Ok(())
+}
+
+pub struct WebFetchTool {
+    /// `--eval-guard` / `PHIMINT_EVAL_GUARD`: when true, the host gate (and the
+    /// redirect gate) refuses the benchmark's answer hosts. Off (the shipped
+    /// default) leaves the tool exactly as it was before.
+    eval_guard: bool,
+}
 
 impl WebFetchTool {
     pub fn new() -> Self {
-        Self
+        Self::new_with_eval_guard(false)
+    }
+
+    /// Build the tool with the evaluation guard on or off. The guard only
+    /// narrows what can be fetched; every other behaviour is identical.
+    pub fn new_with_eval_guard(eval_guard: bool) -> Self {
+        Self { eval_guard }
     }
 }
 
@@ -175,7 +240,39 @@ impl Tool for WebFetchTool {
         if let Err(msg) = check_url(url) {
             return Ok(vec![Content::text(msg)]);
         }
-        let client = match reqwest::Client::builder().timeout(FETCH_TIMEOUT).build() {
+        if self.eval_guard
+            && let Err(msg) = check_eval_host(url)
+        {
+            return Ok(vec![Content::text(msg)]);
+        }
+        let redirect_policy = if self.eval_guard {
+            // A redirect is a second URL: check every hop against the same
+            // blocklist, fail closed on an unparseable target or a loop.
+            reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() > 5 {
+                    return attempt.error("too many redirects");
+                }
+                let blocked = attempt
+                    .url()
+                    .host_str()
+                    .map(|h| {
+                        eval_host_blocked(h.trim_end_matches('.').to_ascii_lowercase().as_str())
+                    })
+                    .unwrap_or(true);
+                if blocked {
+                    attempt.error("blocked host in evaluation mode")
+                } else {
+                    attempt.follow()
+                }
+            })
+        } else {
+            reqwest::redirect::Policy::default()
+        };
+        let client = match reqwest::Client::builder()
+            .timeout(FETCH_TIMEOUT)
+            .redirect(redirect_policy)
+            .build()
+        {
             Ok(client) => client,
             Err(e) => return Ok(vec![Content::text(format!("fetch failed to start: {e}"))]),
         };
@@ -240,6 +337,39 @@ impl Default for WebFetchTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// protects: the evaluation guard's host gate (`--eval-guard`) — the
+    /// benchmark's answer hosts (the target repo on GitHub, the dataset on
+    /// Hugging Face, archives of either) are refused, including subdomains,
+    /// mixed case and a trailing dot, while an ordinary docs host still
+    /// passes. fails_when=the gate lets a github/HF URL through, refuses
+    /// every URL, or does not fail closed on an unparseable one.
+    #[test]
+    fn eval_guard_refuses_the_answer_hosts() {
+        for bad in [
+            "https://github.com/psf/requests/pull/123",
+            "https://api.github.com/repos/psf/requests/pulls/123",
+            "https://raw.githubusercontent.com/psf/requests/main/x.py",
+            "https://codeload.github.com/psf/requests/tar.gz/main",
+            "https://objects.githubusercontent.com/x",
+            "https://huggingface.co/datasets/SWE-bench-Live/SWE-bench-Live",
+            "https://hf.co/datasets/x",
+            "https://web.archive.org/web/2026/https://github.com/x",
+            "https://swe-bench-live.github.io/",
+            "https://GITHUB.COM/x",
+            "https://github.com./psf/requests",
+        ] {
+            assert!(check_eval_host(bad).is_err(), "must refuse: {bad}");
+        }
+        assert!(check_eval_host("https://docs.python.org/3/library/re.html").is_ok());
+        assert!(check_eval_host("https://pypi.org/project/requests/").is_ok());
+        assert!(check_eval_host("https://example.com/a").is_ok());
+        assert!(check_eval_host("not a url").is_err(), "fail closed");
+        // The unguarded tool is untouched: the host gate is only consulted
+        // when the flag is on.
+        assert!(!WebFetchTool::new().eval_guard);
+        assert!(WebFetchTool::new_with_eval_guard(true).eval_guard);
+    }
 
     /// protects: the scheme gate — a `file:`/`data:` URL must never leave
     /// through this tool (the local-read trick). fails_when=the gate lets a

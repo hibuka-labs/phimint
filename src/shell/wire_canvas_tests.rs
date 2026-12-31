@@ -57,6 +57,7 @@ fn empty_wire_with(opener: RecordingOpener) -> Arc<Wire> {
         crate::agent::faces::FaceProfile::face_default(),
         crate::shell::wire::SessionPointer::default(),
         crate::agent::PromptStyle::Balanced,
+        false, // eval_guard (off in tests)
         opener.opener(),
     )
 }

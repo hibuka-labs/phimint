@@ -197,6 +197,7 @@ async fn run_silent_session(args: &[&str], silent_turns: usize) -> Arc<SilentRun
         None,               // throttle (off in tests)
         Default::default(), // watchdog (design defaults)
         false,              // red_test_guard (off in tests)
+        false,              // eval_guard (off in tests)
     )
     .await
     .expect("agent build");

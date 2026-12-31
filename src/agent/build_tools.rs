@@ -28,6 +28,7 @@ pub(super) fn register_face_tools(
     workspace_root: &std::path::Path,
     skill_resolver: &Arc<crate::shell::skills::SkillResolver>,
     skill_telemetry: &Arc<crate::shell::skills::SkillTelemetry>,
+    eval_guard: bool,
 ) -> AgentBuilder {
     let mut face_tools: Vec<Arc<dyn Tool>> = Vec::new();
     if profile.has("Shell") {
@@ -43,9 +44,12 @@ pub(super) fn register_face_tools(
         )));
     }
     // web_fetch (D2, tool-adjustment-design §2.6): the reading half of the
-    // web trio — deferred like the rest of the web family.
+    // web trio — deferred like the rest of the web family. `--eval-guard`
+    // builds it with the evaluation host blocklist; off = the shipped tool.
     if profile.has("WebFetch") {
-        face_tools.push(Arc::new(crate::tools::web_fetch::WebFetchTool::new()));
+        face_tools.push(Arc::new(
+            crate::tools::web_fetch::WebFetchTool::new_with_eval_guard(eval_guard),
+        ));
     }
     let mut builder = builder;
     for tool in face_tools {

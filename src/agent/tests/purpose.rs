@@ -48,6 +48,7 @@ async fn the_three_purpose_columns_land_on_the_wire() {
             None,                                             // throttle (off in tests)
             Default::default(),                               // watchdog (design defaults)
             false,                                            // red_test_guard (off in tests)
+            false,                                            // eval_guard (off in tests)
         )
         .await
         .unwrap();

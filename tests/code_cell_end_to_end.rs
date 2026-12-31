@@ -179,6 +179,7 @@ async fn the_model_steps_code_cells_and_the_session_survives_between_them() {
         None,                                               // throttle (off in tests)
         Default::default(),                                 // watchdog (design defaults)
         false,                                              // red_test_guard (off in tests)
+        false,                                              // eval_guard (off in tests)
     )
     .await
     .unwrap();

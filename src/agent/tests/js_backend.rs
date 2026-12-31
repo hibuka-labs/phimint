@@ -56,6 +56,7 @@ async fn wire_tool_names(plan: RoadPlan) -> Vec<String> {
             None,               // throttle (off in tests)
             Default::default(), // watchdog (design defaults)
             false,              // red_test_guard (off in tests)
+            false,              // eval_guard (off in tests)
         )
         .await
         .unwrap();

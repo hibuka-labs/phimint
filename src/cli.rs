@@ -191,6 +191,14 @@ pub struct Cli {
     #[arg(long)]
     pub red_test_guard: bool,
 
+    /// Evaluation guard for benchmark runs (SWE-bench-Live): appends the
+    /// evaluation-integrity rule to the system prompt and builds `WebFetch`
+    /// with the answer-host blocklist (github.com, huggingface.co, …).
+    /// Off by default; `PHIMINT_EVAL_GUARD=1` is the env twin for harnesses
+    /// that cannot pass flags.
+    #[arg(long)]
+    pub eval_guard: bool,
+
     /// Force the spiral throttle on for this run (burn-detection history
     /// rollback against runaway loops). On by default only on `face-lite`;
     /// `agent.throttle` config sets the knobs. A batch run on the default

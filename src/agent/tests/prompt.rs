@@ -365,6 +365,7 @@ async fn every_wire_tool_name_matches_llm_pattern() {
         None,                                             // throttle (off in tests)
         Default::default(),                               // watchdog (design defaults)
         false,                                            // red_test_guard (off in tests)
+        false,                                            // eval_guard (off in tests)
     )
     .await
     .unwrap();
@@ -925,6 +926,44 @@ fn a_partial_face_composes_an_honest_prompt() {
         prompt.contains("premises"),
         "the methodology spine survives every face: {prompt}"
     );
+}
+
+// ── Evaluation guard (`--eval-guard` / `PHIMINT_EVAL_GUARD`) ──
+
+/// protects: the evaluation guard's prompt addendum — on, the composed
+/// prompt ends with the evaluation-integrity rule; off, the prompt is
+/// byte-identical to the unguarded composition (the shipped prompt gains
+/// nothing). fails_when=the guard is always on (every prompt gains the
+/// paragraph) or never on (the switch does nothing).
+/// why_new=the switch is new. seam=compose_system_prompt_styled_guarded;
+/// no_claim=that the model will obey it.
+#[test]
+fn eval_guard_appends_its_rule_only_when_switched_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let resolver =
+        crate::shell::skills::SkillResolver::from_dirs(&[tmp.path().join("nonexistent")]);
+    for style in PromptStyle::ALL {
+        for face in [
+            crate::agent::faces::FaceProfile::face_default(),
+            crate::agent::faces::FaceProfile::face_lite(),
+        ] {
+            let off = compose_system_prompt_styled_guarded(&resolver, &face, style, false);
+            let on = compose_system_prompt_styled_guarded(&resolver, &face, style, true);
+            assert_eq!(
+                off,
+                compose_system_prompt_styled(&resolver, &face, style),
+                "guard off must be byte-identical to the shipped prompt"
+            );
+            assert!(!off.contains("Evaluation integrity"));
+            assert!(
+                on.ends_with(EVAL_GUARD_PROMPT_SUFFIX),
+                "guard on must append the rule at the very end: {style:?}"
+            );
+            assert!(on.contains("Evaluation integrity"));
+            assert!(on.contains("SWE-bench-Live"));
+            assert_eq!(on.len(), off.len() + EVAL_GUARD_PROMPT_SUFFIX.len());
+        }
+    }
 }
 
 // ── The mode-binding guarantee (2026-12-11): every prompt section has its

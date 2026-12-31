@@ -167,6 +167,10 @@ pub struct Wire {
     /// The prompt style resolved at engine build (the fallback composer uses
     /// the same style the live engine was built with).
     prompt_style: crate::agent::PromptStyle,
+    /// The evaluation guard resolved at engine build (`--eval-guard` /
+    /// `PHIMINT_EVAL_GUARD`): the fallback composer must append the same
+    /// evaluation-integrity rule the engine's prompt carries.
+    eval_guard: bool,
 }
 
 impl Wire {
@@ -175,6 +179,7 @@ impl Wire {
     /// `activity` is the browser tool-face liveness probe; `interact_slot` is
     /// the act road's interaction slot, armed per session with that session's
     /// `AskUser` picker queue; `profile` is the tool-face profile.
+    #[allow(clippy::too_many_arguments)] // wiring constructor — one arg per shared registry, same shape as `with_opener`
     pub fn new(
         resolver: Arc<SkillResolver>,
         telemetry: Arc<SkillTelemetry>,
@@ -183,6 +188,7 @@ impl Wire {
         profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
         session_pointer: SessionPointer,
         prompt_style: crate::agent::PromptStyle,
+        eval_guard: bool,
     ) -> Arc<Self> {
         Self::with_opener(
             resolver,
@@ -192,6 +198,7 @@ impl Wire {
             profile,
             session_pointer,
             prompt_style,
+            eval_guard,
             Arc::new(crate::tools::browser::launch_browser),
         )
     }
@@ -210,6 +217,7 @@ impl Wire {
         profile: std::sync::Arc<crate::agent::faces::FaceProfile>,
         session_pointer: SessionPointer,
         prompt_style: crate::agent::PromptStyle,
+        eval_guard: bool,
         opener: Arc<dyn Fn(&str) -> crate::tools::browser::LaunchOutcome + Send + Sync>,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -225,6 +233,7 @@ impl Wire {
             dirty: Arc::new(AtomicBool::new(false)),
             opener,
             prompt_style,
+            eval_guard,
         })
     }
 
@@ -235,9 +244,10 @@ impl Wire {
         let resolver = Arc::clone(&self.resolver);
         let profile = self.profile.clone();
         let style = self.prompt_style;
+        let eval_guard = self.eval_guard;
         PromptSource {
             fallback: Arc::new(move || {
-                agent::compose_system_prompt_styled(&resolver, &profile, style)
+                agent::compose_system_prompt_styled_guarded(&resolver, &profile, style, eval_guard)
             }),
         }
     }
@@ -283,10 +293,11 @@ impl Wire {
             // re-triggers stay idempotent and builder-injected sections
             // (CLAUDE.md / memory / token-budget) survive.
             let base = state.bake_base.clone().unwrap_or_else(|| {
-                agent::compose_system_prompt_styled(
+                agent::compose_system_prompt_styled_guarded(
                     &wire.resolver,
                     &wire.profile,
                     wire.prompt_style,
+                    wire.eval_guard,
                 )
             });
             let prompt = append_active_skills(&base, &state.active);

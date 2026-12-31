@@ -35,6 +35,7 @@ fn test_wire(resolver: SkillResolver) -> Arc<Wire> {
         crate::agent::faces::FaceProfile::face_default(),
         crate::shell::wire::SessionPointer::default(),
         crate::agent::PromptStyle::Balanced,
+        false, // eval_guard (off in tests)
         crate::testutil::RecordingOpener::new().opener(),
     )
 }

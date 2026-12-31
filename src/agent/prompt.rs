@@ -315,6 +315,18 @@ pub fn token_budget_suffix(_face: &super::faces::FaceProfile) -> String {
     TOKEN_BUDGET_PROMPT_SUFFIX.to_string()
 }
 
+/// The evaluation guard's prompt addendum (`--eval-guard` / `PHIMINT_EVAL_GUARD`):
+/// appended at the very end of the composed prompt only when the guard is on.
+/// It states the SWE-bench-Live protocol boundary in general terms — no
+/// instance-specific content, no tool teaching — so the prompt stays
+/// compliant with the benchmark's prompt rule. Off = the shipped prompt is
+/// byte-identical (plus the face/catalog/token-budget wiring as before).
+pub const EVAL_GUARD_PROMPT_SUFFIX: &str = "\n\n## Evaluation integrity\n\n\
+This is an evaluation run on a software-engineering benchmark (SWE-bench-Live). Solve the task using only the problem statement and the repository checkout. \
+Do not access or search for any SWE-bench-Live materials or the target project's upstream answer: no fetching or browsing its issues, pull requests, commits, release notes, or later code; \
+no searching for the Hugging Face dataset, ground-truth solution patches, test patches, FAIL_TO_PASS/PASS_TO_PASS lists, or other agents' submissions. \
+Do not modify, add, or delete test files, and leave your changes uncommitted in the working tree.";
+
 /// The one place the live system prompt is composed: the base prompt plus the
 /// skills catalog when any skills are loaded, the base prompt byte-identical
 /// otherwise. Named (not inlined into `build`) so `prompt_guard_tests` can
@@ -344,6 +356,25 @@ pub fn compose_system_prompt_styled(
     style: PromptStyle,
 ) -> String {
     compose_system_prompt_for_style(resolver, CodeExecMode::Tool, "", face, style)
+}
+
+/// [`compose_system_prompt_styled`] with the evaluation guard's addendum
+/// appended when `eval_guard` is on. Off = the same string as the unguarded
+/// call.
+pub fn compose_system_prompt_styled_guarded(
+    resolver: &SkillResolver,
+    face: &super::faces::FaceProfile,
+    style: PromptStyle,
+    eval_guard: bool,
+) -> String {
+    compose_system_prompt_for_style_guarded(
+        resolver,
+        CodeExecMode::Tool,
+        "",
+        face,
+        style,
+        eval_guard,
+    )
 }
 
 /// The memory prompt template.
@@ -405,13 +436,29 @@ pub fn compose_system_prompt_for(
 
 /// `compose_system_prompt_for` with an explicit prompt style. The face
 /// rewrites, code-road splice and skills catalog apply to whichever style's
-/// base text is selected.
+/// base text is selected. The evaluation guard is off here; the guarded
+/// entry is [`compose_system_prompt_for_style_guarded`].
 pub fn compose_system_prompt_for_style(
     resolver: &SkillResolver,
     code_road: CodeExecMode,
     ns_face: &str,
     face: &super::faces::FaceProfile,
     style: PromptStyle,
+) -> String {
+    compose_system_prompt_for_style_guarded(resolver, code_road, ns_face, face, style, false)
+}
+
+/// [`compose_system_prompt_for_style`] plus the evaluation guard: with
+/// `eval_guard` on, [`EVAL_GUARD_PROMPT_SUFFIX`] is appended at the very end
+/// of the composed prompt (after the skills catalog). Off = byte-identical to
+/// the unguarded call.
+pub fn compose_system_prompt_for_style_guarded(
+    resolver: &SkillResolver,
+    code_road: CodeExecMode,
+    ns_face: &str,
+    face: &super::faces::FaceProfile,
+    style: PromptStyle,
+    eval_guard: bool,
 ) -> String {
     let raw = match std::env::var("PHIMINT_SYS_PROMPT_FILE") {
         Ok(path) if !path.trim().is_empty() => match std::fs::read_to_string(path.trim()) {
@@ -427,13 +474,18 @@ pub fn compose_system_prompt_for_style(
         _ => code_road_prompt_for(style, code_road, ns_face),
     };
     let base = face_replacements(raw, face);
-    if !face.has("Skill") {
-        return base;
+    let mut text = if !face.has("Skill") {
+        base
+    } else {
+        match render_catalog(resolver) {
+            Some(catalog) => format!("{base}\n\n{catalog}"),
+            None => base,
+        }
+    };
+    if eval_guard {
+        text.push_str(EVAL_GUARD_PROMPT_SUFFIX);
     }
-    match render_catalog(resolver) {
-        Some(catalog) => format!("{base}\n\n{catalog}"),
-        None => base,
-    }
+    text
 }
 
 /// The act road's ns seed region: the engine's prompt face wrapped in

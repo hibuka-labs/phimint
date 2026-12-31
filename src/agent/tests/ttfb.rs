@@ -43,6 +43,7 @@ async fn the_ttfb_knob_reaches_the_engine() {
             None,                         // throttle (off in tests)
             Default::default(),           // watchdog (design defaults)
             false,                        // red_test_guard (off in tests)
+            false,                        // eval_guard (off in tests)
         )
         .await
         .unwrap();
@@ -86,6 +87,7 @@ async fn an_absent_knob_keeps_the_shipped_default() {
             None,               // throttle (off in tests)
             Default::default(), // watchdog (design defaults)
             false,              // red_test_guard (off in tests)
+            false,              // eval_guard (off in tests)
         )
         .await
         .unwrap();

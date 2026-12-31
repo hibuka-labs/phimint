@@ -80,6 +80,7 @@ async fn a_spawn_delivers_the_face_it_promises() {
             None,               // throttle (off in tests)
             Default::default(), // watchdog (design defaults)
             false,              // red_test_guard (off in tests)
+            false,              // eval_guard (off in tests)
         )
         .await
         .unwrap();
@@ -248,6 +249,7 @@ async fn a_child_kit_only_promises_names_on_the_face() {
             None,               // throttle (off in tests)
             Default::default(), // watchdog (design defaults)
             false,              // red_test_guard (off in tests)
+            false,              // eval_guard (off in tests)
         )
         .await
         .unwrap();
