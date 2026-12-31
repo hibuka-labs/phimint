@@ -101,7 +101,6 @@ pub(super) fn tool_renames() -> HashMap<String, String> {
         ("activate_tool", "ToolSearch"),
         ("add_tool", "ToolRegister"),
         ("read_image", "ViewImage"),
-        ("search_content", "search"),
         ("notes_read_file", "Notes"),
         ("notes_write_file", "Notes"),
         // 2026-12-21 PascalCase wave (old snake_case -> current name)
@@ -136,6 +135,18 @@ pub(super) fn tool_renames() -> HashMap<String, String> {
         ("NotesRead", "Notes"),
         ("NotesWrite", "Notes"),
         ("WriteHandoff", "Notes"),
+        // Withdrawn / pre-PascalCase names (2026-12-31 sweep): every retired
+        // wire name a model may still call folds to its LIVE replacement —
+        // never into another retired name (the dead-end rule above).
+        ("read_file", "Read"),
+        ("edit_file", "Edit"),
+        ("write_file", "Edit"),
+        ("execute_command", "Shell"),
+        ("code_cell", "Cell"),
+        ("search_content", "Shell"),
+        ("search", "Shell"),
+        ("verify", "Edit"),
+        ("followup_task", "Agent"),
     ]
     .into_iter()
     .map(|(old, new)| (old.to_string(), new.to_string()))

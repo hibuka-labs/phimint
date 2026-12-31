@@ -418,3 +418,51 @@ fn the_task_trio_stays_retired() {
         }
     }
 }
+
+/// Value: protects=the withdrawn and pre-PascalCase names stay retired —
+///   `search`/`verify`/`write_file` (four-organ face, 2026-12-20),
+///   `followup_task` (2026-12-31) and the snake_case wire names the
+///   PascalCase wave replaced are absent from the universe, nothing folds
+///   into them, and no embedded face names them.
+///   fails_when=a dead name reappears in KNOWN_TOOLS, as a rename target,
+///   or in a face JSON.
+///   seam=the name lists; no_claim=runtime registration (build gates that).
+#[test]
+fn withdrawn_and_renamed_names_stay_retired() {
+    const RETIRED: [&str; 8] = [
+        "search",
+        "verify",
+        "write_file",
+        "followup_task",
+        "read_file",
+        "edit_file",
+        "execute_command",
+        "code_cell",
+    ];
+
+    for name in RETIRED {
+        assert!(
+            !crate::agent::faces::KNOWN_TOOLS.contains(&name),
+            "`{name}` is back in KNOWN_TOOLS — retired names must never resurrect"
+        );
+    }
+
+    for (old, new) in crate::agent::build_tools::tool_renames() {
+        for name in RETIRED {
+            assert_ne!(
+                new.as_str(),
+                name,
+                "rename fold `{old}` -> `{name}` folds into a retired name"
+            );
+        }
+    }
+
+    for (face_name, json) in crate::agent::faces::EMBEDDED {
+        for name in RETIRED {
+            assert!(
+                !json.contains(&format!("\"{name}\"")),
+                "embedded face `{face_name}` names retired `{name}`"
+            );
+        }
+    }
+}

@@ -320,7 +320,11 @@ const WIRE_SYSTEM_PROMPT_CHARS: usize = 14712;
 // leaves the agent's face entirely (three-step trim: block -> one line ->
 // zero; the notes are self-identifying input, provenance is not the
 // model's concern).
-const WIRE_TOOLS_SCHEMA_BYTES: usize = 13247;
+// 2026-12-31: re-pinned 13247 -> 13415 (+168 bytes) -- the phantom-name copy
+// fixes: Read/Edit descriptions speak the current wire names (Edit
+// replace/write instead of edit_file/write_file), Read's empty-file/EOF
+// note and offset example, Edit's path required-in-every-mode wording.
+const WIRE_TOOLS_SCHEMA_BYTES: usize = 13415;
 // 2026-12-30: re-pinned 13247 → 13351 (+104 bytes) — the long-run watchdog's
 // one agent-facing sentence joined the Shell description (common part, both
 // platform variants; watchdog-focus §1).

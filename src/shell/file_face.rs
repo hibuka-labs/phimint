@@ -1,17 +1,17 @@
 //! File-op faces: which file-work vehicles the wire carries.
 //!
 //! Two roads do file work and both ride the menu by default: the file triad
-//! (`read_file` / `ListFiles` / `write_file` — single-file work, line
-//! numbers, pagination, small arguments) and the code road (`code_cell`
+//! (`Read` / `ListFiles` / `Edit` — single-file work, line
+//! numbers, pagination, small arguments) and the code road (`Cell`
 //! calls on the tool road, code steps on the act road — chains of file
 //! operations, intermediates kept in the interpreter). The system prompt
 //! teaches the dispatch rule between them (see `agent::code_road_prompt`);
 //! this module only manages the two faces when one of the roads cannot do
 //! its job:
 //!
-//! - **code road dead** → `code_cell` drops from the wire: the menu stops
-//!   offering a vehicle that can no longer run (the triad is already on the
-//!   menu — file work never loses its floor).
+//! - **code road dead** → `Cell` drops from the wire: the menu stops
+//!   offering a vehicle that can no longer run (the file tools are already on
+//!   the menu — file work never loses its floor).
 //! - **`PHIMINT_FILE_TOOL_FACE=code`** (ops rollback to the M3b face) →
 //!   code owns file work: the triad drops while the code road is alive and
 //!   comes back when it dies.
@@ -19,7 +19,7 @@
 //! Liveness is decided twice. At startup [`resolve_road`] probes for the
 //! Python 3 interpreter the engine spawns (the code road needs one; nothing
 //! auto-installs runtimes): no interpreter means the configured road degrades
-//! to the no-engine shape — no dead `code_cell` on the menu, no code-cell
+//! to the no-engine shape — no dead `Cell` on the menu, no code-cell
 //! teaching in the prompt — and one notice says why. Per turn, `code_road_dead`
 //! reads the conversation: the markers are worker/env deaths ("could not
 //! spawn python worker", "no worker available"), not ordinary cell errors —
@@ -29,12 +29,12 @@
 //! the record itself decides, so there is no side state to desync from
 //! resume. Two properties fall out of the scan shape:
 //!
-//! - **Carriers are the code road's own surfaces** — a `code_cell` tool
+//! - **Carriers are the code road's own surfaces** — a `Cell` tool
 //!   result (tool road) or an `[observation]` line (act road). A
-//!   `search` hit on this very file's marker strings is not the road
+//!   grep hit on this very file's marker strings is not the road
 //!   dying and cuts nothing.
 //! - **A fresh user turn is a fresh look.** The engine respawns its worker
-//!   on every call, so re-offering `code_cell` is how a transient death
+//!   on every call, so re-offering `Cell` is how a transient death
 //!   heals; a permanent one costs one failed call per user turn and then the
 //!   menu agrees with the error for the rest of it. Resume heals the same
 //!   way: the user speaks, the window resets.
@@ -42,12 +42,12 @@
 //! Prompt coherence, one direction only: the prompts name both vehicles on
 //! every road (the dispatch rule needs both), so adding menu entries never
 //! contradicts them. The cut direction has a known gap — a dead code road
-//! leaves the prompt still naming `code_cell` while the wire drops it. The
+//! leaves the prompt still naming `Cell` while the wire drops it. The
 //! model has seen the death error by then (that is where the marker came
 //! from), and a hallucinated call fails once and reads as the same evidence.
 //!
 //! Sub-agents ride the same menu both ways (tool road): their kit keeps the
-//! triad and carries `code_cell` in a read-only resident session of their
+//! triad and carries `Cell` in a read-only resident session of their
 //! own (`agent::child_multi_agent_config`). The child kit is static at
 //! spawn — no per-turn flip there — so a dead code road mid-run degrades a
 //! child's cell call into a readable error, never a silent hole.
@@ -92,8 +92,8 @@ pub(crate) fn code_owns_file_tools() -> bool {
     std::env::var_os("PHIMINT_FILE_TOOL_FACE").is_some_and(|v| v == "code")
 }
 
-/// Drop the named tools from the wire tools. Everything else — `edit_file`,
-/// `search`, a future tool from another source — is untouched. The
+/// Drop the named tools from the wire tools. Everything else — `Shell`,
+/// `Cell`, a future tool from another source — is untouched. The
 /// tool definitions stay registered: a face is not an uninstall.
 pub(crate) fn drop_tools(tools: &mut Vec<Value>, names: &[&str]) {
     tools.retain(|def| {
@@ -107,7 +107,7 @@ pub(crate) fn drop_tools(tools: &mut Vec<Value>, names: &[&str]) {
 
 /// One message's code-road signal: `Some(alive)` when the message is the
 /// code road's own surface speaking, `None` when it says nothing about the
-/// road. A `code_cell` result (tool road) or an `[observation]` line (act
+/// road. A `Cell` result (tool road) or an `[observation]` line (act
 /// road) that carries no [`ENV_FAILURE_MARKERS`] means the worker ran; a
 /// marker in one means it died. Nothing else is a carrier — in particular a
 /// search or shell result that happens to quote a marker is not the road
@@ -298,7 +298,7 @@ pub fn probe_python() -> bool {
 
 /// The degrade rule (hermetic core of [`resolve_road`]): a road that needs
 /// the code cell with no interpreter behind it is not a road — resolve to the
-/// no-engine shape (no dead `code_cell` on the menu, no code-cell teaching in
+/// no-engine shape (no dead `Cell` on the menu, no code-cell teaching in
 /// the prompt) and say why. The file triad covers file work either way. A
 /// configured `off` is the user's own decision and gets no notice.
 #[cfg(feature = "code-exec")]
@@ -473,7 +473,7 @@ pub fn resolve_road_with(
     }
     // The probe outcome belongs in the session log, not only the UI notice:
     // a batch run has no one to read the notice, and an audit must answer
-    // "did code_cell mount in this run, and why" from the log alone (the SWE
+    // "did Cell mount in this run, and why" from the log alone (the SWE
     // eval harness records tool faces per run — 2026-12-11).
     //
     // Stashed, not logged here: this runs in `main` BEFORE the logging
@@ -521,7 +521,7 @@ mod tests {
         })
     }
 
-    /// The wire menu both vehicles ride: the triad, `code_cell`, and tools
+    /// The wire menu both vehicles ride: the triad, `Cell`, and tools
     /// the face never touches.
     fn menu() -> Vec<Value> {
         FILE_TRIAD
@@ -583,7 +583,7 @@ mod tests {
     }
 
     #[test]
-    fn dropping_the_code_cell_leaves_the_file_tools() {
+    fn dropping_the_cell_leaves_the_file_tools() {
         let mut tools = menu();
         drop_tools(&mut tools, &[CODE_CELL_TOOL]);
         assert_eq!(
@@ -612,7 +612,7 @@ mod tests {
         ] {
             assert!(
                 code_road_dead(&[cell_result(marker)]),
-                "a code_cell death result must flip the face: {marker}"
+                "a Cell death result must flip the face: {marker}"
             );
             assert!(
                 code_road_dead(&[observation(marker)]),
@@ -637,7 +637,7 @@ mod tests {
         // strings show up in ripgrep output all the time in dogfooding.
         let hit = ChatMessage::Tool {
             tool_call_id: "c1".into(),
-            name: Some("search".into()),
+            name: Some("Shell".into()),
             content: "file_face.rs:54: could not spawn python worker".into(),
             images: Vec::new(),
         };
@@ -678,7 +678,7 @@ mod tests {
     // ── The per-turn face ───────────────────────────────────────────────
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn default_face_keeps_the_triad_and_a_death_drops_the_code_cell() {
+    async fn default_face_keeps_the_triad_and_a_death_drops_the_cell() {
         // Clean history: both vehicles ride the menu.
         let mut ctx = ctx_with(vec![user("hello")]);
         FileToolFaceMiddleware::new(true, false)

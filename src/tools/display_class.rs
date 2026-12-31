@@ -43,8 +43,6 @@ pub const HIDE_CALLS: &[&str] = &[
     "browser_tab_list",
     // plumbing bookkeeping
     "ToolSearch",
-    // fan-out dispatch (task panel and ledger rows are separate)
-    "followup_task",
 ];
 
 /// Result rows that also hide (user decision 2026-11-28: 调用隐藏 ⇒ 结果
@@ -81,8 +79,8 @@ pub const VERBOSE: ToolDisplay = ToolDisplay {
 // The desktop-class surfaces (phi-ns) are deliberately absent from all
 // lists: unlisted tools fail safe to required (I 域 §3.6「新工具默认全显 +
 // purpose 必填」), which is exactly the verdict for 动机器 tools — and for
-// MCP / plugin tools whose names arrive at runtime. `decompose` /
-// `followup_task` ride that fail-safe too (delegation class, non-wire).
+// MCP / plugin tools whose names arrive at runtime. `decompose` rides that
+// fail-safe too (delegation class, non-wire).
 
 /// Heavy calls whose intent is invisible before they run — the call must
 /// say why. Shell (largest blast radius — a kill command rides here too),
@@ -362,7 +360,7 @@ mod tests {
 
     /// protects: the fail-safe (I domain 3.6) -- a tool this table has never
     /// seen (a new plugin, an MCP proxy, the desktop-class surfaces, and the
-    /// non-wire delegation tools `decompose`/`followup_task`) is a write
+    /// non-wire delegation tool `decompose`) is a write
     /// until explicitly downgraded: over-cover rather than silently miss.
     /// fails_when: an unlisted tool escapes the purpose requirement.
     #[test]
@@ -372,7 +370,6 @@ mod tests {
             "some_plugin_from_the_socket",
             "desk_move_pointer",
             "decompose",
-            "followup_task",
         ] {
             assert!(policy.requires_purpose(tool), "{tool} must fail safe");
         }
