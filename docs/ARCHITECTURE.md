@@ -112,6 +112,9 @@ phi-agent = { path = "../phi-agent" }
 
 发版脚本会剥离该段从 crates.io 解析；发版后全家统一恢复本地态。
 
+图中无依赖边的行会报 `"patch not used"`（如 phi-ns-browser / phi-ns-mobile
+今日仅是 dev-dep）——预期噪音，行要留：删行后将来依赖边落地会无声走 crates.io。
+
 ## 7. 质量门禁
 
 `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
