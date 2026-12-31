@@ -231,7 +231,9 @@ pub fn vision_probe(model_store: Arc<AsyncMutex<ModelStore>>) -> VisionProbe {
             return None;
         }
         let (model, base_url, _api_key, protocol) = store.tier_tuple("main");
-        let registry = phi_agent::ModelRegistry::builtin();
+        // The shared registry: the probe runs per paste, and `builtin()`
+        // rebuilds the tables on every call for nothing.
+        let registry = phi_agent::ModelRegistry::shared();
         let profile = registry.lookup_known(
             model.as_str(),
             Some(base_url.as_str()),
