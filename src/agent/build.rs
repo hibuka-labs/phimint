@@ -361,12 +361,19 @@ pub async fn build_with_code_exec(
         match (code_road.backend_or_default(), session_scope.as_ref()) {
             (Some(crate::shell::file_face::CodeBackend::Js), Some(scope)) => {
                 Some(CodeRoadEngine::JsTool {
-                    tool: Arc::new(codexec_js::JsCellTool::new(
-                        Arc::new(crate::agent::js_host::PhimintHostCalls::new(
-                            code_artifacts_dir(scope),
+                    tool: Arc::new(crate::agent::code_road::MetricsTool {
+                        inner: Arc::new(codexec_js::JsCellTool::new(
+                            Arc::new(crate::agent::js_host::PhimintHostCalls::new(
+                                code_artifacts_dir(scope),
+                            )),
+                            codexec_js::Limits::default(),
                         )),
-                        codexec_js::Limits::default(),
-                    )),
+                        telemetry: code_cell_telemetry(
+                            &scope.session_dir(),
+                            "cell_metrics.jsonl",
+                            "js",
+                        ),
+                    }),
                 })
             }
             // Python, or no session scope: whatever the match above decided.

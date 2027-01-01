@@ -1,6 +1,8 @@
 use super::*;
 #[cfg(feature = "code-exec")]
 use phi_agent::code_cell::TelemetryHandle;
+#[cfg(feature = "code-exec-js")]
+use phi_agent::code_cell::{StepStatus, TelemetryEvent, WorkerEvent};
 #[cfg(feature = "code-exec")]
 use std::path::Path;
 
@@ -346,6 +348,93 @@ mod plan_tests {
     fn the_pinned_absent_backend_survives_the_plan() {
         let plan = RoadPlan::from((CodeExecMode::Tool, None));
         assert_eq!(plan.backend_or_default(), None);
+    }
+}
+
+/// A `Tool` decorator that gives the JS fallback road the metrics stream the
+/// Python roads get from the engine: one `step` row per `code_cell` call,
+/// with wall duration; the three worker-death markers codexec-js produces
+/// (`src/shell/file_face.rs:77-79`) map to `worker_error` + a `worker` row.
+#[cfg(feature = "code-exec-js")]
+pub(super) struct MetricsTool {
+    pub(super) inner: Arc<dyn agent_base::Tool>,
+    pub(super) telemetry: TelemetryHandle,
+}
+
+#[cfg(feature = "code-exec-js")]
+#[async_trait::async_trait]
+impl agent_base::Tool for MetricsTool {
+    fn name(&self) -> &'static str {
+        self.inner.name()
+    }
+    fn description(&self) -> &'static str {
+        self.inner.description()
+    }
+    fn schema(&self) -> serde_json::Value {
+        self.inner.schema()
+    }
+    async fn call(
+        &self,
+        args: &serde_json::Value,
+        ctx: &agent_base::ToolContext,
+    ) -> agent_base::AgentResult<Vec<agent_base::Content>> {
+        let t0 = std::time::Instant::now();
+        let result = self.inner.call(args, ctx).await;
+        let duration_ms = t0.elapsed().as_millis() as u64;
+        let (status, summary_bytes, worker_dead) = match &result {
+            Ok(contents) => {
+                let text = agent_base::tool::content_text(contents);
+                let dead = [
+                    "failed to spawn codexec-js worker",
+                    "codexec-js worker is gone",
+                    "codexec-js worker died",
+                ]
+                .iter()
+                .find(|m| text.contains(*m))
+                .copied();
+                match dead {
+                    Some(m) => (StepStatus::WorkerError, text.len(), Some(m)),
+                    None => (StepStatus::Ok, text.len(), None),
+                }
+            }
+            Err(_) => (StepStatus::WorkerError, 0, None),
+        };
+        self.telemetry.record(TelemetryEvent::Step {
+            // The JS road has no resident step counter (`road:"js"` on every
+            // row is the attribution); one tool call is one step.
+            step_index: 0,
+            cell_count: 1,
+            duration_ms,
+            status,
+            error: None,
+            error_index: None,
+            stdout_bytes: summary_bytes,
+            stderr_bytes: 0,
+            truncated: false,
+            effects_denied: 0,
+            host_calls: 0,
+        });
+        if let Some(reason) = worker_dead {
+            self.telemetry.record(TelemetryEvent::Worker {
+                event: WorkerEvent::Lost,
+                reason: Some(reason.to_string()),
+                respawn: false,
+                runtime: "quickjs".into(),
+            });
+        }
+        result
+    }
+    fn timeout_ms(&self) -> Option<u64> {
+        self.inner.timeout_ms()
+    }
+    fn call_timeout_ms(&self, args: &serde_json::Value) -> Option<u64> {
+        self.inner.call_timeout_ms(args)
+    }
+    fn pinned_output_budget(&self) -> bool {
+        self.inner.pinned_output_budget()
+    }
+    fn metadata(&self) -> agent_base::ToolMetadata {
+        self.inner.metadata()
     }
 }
 
