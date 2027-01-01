@@ -7,13 +7,17 @@ use phi_agent::code_cell::{StepStatus, TelemetryEvent, WorkerEvent};
 use std::path::Path;
 
 /// The code-exec engine's journal for this session's artifacts (M2/M3): one
-/// `code_journal.jsonl` beside the session's own files.
+/// `code_journal.jsonl` beside the session's own files — wrapped in the
+/// tiered read-side rollup (read calls collapse per cell+fn with counts;
+/// writes and processes keep one row per call, 分级 rollup 2027-01-01).
 #[cfg(feature = "code-exec")]
 pub(super) fn code_exec_journal(scope: &SessionScope) -> Result<JournalHandle> {
     let journal_path = scope.session_dir().join("code_journal.jsonl");
     let journal = phi_agent::code_cell::FileJournal::open(&journal_path)
         .context("code-exec journal must open")?;
-    Ok(JournalHandle::new(Box::new(journal)))
+    Ok(JournalHandle::new(Box::new(
+        phi_agent::code_cell::RollupJournal::new(Box::new(journal)),
+    )))
 }
 
 /// The engine's artifact store — `captures/` beside the journal (M3c, one
@@ -214,11 +218,13 @@ impl SessionFactory<PythonWorker> for CellSessions {
             }
             let journal = phi_agent::code_cell::FileJournal::open(&journal_path)
                 .map_err(|e| AgentError::internal(format!("code-exec journal must open: {e}")))?;
-            let builder = ExecutorBuilder::new(JournalHandle::new(Box::new(journal)))
-                .with_limits(limits)
-                .with_ns(PhiNsShell::builtin())
-                .with_artifacts(artifacts_path)
-                .with_telemetry(code_cell_telemetry(&session_dir, &metrics_name, "tool"));
+            let builder = ExecutorBuilder::new(JournalHandle::new(Box::new(
+                phi_agent::code_cell::RollupJournal::new(Box::new(journal)),
+            )))
+            .with_limits(limits)
+            .with_ns(PhiNsShell::builtin())
+            .with_artifacts(artifacts_path)
+            .with_telemetry(code_cell_telemetry(&session_dir, &metrics_name, "tool"));
             // Same face for every session this factory opens (the tool
             // description is factory-wide): a sub-agent's read-only policy
             // below refuses the `Device` calls fail-closed before the

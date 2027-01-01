@@ -463,9 +463,11 @@ async fn the_file_chain_lands_whole_in_one_step_with_no_code_cell_in_the_menu() 
         );
     }
 
-    // 能记: one submitted cell (one attempt row) and one call row per
-    // mediated effect — 8 reads + 2 writes + 8 renames = 18 — so the whole
-    // chain's effect account is greppable next to the artifacts.
+    // 能记: one submitted cell (one attempt row) and one row per mediated
+    // effect under the tiered read rollup (2027-01-01): the 8 reads of one
+    // function land as ONE counted call_rollup row; 2 writes + 8 renames
+    // keep one row per call = 10 call rows. The whole chain's effect
+    // account stays greppable next to the artifacts.
     let journal = base
         .path()
         .join("sessions")
@@ -479,8 +481,17 @@ async fn the_file_chain_lands_whole_in_one_step_with_no_code_cell_in_the_menu() 
     );
     assert_eq!(
         rows.matches("\"kind\":\"call\"").count(),
-        18,
-        "8 reads + 2 writes + 8 renames = 18 call rows:\n{rows}"
+        10,
+        "2 writes + 8 renames = 10 call rows (reads roll up):\n{rows}"
+    );
+    assert_eq!(
+        rows.matches("\"kind\":\"call_rollup\"").count(),
+        1,
+        "the 8 reads collapse into one counted rollup row:\n{rows}"
+    );
+    assert!(
+        rows.contains("\"count\":8"),
+        "the rollup row counts the 8 reads:\n{rows}"
     );
     assert_eq!(
         rows.matches("\"fn_name\":\"os.rename\"").count(),
