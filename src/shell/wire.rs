@@ -356,6 +356,7 @@ impl Wire {
             (!snap.as_object().is_none_or(|m| m.is_empty())).then_some(snap)
         });
         let telemetry = Arc::clone(&self.telemetry);
+        let session_pointer = self.session_pointer.clone();
         let session_custom = Arc::new(move || {
             // Model-triggered events (recorded during the turn) can't go into
             // turn.custom — clear per-turn state and report the session view.
@@ -370,6 +371,18 @@ impl Wire {
                 crate::model::fallback::session_snapshot(),
             ) {
                 object.extend(fallback);
+            }
+            // Cell metrics (code road observability) ride the same custom
+            // seam: one `cells` object folded from the session's
+            // `cell_metrics*.jsonl` — the files on disk are the source of
+            // truth, so nothing live crosses the code road.
+            if let Some(session_dir) = session_pointer.session_dir()
+                && let (Some(object), serde_json::Value::Object(cells)) = (
+                    snap.as_object_mut(),
+                    crate::shell::cell_stats::session_snapshot(&session_dir),
+                )
+            {
+                object.extend(cells);
             }
             snap
         });

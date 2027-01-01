@@ -228,6 +228,7 @@ async fn judge_degradation_renders_red_line_end_to_end() {
         args_json: "{}".to_string(),
         agent_id: None,
         trace_id: None,
+        at_ms: None,
     }));
     assert!(
         matches!(app.status, AgentStatus::Running { .. }),

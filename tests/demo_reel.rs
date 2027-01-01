@@ -144,6 +144,7 @@ fn reel_tool_started(name: &str, args: &str) -> RuntimeEvent {
         args_json: args.to_string(),
         agent_id: None,
         trace_id: None,
+        at_ms: None,
     }
 }
 
@@ -156,6 +157,9 @@ fn reel_tool_finished(name: &str, summary: &str) -> RuntimeEvent {
         trace_id: None,
         denied: false,
         details: None,
+        at_ms: None,
+        duration_ms: None,
+        status: None,
     }
 }
 
