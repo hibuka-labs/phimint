@@ -101,6 +101,7 @@ PackageLocale: en-US
 Publisher: $PUBLISHER
 PublisherUrl: https://github.com/$PUBLISHER
 PublisherSupportUrl: https://github.com/$PUBLISHER/$REPO/issues
+PrivacyUrl: https://hibuka-labs.github.io/$REPO/privacy/
 Author: $PUBLISHER
 PackageName: $REPO
 PackageUrl: https://github.com/$PUBLISHER/$REPO

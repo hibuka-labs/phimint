@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>隐私政策 — phimint</title>
+<meta name="description" content="phimint 隐私政策：CLI 的数据只存在你自己的设备上，prompt 直接发给你自己配置的模型提供商，没有遥测。">
+<link rel="canonical" href="https://hibuka-labs.github.io/phimint/privacy/zh/">
+<link rel="alternate" hreflang="zh-CN" href="https://hibuka-labs.github.io/phimint/privacy/zh/">
+<link rel="alternate" hreflang="en" href="https://hibuka-labs.github.io/phimint/privacy/">
+<link rel="alternate" hreflang="x-default" href="https://hibuka-labs.github.io/phimint/privacy/">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #2b2f2d;
+    --bg-soft:   #303632;
+    --panel:     #373d39;
+    --panel-2:   #3f4541;
+    --line:      #525c56;
+    --line-soft: #414943;
+    --text:      #ecf2ed;
+    --muted:     #a9baaf;
+    --dim:       #84978c;
+    --mint:      #4ade80;
+    --warm-1:    #ff6a3d;
+    --warm-2:    #ffc15e;
+    --on-mint:   #062412;
+    --header-bg: rgba(43, 47, 45, .82);
+    --tag-bg:    rgba(55, 61, 57, .6);
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --sans: "Noto Sans SC", -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --radius: 12px;
+    --wrap: 1120px;
+    color-scheme: dark;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 16px; line-height: 1.85;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--mint); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+
+  header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+    backdrop-filter: blur(14px);
+    background: var(--header-bg);
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .nav { display: flex; align-items: center; gap: 32px; height: 64px; }
+  .logo {
+    font-family: var(--mono); font-weight: 700; font-size: 19px; letter-spacing: .5px;
+    background: linear-gradient(90deg, var(--warm-1), var(--warm-2));
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; color: transparent;
+  }
+  .logo .cursor { -webkit-text-fill-color: var(--mint); color: var(--mint); }
+  .nav-right { margin-left: auto; display: flex; align-items: center; gap: 18px; }
+  .nav-right a { color: var(--muted); font-size: 14px; font-family: var(--mono); }
+  .nav-right a:hover { color: var(--text); text-decoration: none; }
+
+  main { padding: 120px 0 80px; }
+  .doc { max-width: 780px; margin: 0 auto; padding: 0 24px; }
+  .eyebrow { font-family: var(--mono); font-size: 12.5px; color: var(--mint); letter-spacing: 1.5px; text-transform: uppercase; }
+  h1 { font-family: var(--mono); font-size: clamp(30px, 4.5vw, 44px); font-weight: 700; letter-spacing: -1px; margin: 10px 0 6px; }
+  .updated { color: var(--dim); font-family: var(--mono); font-size: 13px; }
+  h2 { font-size: 20px; font-weight: 700; margin: 38px 0 12px; padding-top: 22px; border-top: 1px solid var(--line-soft); }
+  h2:first-of-type { border-top: none; padding-top: 0; }
+  p { color: var(--muted); margin: 0 0 12px; }
+  p strong, li strong { color: var(--text); }
+  ul { margin: 0 0 12px 20px; color: var(--muted); }
+  li { margin-bottom: 6px; }
+  code { font-family: var(--mono); font-size: .9em; color: var(--text); background: var(--panel); border: 1px solid var(--line-soft); border-radius: 6px; padding: 1px 6px; }
+  .summary {
+    margin: 28px 0 8px; padding: 18px 22px;
+    background: var(--tag-bg); border: 1px solid var(--line); border-left: 3px solid var(--mint);
+    border-radius: var(--radius); color: var(--text);
+  }
+  .summary p { color: var(--text); margin: 0; }
+  footer { border-top: 1px solid var(--line-soft); padding: 28px 0; color: var(--dim); font-size: 13.5px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; }
+  footer a { color: var(--muted); }
+  @media (max-width: 640px) { .nav { gap: 12px; } main { padding-top: 96px; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a href="../../" class="logo">phimint<span class="cursor">_</span></a>
+    <div class="nav-right">
+      <a href="../../">首页</a>
+      <a href="https://github.com/hibuka-labs/phimint#readme" target="_blank" rel="noopener">文档</a>
+      <a href="../" hreflang="en">EN</a>
+      <a href="https://github.com/hibuka-labs/phimint" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main>
+<article class="doc">
+  <div class="eyebrow">Privacy Policy</div>
+  <h1>phimint 隐私政策</h1>
+  <p class="updated">2027 年 1 月 2 日生效 · 适用于 phimint 软件及本站（hibuka-labs.github.io/phimint）</p>
+
+  <div class="summary">
+    <p><strong>一段话版本：</strong>phimint 是 hibuka-labs 发布的本地命令行程序。你的配置、API key、会话和历史都留在你自己设备的 <code>~/.phimint/</code> 里。运行时，你交给它的 prompt 和工作区上下文会通过 HTTPS 直接发给你<em>自己</em>配置的模型提供商，适用<em>对方</em>的隐私政策。hibuka-labs 没有任何服务器接收、转发或存储你的 prompt、凭据或数据，phimint 也不含任何遥测。</p>
+  </div>
+
+  <h2>1. 适用范围</h2>
+  <p>本政策适用于 phimint 软件（经本项目 release、Homebrew、Scoop、npm、winget 安装，或由源码构建）以及项目站点 <a href="https://hibuka-labs.github.io/phimint/">hibuka-labs.github.io/phimint</a>。不适用于你自行连接的模型提供商，也不适用于你通过 phimint 调用的其他第三方服务。</p>
+
+  <h2>2. phimint 在你设备上存了什么</h2>
+  <p>phimint 写入的所有文件都在 <code>~/.phimint/</code> 下（Windows 为 <code>%USERPROFILE%\.phimint\</code>）：</p>
+  <ul>
+    <li><code>config.json</code> — 你的配置，含模型提供商的 <code>api_key</code> 和 <code>base_url</code>，明文保存在你自己的用户目录下。</li>
+    <li><code>sessions/&lt;id&gt;/</code> — 会话转录、工具输出与诊断记录。</li>
+    <li><code>history/</code> — 供回溯用的 prompt 历史。</li>
+    <li><code>approvals.json</code> — 你授予过的批准记录。</li>
+    <li>运行时写入的日志与缓存。</li>
+  </ul>
+  <p>这些文件不会自行离开你的设备，也不会同步到 hibuka-labs 或它运营的任何服务。</p>
+
+  <h2>3. phimint 会向网络发送什么</h2>
+  <p><strong>发往你的模型提供商。</strong>为了完成工作，phimint 会把当前这一轮的请求——你的 prompt、它选中的仓库/工作区上下文、工具结果，以及你的 API key（作为提供商的鉴权头）——通过 HTTPS 直接发往 <code>config.json</code> 里配置的 endpoint。这个 endpoint 就是你选择的提供商，例如 Anthropic、OpenAI、DeepSeek、任何 OpenAI 兼容网关或本地模型服务。就你和 hibuka-labs 之间而言，这些流量直达提供商；hibuka-labs 不接收、不中转、不存储。提供商如何处理与保留这些数据，适用该提供商自己的隐私政策。</p>
+  <p><strong>更新检查。</strong>检查新版本时，phimint 会向项目的 GitHub release 元数据（以及你配置的镜像）发一次 HTTPS 请求。该请求不含任何个人数据或工作区内容，可在 <code>config.json</code> 的 <code>update</code> 段关闭。</p>
+  <p><strong>你主动调用的工具。</strong>使用 web-fetch 工具时，phimint 会请求你给出的那个 URL。除此之外不会代你发起其他网络请求。</p>
+
+  <h2>4. 凭据</h2>
+  <p>API key 只存在你自己放的地方：<code>~/.phimint/config.json</code>，或通过 <code>PHIMINT_API_KEY</code> / <code>--api-key</code> 为某一次运行提供（只在内存中使用，绝不落盘）。它只会发给你配置的那个提供商 endpoint。hibuka-labs 不会收到或保存它，<code>phimint config show</code> 也只会以掩码形式显示。</p>
+
+  <h2>5. 保留与删除</h2>
+  <p>hibuka-labs 不运营任何存储你的数据的服务，因此服务端没有可保留、需删除的内容。本地数据完全由你控制：<code>phimint uninstall</code> 会移除程序与 <code>~/.phimint/</code>（含 API key、会话、历史、批准记录；加 <code>--keep-data</code> 则保留），你也可以随时手动删除其中任何一个文件。已经发给模型提供商的数据，按其政策在该提供商处保留与删除，你可以直接向对方行使相关权利。</p>
+
+  <h2>6. 追踪与分析</h2>
+  <p>phimint 程序内没有任何遥测、崩溃上报或使用统计。本站是通过 GitHub Pages 发布的静态站点：不设 cookie、不跑追踪脚本、不收集个人数据。若未来在站点启用聚合统计，将是无 cookie 的，并且会先在本页说明再上线。</p>
+
+  <h2>7. 政策变更</h2>
+  <p>任何变更都会发布在本页并更新生效日期，修订记录可在项目 git 历史中查看。实质性变更（新增数据类别或新的接收方）会在 release notes 中明确标出。</p>
+
+  <h2>8. 联系</h2>
+  <p>关于本政策或 phimint 的数据处理：<a href="mailto:phimint@hibuka.com">phimint@hibuka.com</a>，或在 <a href="https://github.com/hibuka-labs/phimint/issues" target="_blank" rel="noopener">github.com/hibuka-labs/phimint/issues</a> 提 issue。</p>
+</article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>© 2026 phimint · MIT OR Apache-2.0 · hibuka-labs</div>
+    <div><a href="../../">首页</a> · <a href="../" hreflang="en">English</a> · <a href="https://github.com/hibuka-labs/phimint/blob/main/PRIVACY.md" target="_blank" rel="noopener">PRIVACY.md</a></div>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -19,4 +19,22 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://hibuka-labs.github.io/phimint/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://hibuka-labs.github.io/phimint/"/>
   </url>
+  <url>
+    <loc>https://hibuka-labs.github.io/phimint/privacy/</loc>
+    <lastmod>2027-01-02</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.3</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://hibuka-labs.github.io/phimint/privacy/zh/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://hibuka-labs.github.io/phimint/privacy/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://hibuka-labs.github.io/phimint/privacy/"/>
+  </url>
+  <url>
+    <loc>https://hibuka-labs.github.io/phimint/privacy/zh/</loc>
+    <lastmod>2027-01-02</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.3</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://hibuka-labs.github.io/phimint/privacy/zh/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://hibuka-labs.github.io/phimint/privacy/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://hibuka-labs.github.io/phimint/privacy/"/>
+  </url>
 </urlset>

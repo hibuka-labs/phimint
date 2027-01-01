@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy — phimint</title>
+<meta name="description" content="phimint privacy policy: the CLI stores its data on your device only, sends prompts to the model provider you configure, and keeps no telemetry.">
+<link rel="canonical" href="https://hibuka-labs.github.io/phimint/privacy/">
+<link rel="alternate" hreflang="zh-CN" href="https://hibuka-labs.github.io/phimint/privacy/zh/">
+<link rel="alternate" hreflang="en" href="https://hibuka-labs.github.io/phimint/privacy/">
+<link rel="alternate" hreflang="x-default" href="https://hibuka-labs.github.io/phimint/privacy/">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #2b2f2d;
+    --bg-soft:   #303632;
+    --panel:     #373d39;
+    --panel-2:   #3f4541;
+    --line:      #525c56;
+    --line-soft: #414943;
+    --text:      #ecf2ed;
+    --muted:     #a9baaf;
+    --dim:       #84978c;
+    --mint:      #4ade80;
+    --warm-1:    #ff6a3d;
+    --warm-2:    #ffc15e;
+    --on-mint:   #062412;
+    --header-bg: rgba(43, 47, 45, .82);
+    --tag-bg:    rgba(55, 61, 57, .6);
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --sans: "Noto Sans SC", -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --radius: 12px;
+    --wrap: 1120px;
+    color-scheme: dark;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 16px; line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--mint); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+
+  header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+    backdrop-filter: blur(14px);
+    background: var(--header-bg);
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .nav { display: flex; align-items: center; gap: 32px; height: 64px; }
+  .logo {
+    font-family: var(--mono); font-weight: 700; font-size: 19px; letter-spacing: .5px;
+    background: linear-gradient(90deg, var(--warm-1), var(--warm-2));
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; color: transparent;
+  }
+  .logo .cursor { -webkit-text-fill-color: var(--mint); color: var(--mint); }
+  .nav-right { margin-left: auto; display: flex; align-items: center; gap: 18px; }
+  .nav-right a { color: var(--muted); font-size: 14px; font-family: var(--mono); }
+  .nav-right a:hover { color: var(--text); text-decoration: none; }
+
+  main { padding: 120px 0 80px; }
+  .doc { max-width: 780px; margin: 0 auto; padding: 0 24px; }
+  .eyebrow { font-family: var(--mono); font-size: 12.5px; color: var(--mint); letter-spacing: 1.5px; text-transform: uppercase; }
+  h1 { font-family: var(--mono); font-size: clamp(30px, 4.5vw, 44px); font-weight: 700; letter-spacing: -1px; margin: 10px 0 6px; }
+  .updated { color: var(--dim); font-family: var(--mono); font-size: 13px; }
+  h2 { font-size: 20px; font-weight: 700; margin: 38px 0 12px; padding-top: 22px; border-top: 1px solid var(--line-soft); }
+  h2:first-of-type { border-top: none; padding-top: 0; }
+  p { color: var(--muted); margin: 0 0 12px; }
+  p strong, li strong { color: var(--text); }
+  ul { margin: 0 0 12px 20px; color: var(--muted); }
+  li { margin-bottom: 6px; }
+  code { font-family: var(--mono); font-size: .9em; color: var(--text); background: var(--panel); border: 1px solid var(--line-soft); border-radius: 6px; padding: 1px 6px; }
+  .summary {
+    margin: 28px 0 8px; padding: 18px 22px;
+    background: var(--tag-bg); border: 1px solid var(--line); border-left: 3px solid var(--mint);
+    border-radius: var(--radius); color: var(--text);
+  }
+  .summary p { color: var(--text); margin: 0; }
+  footer { border-top: 1px solid var(--line-soft); padding: 28px 0; color: var(--dim); font-size: 13.5px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; }
+  footer a { color: var(--muted); }
+  @media (max-width: 640px) { .nav { gap: 12px; } main { padding-top: 96px; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a href="../" class="logo">phimint<span class="cursor">_</span></a>
+    <div class="nav-right">
+      <a href="../">Home</a>
+      <a href="https://github.com/hibuka-labs/phimint#readme" target="_blank" rel="noopener">Docs</a>
+      <a href="zh/" hreflang="zh-CN">中文</a>
+      <a href="https://github.com/hibuka-labs/phimint" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main>
+<article class="doc">
+  <div class="eyebrow">Privacy Policy</div>
+  <h1>phimint privacy policy</h1>
+  <p class="updated">Effective 2 January 2027 · applies to phimint and this website (hibuka-labs.github.io/phimint)</p>
+
+  <div class="summary">
+    <p><strong>In one paragraph:</strong> phimint is a local command-line application published by hibuka-labs. Your settings, API key, sessions and history stay on your own device at <code>~/.phimint/</code>. When you run phimint, the prompts and workspace context you give it are sent over HTTPS to the model provider <em>you</em> configured, under <em>their</em> privacy policy. hibuka-labs has no servers that receive, proxy or store your prompts, credentials or data, and phimint carries no telemetry.</p>
+  </div>
+
+  <h2>1. Scope</h2>
+  <p>This policy covers the phimint application (installed from this project's releases, Homebrew, Scoop, npm, winget or built from source) and the project website at <a href="https://hibuka-labs.github.io/phimint/">hibuka-labs.github.io/phimint</a>. It does not cover the model provider you choose to connect to, or any other third-party service you invoke through phimint.</p>
+
+  <h2>2. What phimint stores on your device</h2>
+  <p>phimint keeps everything it writes under <code>~/.phimint/</code> (on Windows <code>%USERPROFILE%\.phimint\</code>):</p>
+  <ul>
+    <li><code>config.json</code> — your settings, including the <code>api_key</code> for your model provider and the provider's <code>base_url</code>, in plain text, readable only by you.</li>
+    <li><code>sessions/&lt;id&gt;/</code> — session transcripts, tool output and diagnostics recorded while you work.</li>
+    <li><code>history/</code> — your prompt history for recall.</li>
+    <li><code>approvals.json</code> — the approvals you have granted.</li>
+    <li>logs and caches written by the agent runtime.</li>
+  </ul>
+  <p>These files never leave your device on their own. They are not synchronised to hibuka-labs or to any service operated by hibuka-labs.</p>
+
+  <h2>3. What phimint sends over the network</h2>
+  <p><strong>To your model provider.</strong> To do its job, phimint sends the request it is working on — your prompt, the repository and workspace context it selected for that turn, tool results, and your API key (as the provider's authentication header) — directly over HTTPS to the endpoint configured in your <code>config.json</code>. That endpoint is whichever provider you chose: for example Anthropic, OpenAI, DeepSeek, an OpenAI-compatible gateway, or a local model server. As between you and hibuka-labs, that traffic goes straight to the provider; hibuka-labs does not receive, relay or store it. The provider's own privacy policy governs how it processes and retains that data.</p>
+  <p><strong>Update check.</strong> When phimint checks for a new release it makes an HTTPS request to the project's release metadata on GitHub (and, if you configured them, a mirror). That request carries no personal data and no workspace content; it can be turned off in the <code>update</code> section of <code>config.json</code>.</p>
+  <p><strong>Tools you invoke.</strong> If you use the web-fetch tool, phimint fetches the URL you gave it. No other network requests are made on your behalf.</p>
+
+  <h2>4. Credentials</h2>
+  <p>Your API key is stored only where you put it: in <code>~/.phimint/config.json</code>, or supplied for one run via <code>PHIMINT_API_KEY</code> / <code>--api-key</code> (used in memory and never written to disk). It is sent only to the provider endpoint you configured. hibuka-labs never receives or stores it, and <code>phimint config show</code> prints it masked.</p>
+
+  <h2>5. Retention and deletion</h2>
+  <p>hibuka-labs operates no service that stores data about you, so there is nothing for us to retain or to delete on your behalf. You control local data completely: <code>phimint uninstall</code> removes the binary and <code>~/.phimint/</code> (config including the API key, sessions, history and approvals; pass <code>--keep-data</code> to keep it), or you can delete any of those files at any time. Data already sent to your model provider is retained and deleted according to that provider's policy, which you can exercise with them directly.</p>
+
+  <h2>6. Tracking and analytics</h2>
+  <p>The phimint application contains no telemetry, no crash reporting and no usage analytics. This website is a static site published through GitHub Pages: it sets no cookies, runs no tracking scripts and collects no personal data. If aggregate analytics are ever enabled on the site, they will be cookieless and this page will say so before the change takes effect.</p>
+
+  <h2>7. Changes to this policy</h2>
+  <p>Any change is published on this page with a new effective date; the revision history is visible in the project's git history. Material changes — a new category of data or a new recipient — will be called out in the release notes.</p>
+
+  <h2>8. Contact</h2>
+  <p>Questions about this policy or how phimint handles data: <a href="mailto:phimint@hibuka.com">phimint@hibuka.com</a>, or open an issue at <a href="https://github.com/hibuka-labs/phimint/issues" target="_blank" rel="noopener">github.com/hibuka-labs/phimint/issues</a>.</p>
+</article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>© 2026 phimint · MIT OR Apache-2.0 · hibuka-labs</div>
+    <div><a href="../">Home</a> · <a href="zh/" hreflang="zh-CN">中文</a> · <a href="https://github.com/hibuka-labs/phimint/blob/main/PRIVACY.md" target="_blank" rel="noopener">PRIVACY.md</a></div>
+  </div>
+</footer>
+
+</body>
+</html>
