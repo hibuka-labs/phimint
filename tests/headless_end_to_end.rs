@@ -228,22 +228,50 @@ async fn one_turn_writes_the_three_bookkeeping_files() {
 /// bookkeeping drops the tool round, or the run never reaches its final text.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_tool_round_is_counted_and_still_ends_idle() {
+    let fixture = tempfile::tempdir().unwrap();
+    let file = fixture.path().join("hello.txt");
+    std::fs::write(&file, "hi").unwrap();
     let provider = Arc::new(ScriptedProvider::new(vec![
-        tool_call("call_1", "ListFiles", json!({"path": "."})),
-        final_text("listed"),
+        tool_call("call_1", "Read", json!({"path": file.to_str().unwrap()})),
+        final_text("read it"),
     ]));
     let (agent, ctx, session, _ws, _base) = boot(provider, "headless-e2e-tool", None).await;
 
     let outcome =
-        phi_agent_tui::run_headless(agent, session, &ctx, "Phimint", "list files", None).await;
+        phi_agent_tui::run_headless(agent, session, &ctx, "Phimint", "read the file", None).await;
 
     assert_eq!(outcome.finish_reason, phi_agent_tui::HeadlessFinish::Idle);
-    assert_eq!(outcome.tool_calls, 1, "one tool call counted");
     let messages = std::fs::read_to_string(ctx.session_dir.join("messages.jsonl")).unwrap();
     assert!(
         messages.contains("\"Tool\""),
         "tool result persisted: {messages}"
     );
+    assert!(
+        !messages.contains("not registered"),
+        "the tool must really execute (a not-found round proves nothing): {messages}"
+    );
+
+    // 冒烟点 3（自动化）: the turn log's tool events carry their own time —
+    // timestamp/duration_ms/status land on tool_call_finished.
+    let turn_log = std::fs::read_to_string(ctx.session_dir.join("turn_001.jsonl")).unwrap();
+    let finished = turn_log
+        .lines()
+        .find(|l| l.contains("\"tool_call_finished\""))
+        .unwrap_or_else(|| panic!("the tool round leaves a finished row; log:\n{turn_log}"));
+    let v: serde_json::Value = serde_json::from_str(finished).unwrap();
+    assert!(
+        v["timestamp"].as_str().is_some(),
+        "finished row carries its time: {finished}"
+    );
+    assert!(
+        v["duration_ms"].is_number(),
+        "finished row carries the wall duration: {finished}"
+    );
+    assert_eq!(
+        v["status"], "ok",
+        "finished row names its status: {finished}"
+    );
+    assert_eq!(outcome.tool_calls, 1, "one tool call counted");
 }
 
 /// protects: a wall-clock deadline cancels the run and reports `timeout`, and
