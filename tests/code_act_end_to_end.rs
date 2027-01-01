@@ -498,6 +498,27 @@ async fn the_file_chain_lands_whole_in_one_step_with_no_code_cell_in_the_menu() 
         8,
         "every rename must be on the ledger:\n{rows}"
     );
+
+    // 冒烟点 1（自动化）: the act road's metrics stream lives beside the
+    // journal — one step row per executed cell, the worker's up row, and
+    // the cell's own duration.
+    let session_dir = base.path().join("sessions").join(&session_id);
+    let metrics =
+        std::fs::read_to_string(session_dir.join("cell_metrics.jsonl")).unwrap_or_default();
+    assert_eq!(
+        metrics.matches("\"kind\":\"step\"").count(),
+        1,
+        "one executed step = one step row at cell_metrics.jsonl:\n{metrics}"
+    );
+    assert_eq!(
+        metrics.matches("\"kind\":\"cell\"").count(),
+        1,
+        "the step's cell gets its duration row:\n{metrics}"
+    );
+    assert!(
+        metrics.contains("\"event\":\"up\""),
+        "the worker's spawn is on the stream:\n{metrics}"
+    );
     let seen = provider.request_text();
     assert!(
         seen.contains(&grand.to_string()),
