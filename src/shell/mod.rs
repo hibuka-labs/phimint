@@ -5,6 +5,7 @@
 pub mod bang;
 pub mod browser_face;
 pub mod canvas_host;
+pub mod cell_stats;
 pub mod click_mailbox;
 pub mod commands;
 pub mod context_rotation;
