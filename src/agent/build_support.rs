@@ -90,13 +90,39 @@ struct CodeDiagnosticsProbe {
 
 impl phi_kernel_tools::file::DiagnosticsProbe for CodeDiagnosticsProbe {
     fn probe(&self, path: &Path) -> Option<String> {
-        let language_id = code_intel::lang::lsp_language_id(&path.to_string_lossy())?;
-        let client = self.manager.client_for(path)?;
-        let content = std::fs::read_to_string(path).ok()?;
+        // One canonical alias per document end-to-end. The Edit tool reports
+        // whichever alias the model used (write mode keeps `/tmp/…`, replace
+        // mode canonicalizes to `/private/tmp/…` on macOS) and the LSP driver
+        // keys its open-docs by the synced path — mixed aliases would open one
+        // document twice and route a re-sync away from its close-artifact
+        // marker (reopen degrading to open).
+        let path = &crate::agent::diagnostics_push::key(path);
+        let Some(language_id) = code_intel::lang::lsp_language_id(&path.to_string_lossy()) else {
+            tracing::info!(path = %path.display(), "code-check probe: unsupported language — silent");
+            return None;
+        };
+        let Some(client) = self.manager.client_for(path) else {
+            tracing::info!(path = %path.display(), "code-check probe: no language server on PATH — silent");
+            return None;
+        };
+        let content = match std::fs::read_to_string(path) {
+            Ok(content) => content,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // The file is gone — its findings cannot outlive it.
+                crate::agent::diagnostics_push::clear_pending(path);
+                tracing::info!(path = %path.display(), "code-check probe: file gone — stale findings retracted");
+                return None;
+            }
+            Err(e) => {
+                tracing::warn!(path = %path.display(), error = %e, "code-check probe: cannot read file — silent");
+                return None;
+            }
+        };
         // The file changed: stale pending findings from the previous version
         // must not outlive the edit that may have fixed them.
         crate::agent::diagnostics_push::clear_pending(path);
         client.sync(path, &content, language_id);
+        tracing::info!(path = %path.display(), language_id, "code-check probe: synced");
         None
     }
 }
@@ -675,7 +701,11 @@ mod tests {
             "the probe queues the sync and never answers synchronously"
         );
         let client = manager.client_for(&code).expect("spec resolves");
-        assert_eq!(client.awaiting_publish(), vec![code.clone()]);
+        assert_eq!(
+            client.awaiting_publish(),
+            vec![std::fs::canonicalize(&code).expect("canonical")],
+            "the probe syncs under the document's canonical alias"
+        );
 
         let text = root.join("notes.txt");
         std::fs::write(&text, "hello\n").unwrap();

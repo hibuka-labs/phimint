@@ -28,6 +28,17 @@ use std::sync::Mutex;
 
 use code_intel::lsp::{DiagnosticEntry, Severity};
 
+/// One ledger key per document, whatever alias reports it. The server echoes
+/// paths through `file://` URIs and some canonicalize on their side, so the
+/// same file can arrive as `/tmp/x.py` (the Edit target) and `/private/tmp/x.py`
+/// (the publish) — two keys mean one file queued twice and `clear_pending`
+/// missing both. Canonicalize when the file exists; fall back to the raw path.
+/// Shared with the probe so the sync path, the ledger key and the server's
+/// URI all name the document the same way.
+pub(crate) fn key(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// At most this many diagnostic rows ride one notice (the header keeps the
 /// true totals).
 const MAX_LINES: usize = 8;
@@ -83,21 +94,35 @@ fn actionable(entries: &[DiagnosticEntry]) -> Vec<DiagnosticEntry> {
 /// delivered fingerprint for that file (the file is clean again). An answer
 /// identical to what the model last received is an echo and is dropped.
 pub fn publish(path: &Path, entries: &[DiagnosticEntry], workspace_root: &Path) {
+    let path = key(path);
+    let workspace_root = key(workspace_root);
     let active = actionable(entries);
     let mut ledger = LEDGER.lock().expect("push ledger poisoned");
     if active.is_empty() {
-        ledger.pending.remove(path);
-        ledger.last_delivered.remove(path);
+        ledger.pending.remove(&path);
+        ledger.last_delivered.remove(&path);
+        tracing::debug!(path = %path.display(), "code-check: clean answer — pending retracted");
         return;
     }
-    if ledger.last_delivered.get(path) == Some(&active) {
-        ledger.pending.remove(path);
+    if ledger.last_delivered.get(&path) == Some(&active) {
+        ledger.pending.remove(&path);
+        tracing::debug!(path = %path.display(), "code-check: identical echo suppressed");
         return;
     }
+    let errors = active
+        .iter()
+        .filter(|e| e.severity == Severity::Error)
+        .count();
+    tracing::info!(
+        path = %path.display(),
+        errors,
+        warnings = active.len() - errors,
+        "code-check: findings queued"
+    );
     ledger.pending.insert(
-        path.to_path_buf(),
+        path,
         PendingFile {
-            workspace_root: workspace_root.to_path_buf(),
+            workspace_root,
             entries: active,
         },
     );
@@ -107,11 +132,13 @@ pub fn publish(path: &Path, entries: &[DiagnosticEntry], workspace_root: &Path) 
 /// version so a stale notice cannot outlive the fix attempt. The delivered
 /// fingerprint stays, so an unchanged re-publish does not re-notify.
 pub fn clear_pending(path: &Path) {
+    let path = key(path);
+    tracing::debug!(path = %path.display(), "code-check: stale pending cleared on edit");
     LEDGER
         .lock()
         .expect("push ledger poisoned")
         .pending
-        .remove(path);
+        .remove(&path);
 }
 
 /// The LSP manager's publish hook: relay every server answer (empty ones
@@ -123,8 +150,9 @@ pub fn publish_hook(workspace_root: PathBuf) -> code_intel::lsp::PublishHook {
 }
 
 /// Drain pending findings into one model-facing notice, one-shot. Returns
-/// `None` when nothing new is pending.
-pub fn take_line() -> Option<String> {
+/// `None` when nothing new is pending. `leg` names the delivery band
+/// (`hint-band` / `turn-end` / `late`) for the delivery log line.
+pub fn take_line(leg: &str) -> Option<String> {
     let mut ledger = LEDGER.lock().expect("push ledger poisoned");
     let pending = std::mem::take(&mut ledger.pending);
     let mut fresh: Vec<(PathBuf, PendingFile)> = Vec::new();
@@ -141,6 +169,8 @@ pub fn take_line() -> Option<String> {
     for (path, file) in fresh {
         ledger.last_delivered.insert(path, file.entries);
     }
+    drop(ledger);
+    tracing::info!(leg, notice = %line, "code-check: notice delivered");
     Some(line)
 }
 
@@ -251,7 +281,7 @@ impl Default for PushRescueMiddleware {
 #[async_trait::async_trait]
 impl agent_base::Middleware for PushRescueMiddleware {
     async fn on_pre_llm(&self, ctx: &mut agent_base::PreLlmCtx) -> agent_base::AgentResult<()> {
-        let Some(line) = take_line() else {
+        let Some(line) = take_line("late") else {
             return Ok(());
         };
         // Prompt-cache discipline: the notice is volatile, so it appends at
@@ -270,7 +300,7 @@ impl agent_base::Middleware for PushRescueMiddleware {
         if ctx.has_action_intent() || ctx.follow_up_message.is_some() {
             return Ok(());
         }
-        if let Some(line) = take_line() {
+        if let Some(line) = take_line("turn-end") {
             ctx.follow_up_message = Some(format!("[code-check] {NOTICE_HEADER}\n{line}"));
         }
         Ok(())
@@ -377,7 +407,7 @@ mod tests {
             ],
             root,
         );
-        let line = take_line().expect("the batch must deliver");
+        let line = take_line("test").expect("the batch must deliver");
         assert!(
             line.contains("Code check: 1 error(s), 1 warning(s) in `loading.rs`:"),
             "{line}"
@@ -395,7 +425,7 @@ mod tests {
             !line.contains("Diagnostics") && !line.contains("LSP"),
             "{line}"
         );
-        assert!(take_line().is_none(), "one batch, one line");
+        assert!(take_line("test").is_none(), "one batch, one line");
     }
 
     /// protects: the echo suppression (negative probe, both teeth) — a
@@ -408,11 +438,11 @@ mod tests {
         let root = Path::new("/w");
         let path = Path::new("/w/a.rs");
         publish(path, &[err(1, "broken")], root);
-        assert!(take_line().is_some(), "the first answer delivers");
+        assert!(take_line("test").is_some(), "the first answer delivers");
         publish(path, &[err(1, "broken")], root);
-        assert!(take_line().is_none(), "the echo must not re-deliver");
+        assert!(take_line("test").is_none(), "the echo must not re-deliver");
         publish(path, &[err(2, "still broken")], root);
-        assert!(take_line().is_some(), "changed findings must deliver");
+        assert!(take_line("test").is_some(), "changed findings must deliver");
     }
 
     /// protects: clean answers retract stale pending findings and clear the
@@ -427,20 +457,20 @@ mod tests {
         publish(path, &[err(1, "broken")], root);
         publish(path, &[], root);
         assert!(
-            take_line().is_none(),
+            take_line("test").is_none(),
             "clean answer retracts the pending notice"
         );
 
         publish(path, &[err(1, "broken")], root);
         assert!(
-            take_line().is_some(),
+            take_line("test").is_some(),
             "the first delivery clears the echo key"
         );
-        assert!(take_line().is_none());
+        assert!(take_line("test").is_none());
         publish(path, &[], root);
         publish(path, &[err(1, "broken")], root);
         assert!(
-            take_line().is_some(),
+            take_line("test").is_some(),
             "a clean answer resets the fingerprint so a regression delivers"
         );
     }
@@ -454,12 +484,18 @@ mod tests {
         let path = Path::new("/w/a.rs");
         publish(path, &[err(1, "old error")], root);
         clear_pending(path);
-        assert!(take_line().is_none(), "the edit retracts the stale notice");
+        assert!(
+            take_line("test").is_none(),
+            "the edit retracts the stale notice"
+        );
 
         publish(path, &[err(1, "old error")], root);
-        assert!(take_line().is_some(), "after a real delivery...");
+        assert!(take_line("test").is_some(), "after a real delivery...");
         publish(path, &[err(1, "old error")], root);
-        assert!(take_line().is_none(), "...the same wave stays suppressed");
+        assert!(
+            take_line("test").is_none(),
+            "...the same wave stays suppressed"
+        );
     }
 
     /// protects: multiple files share one notice with per-file relative rows
@@ -471,7 +507,7 @@ mod tests {
         let root = Path::new("/w");
         publish(Path::new("/w/a.rs"), &[err(1, "first")], root);
         publish(Path::new("/w/src/b.rs"), &[warn(3, "second")], root);
-        let line = take_line().expect("two files deliver together");
+        let line = take_line("test").expect("two files deliver together");
         assert!(
             line.contains("Code check: 1 error(s), 1 warning(s) in 2 files:"),
             "{line}"
@@ -491,11 +527,48 @@ mod tests {
         let _g = test_guard();
         let entries: Vec<_> = (1..=12).map(|i| err(i, "bad")).collect();
         publish(Path::new("/w/a.rs"), &entries, Path::new("/w"));
-        let line = take_line().expect("deliver");
+        let line = take_line("test").expect("deliver");
         assert!(line.contains("12 error(s)"), "{line}");
         assert!(line.contains("...(+4 more)"), "{line}");
         assert_eq!(line.matches("a.rs:").count(), MAX_LINES, "{line}");
         assert!(line.chars().count() <= MAX_CHARS + 64, "{line}");
+    }
+
+    /// protects: one document has one ledger key no matter which alias reports
+    /// it (macOS `/tmp` ↔ `/private/tmp` style symlinks). fails_when: the same
+    /// file queues twice under two keys, or an edit through one alias leaves
+    /// the other's stale pending alive.
+    #[cfg(unix)]
+    #[test]
+    fn symlink_aliases_of_one_file_share_one_ledger_key() {
+        let _g = test_guard();
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("phimint-push-alias-{nonce}"));
+        let real = dir.join("real");
+        let alias = dir.join("alias");
+        std::fs::create_dir_all(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        std::fs::write(real.join("a.rs"), "x").unwrap();
+
+        // Both aliases queue as one file: one coalesced notice, relative path.
+        publish(&real.join("a.rs"), &[err(1, "broken")], &real);
+        let line = take_line("test").expect("delivers once");
+        assert!(line.contains("in `a.rs`"), "{line}");
+        assert!(!line.contains("2 files"), "{line}");
+
+        // An echo through the alias stays suppressed ...
+        publish(&alias.join("a.rs"), &[err(1, "broken")], &real);
+        assert!(take_line("test").is_none(), "alias echo suppressed");
+
+        // ... and an edit through the alias clears the real path's pending.
+        publish(&real.join("a.rs"), &[err(2, "worse")], &real);
+        clear_pending(&alias.join("a.rs"));
+        assert!(take_line("test").is_none(), "one key, one retraction");
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// protects: the LSP manager's hook is the real ingress — entries land
@@ -508,13 +581,13 @@ mod tests {
         let hook = publish_hook(PathBuf::from("/w"));
         let path = Path::new("/w/src/a.rs");
         hook(path, &[err(2, "bad")]);
-        let line = take_line().expect("the hook queues the findings");
+        let line = take_line("test").expect("the hook queues the findings");
         assert!(line.contains("src/a.rs:2:1  error  bad"), "{line}");
 
         hook(path, &[err(3, "worse")]);
         hook(path, &[]);
         assert!(
-            take_line().is_none(),
+            take_line("test").is_none(),
             "the clean answer retracts the pending notice"
         );
     }
@@ -532,7 +605,7 @@ mod tests {
             ],
             Path::new("/w"),
         );
-        assert!(take_line().is_none());
+        assert!(take_line("test").is_none());
     }
 
     /// protects: the turn-end fallback — a text-only turn end carries the
@@ -568,7 +641,7 @@ mod tests {
         mw.on_post_llm(&mut c).await.unwrap();
         assert!(c.follow_up_message.is_none());
         assert!(
-            take_line().is_some(),
+            take_line("test").is_some(),
             "the pending notice survives for the hint band"
         );
     }

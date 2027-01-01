@@ -457,7 +457,7 @@ impl ToolPolicy for TriggerPolicy {
         _ctx: &ToolContext,
     ) -> Option<String> {
         let mount = self.pending_hint.lock().expect("hint lock poisoned").take();
-        let rescue = crate::agent::diagnostics_push::take_line();
+        let rescue = crate::agent::diagnostics_push::take_line("hint-band");
         match (mount, rescue) {
             (Some(m), Some(r)) => Some(format!("{m}\n{r}")),
             (Some(m), None) => Some(m),
