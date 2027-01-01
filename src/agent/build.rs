@@ -1,6 +1,8 @@
 use super::code_road::RootMarkedIds;
 #[cfg(feature = "code-exec")]
-use super::code_road::{CellSessions, CodeRoadEngine, code_artifacts_dir, code_exec_journal};
+use super::code_road::{
+    CellSessions, CodeRoadEngine, code_artifacts_dir, code_cell_telemetry, code_exec_journal,
+};
 use super::prompt::{compose_system_prompt_for_style_guarded, token_budget_suffix};
 use super::spill::HubSpillSink;
 use super::subagents::child_multi_agent_config;
@@ -284,7 +286,12 @@ pub async fn build_with_code_exec(
                     .with_policy(ConsentPolicy::tool_road())
                     .with_limits(limits)
                     .with_ns(PhiNsShell::builtin())
-                    .with_artifacts(code_artifacts_dir(scope));
+                    .with_artifacts(code_artifacts_dir(scope))
+                    .with_telemetry(code_cell_telemetry(
+                        &scope.session_dir(),
+                        "cell_metrics.jsonl",
+                        "tool",
+                    ));
                 // desk.* unmounted — see the note at the factory above.
                 // The consent bridge: a held device action reaches the human
                 // through the product's approval popup — the same queue, mode
@@ -330,6 +337,11 @@ pub async fn build_with_code_exec(
                     .with_limits(limits)
                     .with_ns(PhiNsShell::builtin())
                     .with_artifacts(code_artifacts_dir(scope))
+                    .with_telemetry(code_cell_telemetry(
+                        &scope.session_dir(),
+                        "cell_metrics.jsonl",
+                        "act",
+                    ))
                     .with_interaction(bridge.clone());
                 // desk.* unmounted — see the note at the factory above.
                 Some(CodeRoadEngine::Act {

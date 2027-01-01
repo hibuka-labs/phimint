@@ -1,5 +1,7 @@
 use super::*;
 #[cfg(feature = "code-exec")]
+use phi_agent::code_cell::TelemetryHandle;
+#[cfg(feature = "code-exec")]
 use std::path::Path;
 
 /// The code-exec engine's journal for this session's artifacts (M2/M3): one
@@ -17,6 +19,22 @@ pub(super) fn code_exec_journal(scope: &SessionScope) -> Result<JournalHandle> {
 #[cfg(feature = "code-exec")]
 pub(super) fn code_artifacts_dir(scope: &SessionScope) -> PathBuf {
     scope.session_dir().join("captures")
+}
+
+/// The metrics stream beside the journal: `cell_metrics.jsonl` (root) /
+/// `cell_metrics-<id>.jsonl` (sub-agent) — one stream per resident session,
+/// mirroring `CellSessions::journal_name`. `road` tags every row (tool /
+/// act / js). A sink that cannot open degrades to in-memory: observability
+/// never blocks a session.
+#[cfg(feature = "code-exec")]
+pub(super) fn code_cell_telemetry(dir: &Path, file_name: &str, road: &str) -> TelemetryHandle {
+    match phi_agent::code_cell::FileTelemetry::open(dir.join(file_name), road) {
+        Ok(sink) => TelemetryHandle::new(Box::new(sink)),
+        Err(e) => {
+            tracing::warn!(error = %e, "cell metrics sink unavailable; keeping metrics in memory");
+            TelemetryHandle::new(Box::new(phi_agent::code_cell::MemTelemetry::default()))
+        }
+    }
 }
 
 /// Handover gate for the startup probe's host executor.
@@ -139,6 +157,16 @@ impl CellSessions {
         }
     }
 
+    /// `cell_metrics.jsonl` / `cell_metrics-<id>.jsonl` — the metrics
+    /// stream mirrors the journal's one-stream-per-session split.
+    pub(super) fn metrics_name(session: &SessionId) -> String {
+        if Self::is_root(session) {
+            "cell_metrics.jsonl".to_string()
+        } else {
+            format!("cell_metrics-{}.jsonl", session.id)
+        }
+    }
+
     /// `captures/` for the host, `captures-<id>/` for a sub-agent — the
     /// artifact store mirrors the journal's one-stream-per-session split.
     /// It must: every store mints its own `art_` ids from its own counter,
@@ -168,6 +196,7 @@ impl SessionFactory<PythonWorker> for CellSessions {
         // switch may have re-pointed the scope since the agent was built.
         let session_dir = self.scope.session_dir();
         let journal_path = session_dir.join(Self::journal_name(session));
+        let metrics_name = Self::metrics_name(session);
         let artifacts_path = session_dir.join(Self::captures_name(session));
         let limits = self.limits;
         let probe = Arc::clone(&self.probe);
@@ -186,7 +215,8 @@ impl SessionFactory<PythonWorker> for CellSessions {
             let builder = ExecutorBuilder::new(JournalHandle::new(Box::new(journal)))
                 .with_limits(limits)
                 .with_ns(PhiNsShell::builtin())
-                .with_artifacts(artifacts_path);
+                .with_artifacts(artifacts_path)
+                .with_telemetry(code_cell_telemetry(&session_dir, &metrics_name, "tool"));
             // Same face for every session this factory opens (the tool
             // description is factory-wide): a sub-agent's read-only policy
             // below refuses the `Device` calls fail-closed before the
