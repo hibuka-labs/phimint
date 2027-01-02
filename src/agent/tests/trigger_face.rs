@@ -124,7 +124,7 @@ async fn an_edit_does_not_grow_the_tool_face() {
     ]));
     let (approval, policy, _approval_rx, _mode) =
         crate::approval::build_live_approval("auto", None);
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) =
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face, _memory) =
         crate::agent::build::build_with_code_exec(
             crate::model::config::CodeExecMode::Tool,
             None,

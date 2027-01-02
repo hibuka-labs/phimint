@@ -54,7 +54,7 @@ async fn session_scope_bake_reaches_live_prompt() {
     });
     let (approval, policy, _approval_rx, _mode) =
         crate::approval::build_live_approval("auto", None);
-    let (agent, resolver, _telemetry, _bg_registry, _canvas_activity, _face) = build(
+    let (agent, resolver, _telemetry, _bg_registry, _canvas_activity, _face, _memory) = build(
         provider.clone() as Arc<dyn LlmProvider>,
         approval,
         policy,
@@ -746,4 +746,84 @@ fn cell_journals_split_by_session() {
     let child = SessionId::new(7);
     assert_eq!(CellSessions::journal_name(&root), "code_journal.jsonl");
     assert_eq!(CellSessions::journal_name(&child), "code_journal-7.jsonl");
+}
+
+/// protects: `build()` 产出的 `BuildOutput` 第 7 项就是 `Memory` 工具实际使用的
+/// 那个 Scenario（同一 Arc 句柄 + 同一根 store）——`/memory` 命令因此与模型工具
+/// 共享 gc/健康视图；fails_when=BuildOutput 返回另建 store/scenario（工具写落到
+/// 别的句柄），或产品根路径与 `MemoryConfig` 漂移；no_claim=命令文案（其单测已钉）。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn built_agent_shares_memory_scenario_with_the_memory_tool() {
+    use phi_agent::ToolContext;
+    let tmp = tempfile::tempdir().unwrap();
+    let workspace = tmp.path().to_path_buf();
+    let mut expected_config = MemoryConfig::claude_compatible(&workspace);
+    crate::agent::build::apply_product_memory_limits(&mut expected_config);
+    let expected_root = expected_config.memory_root.clone();
+
+    let provider = Arc::new(CapturingMockProvider {
+        system_prompts: Mutex::new(Vec::new()),
+        tools: Mutex::new(Vec::new()),
+    });
+    let (approval, policy, _approval_rx, _mode) =
+        crate::approval::build_live_approval("auto", None);
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face, memory) = build(
+        provider as Arc<dyn LlmProvider>,
+        approval,
+        policy,
+        1_000,
+        workspace.clone(),
+        1024,
+        "low",
+        "mock-model".to_string(),
+        vec![workspace.join("no-skills")],
+        None,
+        None,
+        None,
+        Default::default(),
+        crate::agent::faces::FaceProfile::face_default(),
+        None,
+        None,
+        Default::default(),
+        false,
+        false,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        memory.workspace.memory_root(),
+        expected_root.as_path(),
+        "product scenario roots must match MemoryConfig"
+    );
+    assert_eq!(
+        memory.user.is_some(),
+        expected_config.user_root.is_some(),
+        "随身旁路与产品 home 判据一致"
+    );
+    assert!(
+        Arc::strong_count(&memory) > 1,
+        "the registered Memory tool must share this Scenario Arc"
+    );
+
+    // A write through the registered Memory tool lands in the returned
+    // scenario's store (same handle, not a twin).
+    let tool = agent
+        .runtime()
+        .tools_mut()
+        .read()
+        .await
+        .get("Memory")
+        .expect("Memory tool registered");
+    tool.call(
+        &serde_json::json!({"action":"write","name":"shared-handle",
+            "description":"d","type":"project","body":"b"}),
+        &ToolContext::for_test(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        expected_root.join("shared-handle.md").exists(),
+        "tool write must land in the shared product workspace store"
+    );
 }

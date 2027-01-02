@@ -106,29 +106,30 @@ async fn build_agent(
     let workspace = tempfile::tempdir().unwrap();
     let (approval, policy, _approval_rx, _mode) =
         phimint::approval::build_live_approval("auto", None);
-    let (agent, _resolver, _telemetry, _bg, _canvas_activity, _face) = phimint::agent::build(
-        provider as Arc<dyn LlmProvider>,
-        approval,
-        policy,
-        1_000,
-        workspace.path().to_path_buf(),
-        1024,
-        "low",
-        "mock-model".to_string(),
-        vec![tmp.path().join("skills")],
-        None,
-        None,
-        None,
-        Default::default(),
-        phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
-        None,                                               // ttfb_timeout: the shipped default
-        None,                                               // throttle (off in tests)
-        Default::default(),                                 // watchdog (design defaults)
-        false,                                              // red_test_guard (off in tests)
-        false,                                              // eval_guard (off in tests)
-    )
-    .await
-    .unwrap();
+    let (agent, _resolver, _telemetry, _bg, _canvas_activity, _face, _memory) =
+        phimint::agent::build(
+            provider as Arc<dyn LlmProvider>,
+            approval,
+            policy,
+            1_000,
+            workspace.path().to_path_buf(),
+            1024,
+            "low",
+            "mock-model".to_string(),
+            vec![tmp.path().join("skills")],
+            None,
+            None,
+            None,
+            Default::default(),
+            phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
+            None,                                               // ttfb_timeout: the shipped default
+            None,                                               // throttle (off in tests)
+            Default::default(),                                 // watchdog (design defaults)
+            false,                                              // red_test_guard (off in tests)
+            false,                                              // eval_guard (off in tests)
+        )
+        .await
+        .unwrap();
     let session = agent.create_session().await;
     (agent, session, tmp)
 }

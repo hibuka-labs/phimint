@@ -544,7 +544,7 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
         session_id: session_ctx.session_id.clone(),
     };
 
-    let (agent, skill_resolver, skill_telemetry, bg_registry, canvas_activity, face_state) =
+    let (agent, skill_resolver, skill_telemetry, bg_registry, canvas_activity, face_state, memory) =
         agent::build_with_code_exec(
             code_road,
             Some(interact_slot.clone()),
@@ -619,6 +619,8 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
     // Headless mode: one non-interactive turn, the result JSON, exit. The
     // engine above is the same one the TUI drives; only the presentation
     // layer (ShellSpec / phi_agent_tui::run below) is skipped.
+    // memory-v2 §11 gap: `--headless` skips `Wire`, so the session metrics
+    // file omits `custom.memory` (counters/tracing still fire) — follow-up.
     if cli.headless {
         return headless::run(agent, &cli, &session_ctx, session).await;
     }
@@ -709,6 +711,7 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
     // queue is the bare `/model` modal's road: the command pushes candidate
     // rows and parks on the human's answer.
     let (pick_tx, pick_rx) = tokio::sync::mpsc::unbounded_channel();
+    let memory_for_wire = Arc::clone(&memory);
     let commands = commands::command_table(
         agent.clone(),
         model_store.clone(),
@@ -717,6 +720,7 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
         Some(pick_tx),
         face_state.clone(),
         session_pointer.clone(),
+        memory,
     );
 
     // T7c: the product side of the shell seam — one wire handing the shell
@@ -734,6 +738,9 @@ async fn run(boot_started: std::time::Instant) -> Result<()> {
         prompt_style,
         eval_guard,
     );
+    // Memory observability: fold the shared scenario's §11 counters into
+    // `SessionMetrics.custom.memory` (same handle `/memory` and the tool use).
+    wire.attach_memory(memory_for_wire);
 
     // T2 seam cut: two-stage wire-up — `ShellSpec` (data) + `ShellHandles`
     // (runtime live objects). `--no-update-check` folds into `auto_check`

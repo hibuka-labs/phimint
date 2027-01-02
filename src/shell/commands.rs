@@ -4,7 +4,8 @@
 //! The shell owns the dispatch mechanism — first-word matching on the turn
 //! pump, local answers settling as system messages — while WHAT a command
 //! does is product policy and lives here: the model-tier family in
-//! [`crate::shell::model_command`], the tool-socket board in
+//! [`crate::shell::model_command`], the memory maintenance face in
+//! [`crate::shell::memory_command`], the tool-socket board in
 //! `crate::external`. Nothing in this file reaches into shell state; each
 //! action closes over the product handles it needs and answers through
 //! [`ShellFlow`].
@@ -17,6 +18,7 @@ use tokio::sync::mpsc;
 use crate::external::state::ExternalState;
 use crate::model::router::PhimintRouter;
 use crate::model::store::ModelStore;
+use crate::shell::memory_command;
 use crate::shell::model_command;
 use phi_agent_tui::{CommandAction, CommandSpec, CommandTrigger, PickItem, ShellFlow};
 
@@ -37,7 +39,9 @@ use phi_agent_tui::{CommandAction, CommandSpec, CommandTrigger, PickItem, ShellF
 ///
 /// `pick_tx` is the shell's pick-modal queue (bare `/model` parks on it); a
 /// `None` (headless) degrades to the plain show line. `agent` hot-swaps the
-/// live engine's provider after a model swap.
+/// live engine's provider after a model swap. `memory` is the same
+/// `Arc<Scenario>` the registered `Memory` tool runs on (health / gc).
+#[allow(clippy::too_many_arguments)]
 pub fn command_table(
     agent: Arc<phi_agent::PhiAgent>,
     model_store: Arc<Mutex<ModelStore>>,
@@ -46,6 +50,7 @@ pub fn command_table(
     pick_tx: Option<mpsc::UnboundedSender<PickItem>>,
     face_state: Arc<crate::agent::trigger::FaceState>,
     session_pointer: crate::shell::wire::SessionPointer,
+    memory: Arc<phi_agent::Scenario>,
 ) -> Vec<CommandSpec> {
     /// `mid_turn` marks the model-tier family: typed while a turn streams,
     /// these run at once through the mid-turn lane (the pick pops now), while
@@ -143,6 +148,22 @@ pub fn command_table(
         })
     };
 
+    // memory maintenance face: /memory — health line; /memory gc runs the
+    // explicit apply (the only path that trims fat hooks). Thin: the
+    // framework's MemoryStore owns the mechanics.
+    let memory_action: CommandAction = {
+        let memory = Arc::clone(&memory);
+        Arc::new(move |input: String| {
+            let memory = Arc::clone(&memory);
+            Box::pin(async move {
+                match memory_command::handle_memory_command(&input, &memory) {
+                    Some(text) => ShellFlow::Answer(text),
+                    None => ShellFlow::Unhandled,
+                }
+            })
+        })
+    };
+
     // provider-doctor face: /doctor — three progressive probe rings over the
     // endpoint the session is actually using (the store's current state, so
     // a `/model` switch is included). Classic lane: a probe run takes
@@ -214,6 +235,14 @@ pub fn command_table(
             true,
             false,
             socket_action,
+        ),
+        // Memory maintenance: bare = health line, `gc` = explicit apply.
+        spec(
+            "memory",
+            "Show memory health or run gc (/memory gc)",
+            true,
+            false,
+            memory_action,
         ),
         // provider-doctor: an action command, so the picker lists it.
         spec(

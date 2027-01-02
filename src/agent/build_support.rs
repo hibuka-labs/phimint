@@ -172,6 +172,29 @@ pub fn apply_product_memory_limits(memory: &mut MemoryConfig) {
     memory.user_root = crate::paths::home_dir_opt().map(|h| h.join(".claude").join("memory"));
 }
 
+/// Build the product's memory [`phi_agent::Scenario`] (workspace store +
+/// optional 随身 store) from the product-resolved [`MemoryConfig`].
+///
+/// One `Arc<Scenario>` is shared by the builder (via
+/// `AgentBuilder::memory_scenario`, so the registered `Memory` tool operates
+/// on these exact store handles), the shell's `/memory` command (health
+/// line + explicit `gc(true)`), and the session-metrics seam (the stores'
+/// §11 observability counters ride the scenario into `SessionMetrics.custom`).
+/// The framework owns all gc/health mechanics; the product owns the
+/// paths/limits and the presentation.
+pub fn memory_scenario(config: &MemoryConfig) -> Arc<phi_agent::Scenario> {
+    let store = |root: PathBuf| {
+        Arc::new(phi_agent::MemoryStore::with_limits(
+            root,
+            config.index_filename.clone(),
+            config.limits.clone(),
+        ))
+    };
+    let workspace = store(config.memory_root.clone());
+    let user = config.user_root.clone().map(store);
+    Arc::new(phi_agent::Scenario::discover(workspace, user))
+}
+
 /// The reasoning-loop guard: nudge, then disable thinking, failing open.
 pub(super) fn guard_config() -> DefaultGuardConfig {
     DefaultGuardConfig {

@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use phi_agent::{ApprovalItem, Tool};
+use phi_agent::{ApprovalItem, Scenario, Tool};
 use phi_agent_tui::{
     PanelTick, PromptSource, ReopenHook, RouteOutcome, SessionBoot, SessionBootFn, SessionEndFn,
     SkillBridge, SkillRebakeFn, SkillRouteFn, SubmitHook, Synthetic, TickFacts, TickOut,
@@ -171,6 +171,11 @@ pub struct Wire {
     /// `PHIMINT_EVAL_GUARD`): the fallback composer must append the same
     /// evaluation-integrity rule the engine's prompt carries.
     eval_guard: bool,
+    /// The product memory scenario (the same `Arc<Scenario>` the `Memory` tool
+    /// and `/memory` operate on): `session_custom` folds its §11 counters into
+    /// `SessionMetrics.custom.memory`. Attached after construction via
+    /// [`attach_memory`](Wire::attach_memory); `None` omits the key.
+    memory: Mutex<Option<Arc<Scenario>>>,
 }
 
 impl Wire {
@@ -234,7 +239,16 @@ impl Wire {
             opener,
             prompt_style,
             eval_guard,
+            memory: Mutex::new(None),
         })
+    }
+
+    /// Attach the product memory scenario so the session-metrics seam
+    /// (`session_custom`) includes its observability snapshot under
+    /// `SessionMetrics.custom.memory` (memory-design-v2 §11). The same
+    /// `Arc<Scenario>` is shared with the `Memory` tool and `/memory`.
+    pub fn attach_memory(self: &Arc<Self>, scenario: Arc<Scenario>) {
+        *self.memory.lock().expect("memory scenario slot poisoned") = Some(scenario);
     }
 
     /// The prompt fallback: the pristine build-time prompt (everything the
@@ -357,6 +371,7 @@ impl Wire {
         });
         let telemetry = Arc::clone(&self.telemetry);
         let session_pointer = self.session_pointer.clone();
+        let memory_wire = Arc::clone(self);
         let session_custom = Arc::new(move || {
             // Model-triggered events (recorded during the turn) can't go into
             // turn.custom — clear per-turn state and report the session view.
@@ -383,6 +398,15 @@ impl Wire {
                 )
             {
                 object.extend(cells);
+            }
+            // Memory observability (memory-design-v2 §11): the scenario's
+            // shared store counters ride the same custom seam — `/memory`
+            // reads the same handles, so the session file gets the totals.
+            let memory = memory_wire.memory.lock().unwrap().clone();
+            if let (Some(object), Some(scenario)) = (snap.as_object_mut(), memory)
+                && let Ok(value) = serde_json::to_value(scenario.metrics_snapshot())
+            {
+                object.insert("memory".to_string(), value);
             }
             snap
         });

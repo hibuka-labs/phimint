@@ -124,7 +124,7 @@ pub(super) async fn system_prompts_received_in(
     });
     let (approval, policy, _approval_rx, _mode) =
         crate::approval::build_live_approval("auto", None);
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) = build(
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face, _memory) = build(
         provider.clone() as Arc<dyn LlmProvider>,
         approval,
         policy,
@@ -213,7 +213,7 @@ pub(super) async fn system_prompts_received_for_model(
     ));
     let (approval, policy, _approval_rx, _mode) =
         crate::approval::build_live_approval("auto", None);
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) = build(
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face, _memory) = build(
         provider.clone() as Arc<dyn LlmProvider>,
         approval,
         policy,

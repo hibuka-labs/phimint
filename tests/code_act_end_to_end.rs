@@ -169,37 +169,38 @@ async fn the_model_acts_in_code_and_the_session_survives_between_steps() {
         Arc::clone(&gate) as Arc<dyn phi_agent::ApprovalHandler>
     ));
     let session_id = "code-act-e2e".to_string();
-    let (agent, _resolver, _telemetry, _bg, _canvas, _face) = phimint::agent::build_with_code_exec(
-        CodeExecMode::Act,
-        Some(slot),
-        provider.clone() as Arc<dyn LlmProvider>,
-        gate,
-        policy,
-        1_000,
-        workspace.path().to_path_buf(),
-        1024,
-        "low",
-        "mock-model".to_string(),
-        vec![],
-        Some(TokenBudgetOptions {
-            budget: 210_000,
-            retention_days: 30,
-            base_dir: base.path().to_path_buf(),
-            session_id: session_id.clone(),
-        }),
-        None,
-        None,
-        Default::default(),
-        phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
-        None,                                               // ttfb_timeout: the shipped default
-        None,                                               // max_turns: the shipped backstop
-        None,                                               // throttle (off in tests)
-        Default::default(),                                 // watchdog (design defaults)
-        false,                                              // red_test_guard (off in tests)
-        false,                                              // eval_guard (off in tests)
-    )
-    .await
-    .unwrap();
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face, _memory) =
+        phimint::agent::build_with_code_exec(
+            CodeExecMode::Act,
+            Some(slot),
+            provider.clone() as Arc<dyn LlmProvider>,
+            gate,
+            policy,
+            1_000,
+            workspace.path().to_path_buf(),
+            1024,
+            "low",
+            "mock-model".to_string(),
+            vec![],
+            Some(TokenBudgetOptions {
+                budget: 210_000,
+                retention_days: 30,
+                base_dir: base.path().to_path_buf(),
+                session_id: session_id.clone(),
+            }),
+            None,
+            None,
+            Default::default(),
+            phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
+            None,                                               // ttfb_timeout: the shipped default
+            None,                                               // max_turns: the shipped backstop
+            None,                                               // throttle (off in tests)
+            Default::default(),                                 // watchdog (design defaults)
+            false,                                              // red_test_guard (off in tests)
+            false,                                              // eval_guard (off in tests)
+        )
+        .await
+        .unwrap();
     let session = agent.create_session().await;
 
     let result = agent
@@ -377,37 +378,38 @@ async fn the_file_chain_lands_whole_in_one_step_with_no_code_cell_in_the_menu() 
         Arc::clone(&gate) as Arc<dyn phi_agent::ApprovalHandler>
     ));
     let session_id = "code-act-gate".to_string();
-    let (agent, _resolver, _telemetry, _bg, _canvas, _face) = phimint::agent::build_with_code_exec(
-        CodeExecMode::Act,
-        Some(slot),
-        provider.clone() as Arc<dyn LlmProvider>,
-        gate,
-        policy,
-        1_000,
-        ws.to_path_buf(),
-        1024,
-        "low",
-        "mock-model".to_string(),
-        vec![],
-        Some(TokenBudgetOptions {
-            budget: 210_000,
-            retention_days: 30,
-            base_dir: base.path().to_path_buf(),
-            session_id: session_id.clone(),
-        }),
-        None,
-        None,
-        Default::default(),
-        phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
-        None,                                               // ttfb_timeout: the shipped default
-        None,                                               // max_turns: the shipped backstop
-        None,                                               // throttle (off in tests)
-        Default::default(),                                 // watchdog (design defaults)
-        false,                                              // red_test_guard (off in tests)
-        false,                                              // eval_guard (off in tests)
-    )
-    .await
-    .unwrap();
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face, _memory) =
+        phimint::agent::build_with_code_exec(
+            CodeExecMode::Act,
+            Some(slot),
+            provider.clone() as Arc<dyn LlmProvider>,
+            gate,
+            policy,
+            1_000,
+            ws.to_path_buf(),
+            1024,
+            "low",
+            "mock-model".to_string(),
+            vec![],
+            Some(TokenBudgetOptions {
+                budget: 210_000,
+                retention_days: 30,
+                base_dir: base.path().to_path_buf(),
+                session_id: session_id.clone(),
+            }),
+            None,
+            None,
+            Default::default(),
+            phimint::agent::faces::FaceProfile::face_default(), // profile: the shipped face
+            None,                                               // ttfb_timeout: the shipped default
+            None,                                               // max_turns: the shipped backstop
+            None,                                               // throttle (off in tests)
+            Default::default(),                                 // watchdog (design defaults)
+            false,                                              // red_test_guard (off in tests)
+            false,                                              // eval_guard (off in tests)
+        )
+        .await
+        .unwrap();
     let session = agent.create_session().await;
 
     let result = agent

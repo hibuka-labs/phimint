@@ -118,7 +118,7 @@ async fn build_with_skills(
     let workspace = tempfile::tempdir().unwrap();
     let (approval, policy, _approval_rx, _mode) =
         phimint::approval::build_live_approval("auto", None);
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) =
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face, _memory) =
         phimint::agent::build(
             provider.clone() as Arc<dyn LlmProvider>,
             approval,

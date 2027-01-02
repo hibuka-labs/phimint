@@ -320,6 +320,46 @@ async fn the_session_snapshot_is_always_there() {
     );
 }
 
+/// protects: memory 观测快照（memory-design-v2 §11）经 session_custom 落进
+/// `SessionMetrics.custom.memory`：attach_memory 的 Scenario 计数器出现在
+/// `memory` 键下，未挂时省略该键；fails_when=挂上后快照没有 memory 键、计数
+/// 不对、或未挂时虚构空对象；no_claim=其余 custom 键（fallback/cells/skills）。
+#[tokio::test]
+async fn the_session_snapshot_carries_memory_metrics_when_attached() {
+    let wire = empty_wire();
+    let unattached = wire.skill_bridge();
+    assert!(
+        (unattached.session_custom)().get("memory").is_none(),
+        "without attach_memory the custom snapshot omits the memory key"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(phi_agent::MemoryStore::new(
+        dir.path().join("memory"),
+        "MEMORY.md",
+    ));
+    store
+        .write_memory("note", "d", "project", "body", None)
+        .unwrap();
+    let _ = store
+        .write_memory("bad", &"h".repeat(81), "project", "b", None)
+        .unwrap();
+    let scenario = Arc::new(phi_agent::Scenario::discover(Arc::clone(&store), None));
+    wire.attach_memory(Arc::clone(&scenario));
+
+    let bridge = wire.skill_bridge();
+    let snap = (bridge.session_custom)();
+    let memory = snap
+        .get("memory")
+        .expect("memory metrics ride the custom snapshot");
+    assert_eq!(memory["write_rejected"], 1, "{snap}");
+    assert_eq!(memory["write_rejected_hook"], 1, "{snap}");
+    assert_eq!(memory["gc_runs"], 0, "{snap}");
+    assert_eq!(memory["search_hits"], 0, "{snap}");
+    assert_eq!(memory["demoted"], 0, "{snap}");
+    assert_eq!(memory["revived"], 0, "{snap}");
+}
+
 /// protects: the turn custom is absent when the turn used no skill — the
 /// shell then sets no custom, and a report of "nothing" would look like a
 /// skill ran.

@@ -10,6 +10,7 @@ pub mod click_mailbox;
 pub mod commands;
 pub mod context_rotation;
 pub mod file_face;
+pub mod memory_command;
 pub mod model_command;
 pub mod rtk_face;
 pub mod skills;

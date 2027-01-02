@@ -35,6 +35,8 @@ use phimint::model::router::PhimintRouter;
 use phimint::model::store::ModelStore;
 use phimint::shell::commands::command_table;
 
+mod common;
+
 /// The loud note a switch earns when the store has no config file behind it
 /// (the harness stores never do — the persistence road is card 4's).
 const NO_CONFIG_NOTE: &str =
@@ -271,7 +273,7 @@ async fn harness(config: ModelConfig) -> Harness {
         seen: Arc::clone(&boot_seen),
     });
     let model_store = Arc::new(Mutex::new(ModelStore::new(config, Arc::clone(&provider))));
-    let (agent, _resolver, _telemetry, _bg, _canvas, _face) = phimint::agent::build(
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face, _memory) = phimint::agent::build(
         provider,
         approval,
         policy,
@@ -330,6 +332,7 @@ async fn pick_main_model(
         Some(h.pick_tx.clone()),
         phimint::agent::trigger::FaceState::detached(),
         phimint::shell::wire::SessionPointer::default(),
+        common::command_memory(),
     );
     let action = commands
         .iter()
@@ -372,6 +375,7 @@ async fn typed(h: &Harness, input: &str) -> String {
         Some(h.pick_tx.clone()),
         phimint::agent::trigger::FaceState::detached(),
         phimint::shell::wire::SessionPointer::default(),
+        common::command_memory(),
     );
     let name = input
         .split_whitespace()
@@ -494,6 +498,7 @@ async fn the_model_tier_actions_are_discoverable_in_the_slash_picker() {
         Some(h.pick_tx.clone()),
         phimint::agent::trigger::FaceState::detached(),
         phimint::shell::wire::SessionPointer::default(),
+        common::command_memory(),
     );
     for name in ["model", "lite", "advanced", "focus"] {
         let spec = commands
@@ -541,6 +546,7 @@ async fn models_stays_typable_but_out_of_the_picker() {
         Some(h.pick_tx.clone()),
         phimint::agent::trigger::FaceState::detached(),
         phimint::shell::wire::SessionPointer::default(),
+        common::command_memory(),
     );
     let spec = commands
         .iter()

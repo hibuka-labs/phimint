@@ -52,7 +52,7 @@ async fn a_spawn_delivers_the_face_it_promises() {
             provider.clone() as Arc<dyn LlmProvider>,
         ),
     ));
-    let (agent, _resolver, _telemetry, _bg, _canvas, _face) =
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face, _memory) =
         crate::agent::build::build_with_code_exec(
             crate::model::config::CodeExecMode::Tool,
             None,
@@ -221,7 +221,7 @@ async fn a_child_kit_only_promises_names_on_the_face() {
         )
         .unwrap(),
     );
-    let (agent, _resolver, _telemetry, _bg, _canvas, _face) =
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face, _memory) =
         crate::agent::build::build_with_code_exec(
             crate::model::config::CodeExecMode::Tool,
             None,

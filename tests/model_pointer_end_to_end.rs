@@ -32,6 +32,8 @@ use phimint::model::router::PhimintRouter;
 use phimint::model::store::ModelStore;
 use phimint::shell::commands::command_table;
 
+mod common;
+
 // ── fixtures ─────────────────────────────────────────────────────────────────
 
 /// The stub's canned streaming answer — deliberately long (the guard's
@@ -205,7 +207,7 @@ async fn boot(config_path: &std::path::Path) -> Harness {
         .lock()
         .await
         .set_config_path(Some(config_path.to_path_buf()));
-    let (agent, _resolver, _telemetry, _bg, _canvas, _face) = phimint::agent::build(
+    let (agent, _resolver, _telemetry, _bg, _canvas, _face, _memory) = phimint::agent::build(
         provider,
         approval,
         policy,
@@ -263,6 +265,7 @@ async fn pick_main_model(
         Some(h.pick_tx.clone()),
         phimint::agent::trigger::FaceState::detached(),
         phimint::shell::wire::SessionPointer::default(),
+        common::command_memory(),
     );
     let action = commands
         .iter()
@@ -305,6 +308,7 @@ async fn typed(h: &Harness, input: &str) -> String {
         Some(h.pick_tx.clone()),
         phimint::agent::trigger::FaceState::detached(),
         phimint::shell::wire::SessionPointer::default(),
+        common::command_memory(),
     );
     let name = input
         .split_whitespace()

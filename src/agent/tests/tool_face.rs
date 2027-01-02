@@ -87,7 +87,7 @@ async fn capture_init_wire(
     let interact_slot = Arc::new(phi_agent_tui::InteractSlot::new(
         Arc::clone(&approval) as Arc<dyn phi_agent::ApprovalHandler>
     ));
-    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face) =
+    let (agent, _resolver, _telemetry, _bg_registry, _canvas_activity, _face, _memory) =
         crate::agent::build::build_with_code_exec(
             crate::model::config::CodeExecMode::Tool,
             Some(interact_slot),
@@ -275,7 +275,10 @@ fn the_face_buckets_are_pinned() {
 // user root is normalized to `<user_root>` alongside memory_root; re-verified
 // under isolated HOMEs (clean, populated user+sibling, this machine) — all
 // normalize to 15685.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 15685;
+// 2027-01-02: re-pinned 15685 -> 15797 (+112 chars) — memory-v2 final pass:
+// the prompt's delete sentence and `{tools_description}`'s delete/gc bullets
+// now name the cold-twin sweep and the gc aging demotion (stale -> `cold/`).
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 15797;
 // 2026-12-30: re-pinned 14757 → 14712 (−45 chars) — the trigger sentence
 // lost its Task clause (shell-single-tool retired the task aggregates).
 // 2026-12-28: re-pinned 14693 → 14757 (+64 chars) — the deferred roster now

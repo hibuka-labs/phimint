@@ -21,6 +21,9 @@ pub type BuildOutput = (
     Arc<BackgroundTaskRegistry>,
     Arc<crate::tools::canvas::CanvasActivity>,
     Arc<crate::agent::trigger::FaceState>,
+    // The shared memory scenario (workspace + optional 随身 stores): the same
+    // handle the registered `Memory` tool uses, for the `/memory` command.
+    Arc<phi_agent::Scenario>,
 );
 
 /// `base_agent_builder` already registers the file tools (read/write/edit/list).
@@ -553,34 +556,44 @@ pub async fn build_with_code_exec(
         .disable_skill_prompt_injection();
     // The memory block (tool + guidance) is one face: a face without
     // `Memory` gets no block (`FaceProfile::memory_off`).
+    //
+    // The product memory config and its Scenario handle are assembled once
+    // here. The same `Arc<Scenario>` feeds the builder (the registered
+    // `Memory` tool, the projection and the startup health check all run on
+    // these store handles) and rides out through `BuildOutput` to the shell's
+    // `/memory` command. The scenario is built even on a memory-off face so
+    // maintenance (`/memory gc`, health) still has the product roots/limits.
+    let memory = {
+        // Persistent auto-memory (Phase 9c): Claude Code compatible storage at
+        // `~/.claude/projects/<slug>/memory/` (slug = this workspace path), so
+        // phimint and Claude Code share one memory directory. At build time the
+        // framework registers the `Memory` tool and appends the memory
+        // guidance after the agent-instructions section.
+        //
+        // The template is ours, not `CLAUDE_COMPATIBLE_TEMPLATE`: upstream
+        // substitutes the whole MEMORY.md index into the always-on prompt,
+        // and a one-line-per-memory list reads as an itinerary. Ours carries
+        // the framework's budgeted grouped projection (memory-design-v2
+        // §3.2: long-term rows + recent mid-term rows, trimmed) and points
+        // at the full index and `Memory(action="search")` for the rest.
+        // Storage, tools and the rest of the guidance are unchanged.
+        let mut memory = MemoryConfig::claude_compatible(&workspace_root);
+        memory.prompt_template = crate::agent::prompt::MEMORY_PROMPT_TEMPLATE.to_string();
+        // Product-override entry for the write-path limits + projection
+        // budgets + user root (design §7/§8/§12): the framework owns the
+        // mechanism + defaults; phimint tunes the numbers here. This is
+        // the one product-controlled point — a `[memory]` config section
+        // / CLI flag / env feeds these fields.
+        apply_product_memory_limits(&mut memory);
+        memory
+    };
+    let memory_scenario = super::build_support::memory_scenario(&memory);
     let builder = if profile.memory_off() {
         builder
     } else {
         builder
-            // Persistent auto-memory (Phase 9c): Claude Code compatible storage at
-            // `~/.claude/projects/<slug>/memory/` (slug = this workspace path), so
-            // phimint and Claude Code share one memory directory. At build time the
-            // framework registers the `Memory` tool and appends the memory
-            // guidance after the agent-instructions section.
-            //
-            // The template is ours, not `CLAUDE_COMPATIBLE_TEMPLATE`: upstream
-            // substitutes the whole MEMORY.md index into the always-on prompt,
-            // and a one-line-per-memory list reads as an itinerary. Ours carries
-            // the framework's budgeted grouped projection (memory-design-v2
-            // §3.2: long-term rows + recent mid-term rows, trimmed) and points
-            // at the full index and `Memory(action="search")` for the rest.
-            // Storage, tools and the rest of the guidance are unchanged.
-            .memory_config({
-                let mut memory = MemoryConfig::claude_compatible(&workspace_root);
-                memory.prompt_template = crate::agent::prompt::MEMORY_PROMPT_TEMPLATE.to_string();
-                // Product-override entry for the write-path limits + projection
-                // budgets + user root (design §7/§8/§12): the framework owns the
-                // mechanism + defaults; phimint tunes the numbers here. This is
-                // the one product-controlled point — a `[memory]` config section
-                // / CLI flag / env feeds these fields.
-                apply_product_memory_limits(&mut memory);
-                memory
-            })
+            .memory_config(memory)
+            .memory_scenario(Arc::clone(&memory_scenario))
     };
     let tool_output_cap = crate::agent::tool_caps::env_override(tool_output_cap);
     let builder = builder
@@ -928,5 +941,6 @@ pub async fn build_with_code_exec(
         bg_registry,
         canvas_activity,
         face_state,
+        memory_scenario,
     ))
 }
