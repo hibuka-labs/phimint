@@ -49,6 +49,8 @@ const TRIGGERED_TOOLS: usize = 2;
 /// wire-budget pin — one build shape, three decision records. `profile`
 /// rides the build the way `--profile` does, and the `AskUser` birth site
 /// consults it exactly like `shell::wire`'s session boot does.
+///
+/// Uses real HOME; assertions avoid depending on user/sibling content.
 async fn capture_init_wire(
     tmp: &tempfile::TempDir,
     profile: &std::sync::Arc<crate::agent::faces::FaceProfile>,
@@ -260,7 +262,20 @@ fn the_face_buckets_are_pinned() {
 /// machine-shaped, so the pin could only hold on the machine that wrote it
 /// (CI measured 12190 and went red for a reason that said nothing about
 /// the product). The normalized count is the same on every machine.
-const WIRE_SYSTEM_PROMPT_CHARS: usize = 14712;
+// 2027-01-02: re-pinned 14712 -> 15187 (+475 chars) — memory-design-v2 §3.2:
+// the product template now substitutes the budgeted grouped projection into
+// `{index_content}` and carries the search-gate prose; the normalized count
+// keeps only the fixed projection skeleton (workspace heading + search gate,
+// workspace label normalized). User-level rows, the sibling directory line and
+// the budget-trim hint are dropped whether present or not, so a clean CI HOME
+// and a populated developer HOME normalize to the same bytes (verified under
+// isolated HOMEs).
+// 2027-01-02: re-pinned 15187 -> 15685 (+498 chars) — B1 two-root recall:
+// `{user_root}` joins the prompt (both roots named in the read guidance), the
+// user root is normalized to `<user_root>` alongside memory_root; re-verified
+// under isolated HOMEs (clean, populated user+sibling, this machine) — all
+// normalize to 15685.
+const WIRE_SYSTEM_PROMPT_CHARS: usize = 15685;
 // 2026-12-30: re-pinned 14757 → 14712 (−45 chars) — the trigger sentence
 // lost its Task clause (shell-single-tool retired the task aggregates).
 // 2026-12-28: re-pinned 14693 → 14757 (+64 chars) — the deferred roster now
@@ -382,7 +397,18 @@ async fn wire_budget_totals_pinned() {
 /// while removing the machine's identity from the count: the memory root
 /// becomes a fixed-length placeholder, and the instruction section (the
 /// user's own files, appended after a `---` fence) is dropped, because it
-/// is the user's content and not the product's prompt at all.
+/// is the user's content and not the product's prompt at all. The grouped
+/// memory projection is reduced to its environment-independent skeleton
+/// (the `### this workspace (<workspace>)` heading and the search gate): the
+/// workspace slug label is normalized, while the `### user-level` rows (the
+/// user's own `~/.claude/memory`), the `### other workspaces` directory line
+/// (the user's sibling projects) and any budget-trim hint are dropped whether
+/// present or not — so a clean CI HOME and a populated developer HOME
+/// normalize to the same bytes.
+///
+/// Test-only helper: it assumes the pin fixture (an empty workspace
+/// projection plus a single instruction fence); other captures must extend it
+/// before reuse.
 fn normalize_budget_prompt(prompt: &str, workspace: &std::path::Path) -> String {
     // The instruction section is the user's own files: each one is appended
     // after a `---` fence and trails a `<!-- source: FILENAME -->` label.
@@ -414,7 +440,50 @@ fn normalize_budget_prompt(prompt: &str, workspace: &std::path::Path) -> String 
         .memory_root
         .display()
         .to_string();
-    product_part.replace(&memory_root, "<memory_root>")
+    product_part = product_part.replace(&memory_root, "<memory_root>");
+    // The user-level store root follows HOME the same way (B1 puts it into the
+    // recall guidance, so it must be normalized too).
+    if let Some(user_root) = crate::paths::home_dir_opt().map(|h| h.join(".claude").join("memory"))
+    {
+        product_part = product_part.replace(&user_root.display().to_string(), "<user_root>");
+    }
+    // The projection's workspace heading carries the same slug as its parent
+    // directory; normalize the label so the pin does not depend on the temp
+    // workspace path's length.
+    if let Some(label) = memory_root
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .nth(1)
+    {
+        product_part = product_part.replace(
+            &format!("### this workspace ({label})"),
+            "### this workspace (<workspace>)",
+        );
+    }
+    // Drop environment-shaped projection content (existence-independent):
+    //  - the budget-trim hint exists only when user rows were trimmed;
+    //  - `### user-level` rows live in the user's own `~/.claude/memory`;
+    //  - `### other workspaces` mirrors the user's sibling projects dir.
+    product_part = product_part
+        .split_inclusive('\n')
+        .filter(|line| !line.contains("rows trimmed by budget"))
+        .collect();
+    if let Some(start) = product_part.find("### user-level\n") {
+        let end = product_part[start..]
+            .find("\n### ")
+            .map(|i| start + i + 1)
+            .unwrap_or(product_part.len());
+        product_part.replace_range(start..end, "");
+    }
+    if let Some(start) = product_part.find("### other workspaces\n") {
+        let body_start = start + "### other workspaces\n".len();
+        let end = product_part[body_start..]
+            .find('\n')
+            .map(|i| body_start + i + 1)
+            .unwrap_or(product_part.len());
+        product_part.replace_range(start..end, "");
+    }
+    product_part
 }
 /// The names face-lite drops — the sweep list for the batch-face pin below.
 /// Derived, not transcribed: whatever the face does not carry must be

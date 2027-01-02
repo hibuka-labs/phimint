@@ -162,3 +162,20 @@ async fn the_three_purpose_columns_land_on_the_wire() {
         "the demanded wire column must be exactly the mounted heavy ops"
     );
 }
+
+/// protects: C 域 §3.1 layer ① — the prompt is where the model learns the
+/// demand tier (B-3 案一: which four calls must state purpose) and the
+/// length tier; the schema body carries only a one-line guide since
+/// 2026-12-04. fails_when=the guidance lands in a dead copy instead of the
+/// composed prompt (the session 20260903_9255c25e lesson).
+#[test]
+fn the_composed_prompt_teaches_the_purpose_rule() {
+    // Purpose teaching moved to the schema throat (the policy injects it).
+    // A tool-specific purpose list in the prompt would drift from the schema
+    // and re-open the ghost-teaching tax — it must not return.
+    let prompt = crate::agent::prompt::system_prompt(crate::agent::prompt::PromptStyle::Balanced);
+    assert!(
+        !prompt.contains("must carry a `purpose`"),
+        "purpose teaching belongs to the schema, not the prompt"
+    );
+}

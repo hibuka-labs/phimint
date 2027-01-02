@@ -163,6 +163,13 @@ pub fn apply_product_memory_limits(memory: &mut MemoryConfig) {
     memory.limits.body_max_chars = 3000;
     memory.limits.index_max_bytes = 10_240;
     memory.limits.store_hard_entries = 500;
+    // memory-design-v2 §7: the projection budgets are product numbers too.
+    memory.prompt_budget_user = 3072;
+    memory.prompt_budget_workspace = 5120;
+    // 随身根：显式写死，不继承框架影子默认（设计 §8 分工）。`home_dir_opt`
+    // is phimint's single home throat (Windows Git Bash HOME wins there);
+    // `None` disables the user scenario rather than pointing at a wrong path.
+    memory.user_root = crate::paths::home_dir_opt().map(|h| h.join(".claude").join("memory"));
 }
 
 /// The reasoning-loop guard: nudge, then disable thinking, failing open.
@@ -581,6 +588,9 @@ mod tests {
             index_filename: "MEMORY.md".to_string(),
             prompt_template: String::new(),
             limits: Default::default(),
+            user_root: None,
+            prompt_budget_user: 3072,
+            prompt_budget_workspace: 5120,
         };
         apply_product_memory_limits(&mut memory);
         assert!(memory.limits.enabled, "the write-path gates are on");
@@ -588,6 +598,31 @@ mod tests {
         assert_eq!(memory.limits.body_max_chars, 3000);
         assert_eq!(memory.limits.index_max_bytes, 10_240);
         assert_eq!(memory.limits.store_hard_entries, 500);
+    }
+
+    /// protects: 产品的投影预算是产品自己的数字（3072/5120），不是框架默认的
+    /// 影子值；随身根也由产品显式推导（`home_dir_opt` → `~/.claude/memory`）。
+    /// fails_when: 预算漂回框架默认或被删，或随身根退回框架影子/错路径。
+    #[test]
+    fn the_product_projection_budgets_are_the_products_own_numbers() {
+        let mut memory = MemoryConfig {
+            memory_root: std::path::PathBuf::from("/tmp/phimint-memory-budget-test"),
+            index_filename: "MEMORY.md".to_string(),
+            prompt_template: String::new(),
+            limits: Default::default(),
+            user_root: None,
+            prompt_budget_user: 0,
+            prompt_budget_workspace: 0,
+        };
+        apply_product_memory_limits(&mut memory);
+        assert_eq!(memory.prompt_budget_user, 3072);
+        assert_eq!(memory.prompt_budget_workspace, 5120);
+        assert_eq!(
+            memory.user_root,
+            crate::paths::home_dir_opt().map(|h| h.join(".claude").join("memory")),
+            "随身根由产品显式推导"
+        );
+        assert!(memory.user_root.is_some(), "home 可解析时随身场景启用");
     }
 
     /// protects: the reasoning-loop guard buys three nudges before it flips

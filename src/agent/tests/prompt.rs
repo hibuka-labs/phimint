@@ -721,49 +721,6 @@ fn without_the_engine_no_road_teaches_code_cell() {
     }
 }
 
-/// The memory index snapshot must not ride the always-on system prompt.
-///
-/// The index is one line per memory — a list of every topic on file. Sent to
-/// the model every turn, it reads as a list of places to go look, which is
-/// exactly what an open-ended request turns into. It is one `Read` away; the
-/// prompt carries the tool guidance and where the index lives, not the index
-/// itself. Rationale and the measurement behind it live in
-/// `notes/prompt-redesign-design.md`.
-#[test]
-fn the_memory_index_does_not_ride_the_system_prompt() {
-    let template = crate::agent::prompt::MEMORY_PROMPT_TEMPLATE;
-    assert!(
-        !template.contains("{index_content}"),
-        "the memory index snapshot must not be substituted into the always-on \
-         prompt — it reads as a list of places to go look"
-    );
-    assert!(
-        template.contains("MEMORY.md"),
-        "the template must still tell the model where the index is"
-    );
-    assert!(
-        !template.contains("memory_list"),
-        "the retired memory_list tool must not be taught"
-    );
-}
-
-/// protects: C 域 §3.1 layer ① — the prompt is where the model learns the
-/// demand tier (B-3 案一: which four calls must state purpose) and the
-/// length tier; the schema body carries only a one-line guide since
-/// 2026-12-04. fails_when=the guidance lands in a dead copy instead of the
-/// composed prompt (the session 20260903_9255c25e lesson).
-#[test]
-fn the_composed_prompt_teaches_the_purpose_rule() {
-    // Purpose teaching moved to the schema throat (the policy injects it).
-    // A tool-specific purpose list in the prompt would drift from the schema
-    // and re-open the ghost-teaching tax — it must not return.
-    let prompt = crate::agent::prompt::system_prompt(PromptStyle::Balanced);
-    assert!(
-        !prompt.contains("must carry a `purpose`"),
-        "purpose teaching belongs to the schema, not the prompt"
-    );
-}
-
 /// protects: goal continuity across a window rotation — the runaway of
 /// session 20261130_0c5a7101. A bare 「继续」 arrived at a fresh window whose
 /// activity-ledger tail pointed mid-exploration; the tail read as the

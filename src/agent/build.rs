@@ -564,17 +564,20 @@ pub async fn build_with_code_exec(
             // guidance after the agent-instructions section.
             //
             // The template is ours, not `CLAUDE_COMPATIBLE_TEMPLATE`: upstream
-            // substitutes the whole MEMORY.md index into the always-on prompt, and
-            // a one-line-per-memory list reads as an itinerary. Ours points at
-            // `Read {memory_root}/MEMORY.md` instead. Storage, tools and the rest of
-            // the guidance are unchanged.
+            // substitutes the whole MEMORY.md index into the always-on prompt,
+            // and a one-line-per-memory list reads as an itinerary. Ours carries
+            // the framework's budgeted grouped projection (memory-design-v2
+            // §3.2: long-term rows + recent mid-term rows, trimmed) and points
+            // at the full index and `Memory(action="search")` for the rest.
+            // Storage, tools and the rest of the guidance are unchanged.
             .memory_config({
                 let mut memory = MemoryConfig::claude_compatible(&workspace_root);
                 memory.prompt_template = crate::agent::prompt::MEMORY_PROMPT_TEMPLATE.to_string();
-                // Product-override entry for the write-path limits (design §12):
-                // the framework owns the mechanism + defaults; phimint tunes the
-                // numbers here. This is the one product-controlled point — a
-                // `[memory]` config section / CLI flag / env feeds these fields.
+                // Product-override entry for the write-path limits + projection
+                // budgets + user root (design §7/§8/§12): the framework owns the
+                // mechanism + defaults; phimint tunes the numbers here. This is
+                // the one product-controlled point — a `[memory]` config section
+                // / CLI flag / env feeds these fields.
                 apply_product_memory_limits(&mut memory);
                 memory
             })

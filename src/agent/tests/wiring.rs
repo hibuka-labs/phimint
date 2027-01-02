@@ -320,8 +320,8 @@ async fn built_agent_receives_memory_prompt_for_its_workspace() {
     // proves the tools are registered.
     //
     // Regression (9c acceptance): the tmp workspace has no memory
-    // directory and no CLAUDE.md — startup must stay graceful, with the
-    // empty-index placeholder instead of an error.
+    // directory and no CLAUDE.md — startup must stay graceful, with an
+    // empty projection block instead of an error.
     let tmp = tempfile::tempdir().unwrap();
     let expected_root = MemoryConfig::claude_compatible(tmp.path())
         .memory_root
@@ -342,19 +342,75 @@ async fn built_agent_receives_memory_prompt_for_its_workspace() {
         prompts.len()
     );
     // No memory directory must stay graceful: the section still renders —
-    // it names the root and how to reach the index — it just has no index to
-    // show. The index snapshot is deliberately not injected at all (see
-    // `prompt::MEMORY_PROMPT_TEMPLATE`: 123 lines of "places to look" riding
-    // the always-on prompt), so its empty-state placeholder is gone too.
+    // it names the root and carries the (empty) budgeted grouped projection
+    // block, with no rows and no empty-state placeholder.
     assert!(
         prompts.iter().any(|p| p.contains("MEMORY.md")),
         "with no memory directory the prompt must still point at the MEMORY.md \
          index path (graceful first-use startup, never a failure)"
     );
     assert!(
+        prompts.iter().any(|p| p.contains("## Memory index")),
+        "the budgeted grouped projection substituted into {{index_content}} \
+         must appear in the live prompt (design §3.2)"
+    );
+    assert!(
         prompts.iter().all(|p| !p.contains("no memories yet")),
-        "the index snapshot is no longer injected, so its empty-state \
-         placeholder must not appear either"
+        "the framework substitutes the projection block, so the empty-state \
+         placeholder must not appear"
+    );
+    // B1: the recall guidance names BOTH store roots — a user-level row is
+    // read from the user root, a this-workspace row from the workspace root
+    // (a same-name memory can exist in both; the section says which store).
+    if let Some(user_root) = crate::paths::home_dir_opt().map(|h| h.join(".claude").join("memory"))
+    {
+        let user_root = user_root.display().to_string();
+        assert!(
+            prompts
+                .iter()
+                .any(|p| p.contains(&format!("{user_root}/<name>.md"))),
+            "user-level read path must bind to {user_root}/<name>.md"
+        );
+        assert!(
+            prompts
+                .iter()
+                .any(|p| p.contains(&format!("{expected_root}/<name>.md"))),
+            "workspace read path must bind to {expected_root}/<name>.md"
+        );
+    }
+}
+
+/// protects: memory-design-v2 §3.2 的模板契约——`{index_content}` 占位符在位
+/// （框架把预算裁剪的分组投影注入进来），模板同时点名全量索引路径与
+/// `Memory(action="search")` 门（被裁行/跨工作区行可达），且不再宣称索引
+/// 不入 prompt；fails_when=模板回到「不注入索引」（旧立场）或删掉 `{index_content}`
+/// / search 门（裁掉的行不可达），或教了退役的 `memory_list`。
+#[test]
+fn the_memory_projection_is_injected_with_a_search_gate() {
+    let template = crate::agent::prompt::MEMORY_PROMPT_TEMPLATE;
+    assert!(
+        template.contains("{index_content}"),
+        "the budgeted grouped projection must be injected into the always-on prompt"
+    );
+    assert!(
+        !template.contains("not injected into this prompt"),
+        "the old stance (index never injected) is reversed by §3.2"
+    );
+    assert!(
+        template.contains("MEMORY.md"),
+        "the template must still tell the model where the full index is"
+    );
+    assert!(
+        template.contains("{memory_root}/<name>.md") && template.contains("{user_root}/<name>.md"),
+        "recall must bind each section to its own store root (B1)"
+    );
+    assert!(
+        template.contains("Memory(action=\"search\""),
+        "trimmed and cross-workspace rows must be reachable via search"
+    );
+    assert!(
+        !template.contains("memory_list"),
+        "the retired memory_list tool must not be taught"
     );
 }
 

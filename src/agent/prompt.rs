@@ -379,21 +379,28 @@ pub fn compose_system_prompt_styled_guarded(
 
 /// The memory prompt template.
 ///
-/// `agent-works`' `CLAUDE_COMPATIBLE_TEMPLATE` substitutes the whole
-/// `MEMORY.md` index into the always-on prompt. Ours does not: the index is a
-/// list of every memory on file, and a long list of topics rides the prompt
-/// as an invitation to go look at each of them. The model reads the index
-/// itself (`Read {memory_root}/MEMORY.md`) when the task could plausibly
-/// depend on earlier sessions — `Read` is resident, so recall costs no tool
-/// activation. `{memory_root}` substitutes; `{tools_description}` is no
+/// Per memory-design-v2 §3.2 the framework injects a **budgeted grouped
+/// projection** into `{index_content}` — every long-term row plus the most
+/// recent mid-term rows of the user-level store and this workspace's store,
+/// trimmed to the product's per-pool budgets (≤8 KB total). That replaces the
+/// old full `MEMORY.md` dump, which was the rabbit hole; rows trimmed or in
+/// other workspaces stay reachable through `Memory(action="search")`. The
+/// full index lives at `{memory_root}/MEMORY.md`, and the user-level store
+/// keeps its own `MEMORY.md` at `{user_root}`; the recall guidance names both
+/// roots so a same-name memory in either store is read from the right one.
+/// `{memory_root}` and `{user_root}` substitute; `{tools_description}` is no
 /// longer referenced here (the `Memory` tool's own description carries it).
 pub const MEMORY_PROMPT_TEMPLATE: &str = r#"## Memory
 
-You have a persistent memory directory at `{memory_root}`. Memories survive across sessions and are shared with Claude Code (same directory, same format — what you write here, Claude Code reads, and vice versa).
+You have a persistent memory directory for this workspace at `{memory_root}` and a user-level (随身) store at `{user_root}`. Memories survive across sessions and are shared with Claude Code (same directory, same format — what you write here, Claude Code reads, and vice versa).
+
+{index_content}
+
+The projection above was taken at startup and may be stale — `Read` `{memory_root}/MEMORY.md` for this workspace's full index (and `{user_root}/MEMORY.md` for the user-level one).
 
 ### How to remember
 
-- `Memory(action="write", name, description, body, type?)` stores one memory as `<name>.md` and syncs the `MEMORY.md` index automatically; `Memory(action="delete", name)` removes one together with its index row. The memory tool is named in the roster, not mounted — load it with `ToolSearch` when you need to write. `name` must match `^[a-z0-9][a-z0-9-]*$`; writing an existing `name` overwrites it in place (update instead of duplicating; prefer overwriting rolling `project` memories like status notes over creating new ones).
+- `Memory(action="write", name, description, body, type?, scope?)` stores one memory as `<name>.md` and syncs the `MEMORY.md` index automatically (`scope`: `user` = the user-level store, default this workspace); `Memory(action="delete", name, scope?)` removes one together with its index row, cascading zero-reference `[[links]]` children to a recoverable `.snapshots/` snapshot (the target itself is removed). The memory tool is named in the roster, not mounted — load it with `ToolSearch` when you need to write. `name` must match `^[a-z0-9][a-z0-9-]*$`; writing an existing `name` overwrites it in place (update instead of duplicating; prefer overwriting rolling `project` memories like status notes over creating new ones).
 - The `description` is the recall key — one line (no newlines) that lets you tell at a glance whether the memory matters for the current task.
 - Types: `user` (who the user is: role, preferences, working style), `feedback` (rules and corrections the user gave you), `project` (ongoing work, decisions, status), `reference` (pointers to external resources).
 - Link related memories with `[[memory-name]]` in the body.
@@ -410,7 +417,7 @@ You have a persistent memory directory at `{memory_root}`. Memories survive acro
 
 ### How to recall
 
-The index is `{memory_root}/MEMORY.md` — it is not injected into this prompt. `Read` it when the task could plausibly depend on earlier sessions or user preferences; treat it as a list of **places that exist**, not a to-do list: a topic appearing there is not a reason to go look at it, and nothing in it is more interesting than the request in front of you. Scan the rows by `description` and open only the relevant ones with `Read` on `{memory_root}/<name>.md` — the index row names the file. Recall is selective by design — do not read everything."#;
+The block above is a budgeted projection: long-term rows plus the most recent mid-term rows of the user-level store and this workspace's store, trimmed to fit — the full indexes are `{memory_root}/MEMORY.md` (this workspace) and `{user_root}/MEMORY.md` (user-level). Rows trimmed by budget or living in another workspace are reachable via `Memory(action="search", query, scope)` — scope: `user` | `this` | `all` | `<workspace>`. Treat the rows as a list of **places that exist**, not a to-do list: a topic appearing there is not a reason to go look at it, and nothing in it is more interesting than the request in front of you. Scan the rows by `description` and open only the relevant ones: rows under `### this workspace` live at `{memory_root}/<name>.md`; rows under `### user-level` live at `{user_root}/<name>.md` — the index row names the file, and the section says which store holds it (a same-name memory can exist in both). Recall is selective by design — do not read everything."#;
 
 /// [`compose_system_prompt`] for a configured code road (M3 T10d prompt
 /// switching): tool keeps the base prompt under the child-kit rewrite, act
