@@ -156,7 +156,8 @@ scoop install phimint                    # Scoop
 ```
 
 The Windows Package Manager manifest is ready and under review upstream
-([PR](https://github.com/microsoft/winget-pkgs/pull/505467)); `winget install
+([PR #520906](https://github.com/microsoft/winget-pkgs/pull/520906), version
+0.20.2 — the only open submission for this package); `winget install
 hibuka-labs.phimint` does not resolve yet. Use Scoop in the meantime.
 
 Upgrade: `phimint update` for one-liner installs, or `brew upgrade phimint` /

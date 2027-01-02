@@ -238,6 +238,42 @@ if [ "$PUSH_OK" -ne 1 ]; then
     exit 0
 fi
 
+# ── 收掉被取代的旧版本 PR（步骤 6 里调用，函数先定义在这）────────────────────
+# 上游对同一个包只认一条「preferred submission」：版本越新越优先。
+# 旧版本 PR 开着不会带来任何好处——它们永远并不进仓库（版本按从旧到新
+# 进入仓库，0.20.2 并进去之后 0.18.0 就没有位置了），只会让 moderator
+# 一封封来问「这条要不要并」。所以发新版本时，把比自己旧的开放 PR 逐条
+# 回帖并关掉，别再攒一摞。
+#
+# 2027-01-02 踩过：0.16.0 ~ 0.20.1 五条 PR 一起开着，moderator 逐条来问，
+# 每问一条就要回一次话。发版脚本当时没有收尾动作。
+close_superseded_prs() {
+    local current="$1" keep_pr="$2"
+    local pr ver prs
+    prs=$(gh api "search/issues?q=repo:$UPSTREAM+author:$PUBLISHER+type:pr+state:open" \
+        --jq '.items[].number' 2>/dev/null || true)
+    for pr in $prs; do
+        [ "$pr" = "$keep_pr" ] && continue
+        ver=$(gh api "repos/$UPSTREAM/pulls/$pr" --jq '.title' 2>/dev/null \
+            | sed -n "s/^New package: $PACKAGE version \(.*\)$/\1/p")
+        [ -z "$ver" ] && continue
+        # 只有严格更旧的版本才关（版本号按数字段比，不按字符串比）
+        python3 - "$ver" "$current" <<'PY' || continue
+import sys
+
+def key(v):
+    parts = v.split(".")
+    return tuple(int(p) if p.isdigit() else 0 for p in parts)
+
+sys.exit(0 if key(sys.argv[1]) < key(sys.argv[2]) else 1)
+PY
+        gh api "repos/$UPSTREAM/issues/$pr/comments" -F body="Thanks — the current release is $current, so this $ver PR is superseded by #$keep_pr and is being closed rather than merged. Policy 1.5.1 (PrivacyUrl) is satisfied on #$keep_pr." \
+            --jq '"  ↳ 已回复 #\(.number)"' >/dev/null 2>&1 \
+            && echo "  ↳ 关掉旧版本 PR #$pr（$ver）"
+        gh api "repos/$UPSTREAM/pulls/$pr" -X PATCH -f state=closed >/dev/null 2>&1 || true
+    done
+}
+
 # ── 6. 提 PR ─────────────────────────────────────────────────────────────
 # 新包的 PR 标题有固定格式：New package: <Publisher.Name> version X.Y.Z
 PR_TITLE="New package: $PACKAGE version $VERSION"
@@ -275,7 +311,9 @@ EXISTING_PR=$(gh api "repos/$UPSTREAM/pulls?state=open&head=$PUBLISHER:$BRANCH" 
     --jq '.[0].number' 2>/dev/null || true)
 
 if [ -n "$EXISTING_PR" ] && [ "$EXISTING_PR" != "null" ]; then
-    echo "  已存在同分支 PR #${EXISTING_PR}，跳过"
+    echo "  已存在同分支 PR #${EXISTING_PR}，跳过建 PR"
+    # 就算没建新 PR，也要收掉更旧的那些——发布一次可能重跑脚本。
+    close_superseded_prs "$VERSION" "$EXISTING_PR"
     exit 0
 fi
 
@@ -289,6 +327,9 @@ PR_URL=$(gh api "repos/$UPSTREAM/pulls" -X POST \
 
 if [ -n "$PR_URL" ] && printf '%s' "$PR_URL" | grep -q '^https://'; then
     echo "  ✓ PR: $PR_URL"
+    # 新版本是新的 preferred submission，把更旧的开放 PR 收掉，
+    # 上游就只剩一条待审的 PR，moderator 不用逐条来问。
+    close_superseded_prs "$VERSION" "$(printf '%s' "$PR_URL" | sed 's#.*/pull/##')"
     echo ""
     echo "  winget 包上线后需要过上游的自动校验（通常 1~2 小时），"
     echo "  合并后 winget 用户就能装了。"
