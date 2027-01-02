@@ -340,6 +340,13 @@ Details: [docs/versioning-policy.md](docs/versioning-policy.md).
 
 MIT OR Apache-2.0 — see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).
 
+Distribution binaries include the code-cell engine (`codexec`, `codexec-js`),
+which is licensed under BUSL-1.1. The distribution binary as a whole is
+licensed under MIT OR Apache-2.0, including those components as embedded in
+the binary; the engine's source remains under its own license — see the
+`codexec` and `codexec-js` repositories. Commercial licensing:
+phimint@hibuka.com.
+
 ## Contact
 
 GitHub Issues — [hibuka-labs/phimint](https://github.com/hibuka-labs/phimint/issues) ·
